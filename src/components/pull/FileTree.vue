@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The changed files as a tree, with what's viewed, what's new since the last visit, and generated files left out. A
+// The changed files as a tree, with what's viewed, what's new since the last visit, and generated files at the end. A
 // folder is viewed when the files it lists are, and a tick on it ticks them. The tree follows the diff: the file being
 // read stays in sight, or the folded folder it's in.
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -13,6 +13,7 @@ import { still } from '@/components/motion'
 import AreaBar from '@/components/pull/AreaBar.vue'
 import AreaMark from '@/components/pull/AreaMark.vue'
 import { areaOf, placeName, reasonOf, sectionName, tagOf } from '@/components/pull/areas'
+import { openPicked } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
@@ -22,15 +23,13 @@ import {
   allViewed,
   canTick,
   freshFile,
-  generatedFiles,
-  showGenerated,
   textsDone,
   textsTotal,
   threadsByPath,
   toggleViewed,
   viewedState,
   awaitingAreas,
-  sectioned,
+  headed,
   type PullFile,
   type Section,
 } from '@/stores/pull'
@@ -75,7 +74,7 @@ const rows = computed<Row[]>(() => {
       })
   }
   for (const { section, tree } of groups.value) {
-    if (!sectioned.value || !section) walk(tree, 0, section)
+    if (!section || !headed(section)) walk(tree, 0, section)
     else {
       out.push({
         kind: 'group',
@@ -91,6 +90,11 @@ const rows = computed<Row[]>(() => {
   }
   return out
 })
+
+function openFile(file: PullFile) {
+  openPicked(file)
+  void showFile(file.path)
+}
 
 const sectionAt = computed(
   () => new Map(groups.value.flatMap(({ section, tree }) => tree.all.map((file) => [file.path, section] as const))),
@@ -263,7 +267,7 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           class="cover flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-start"
           :style="indent(row.depth + 1)"
           :aria-current="holder === row.key || undefined"
-          @click="showFile(row.file.path)"
+          @click="openFile(row.file)"
         >
           <UIcon
             :name="FILE_LOOKS[row.file.status].icon"
@@ -318,26 +322,5 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
         {{ t('pull.reading', { n: formatNumber(textsDone), of: formatNumber(textsTotal) }) }}
       </li>
     </ul>
-
-    <div v-if="generatedFiles.length" class="shrink-0 border-t border-default px-3 py-2 text-[12px] text-muted">
-      <template v-if="!showGenerated">
-        {{ t('pull.generatedHidden', { n: formatNumber(generatedFiles.length) }, generatedFiles.length) }} ·
-        <button
-          type="button"
-          class="font-medium text-toned transition-colors hover:text-highlighted hover:underline"
-          @click="showGenerated = true"
-        >
-          {{ t('issue.show') }}
-        </button>
-      </template>
-      <button
-        v-else
-        type="button"
-        class="font-medium text-toned transition-colors hover:text-highlighted hover:underline"
-        @click="showGenerated = false"
-      >
-        {{ t('pull.hideGenerated', { n: formatNumber(generatedFiles.length) }, generatedFiles.length) }}
-      </button>
-    </div>
   </nav>
 </template>

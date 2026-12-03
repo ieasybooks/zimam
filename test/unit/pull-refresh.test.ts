@@ -261,6 +261,9 @@ async function syncsOverTime(times: number) {
   return reads
 }
 
+/** The files the diff shown marks generated. */
+const generated = () => listedFiles.value.filter((each) => each.generated).map((each) => each.path)
+
 describe('reading the open pull request again', () => {
   it('takes the new conversation without reading the same changes again', async () => {
     await opened(pullAt('h1'), pullAt('h1', { title: 'Add a better thing' }))
@@ -383,15 +386,16 @@ describe('reading the open pull request again', () => {
     expect(listedFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'c2']])
   })
 
-  it('shows a file a push takes the generated mark off, though the old text comes after', async () => {
+  it('takes the generated mark off a file a push changes, though the old text comes after', async () => {
     github.changes.set('h2', { mergeBase: 'base', files: [{ ...file('one.ts'), blob: 'one2' }], capped: false })
     github.texts.set('h1:one.ts', '// @generated\nexport const one = 1\n')
     github.texts.set('h2:one.ts', 'export const one = 2\n')
     await opened(pullAt('h1'), pullAt('h2'), pullAt('h1'), pullAt('h2'))
-    expect(shownFiles.value).toEqual([])
+    expect(generated()).toEqual(['one.ts'])
     await refreshPull()
     await flushPromises()
-    expect(shownFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'h2']])
+    expect(listedFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'h2']])
+    expect(generated()).toEqual([])
 
     // Back to the first head, its text still on its way as the second head comes again.
     const old = held()
@@ -403,28 +407,29 @@ describe('reading the open pull request again', () => {
     await refreshPull()
     old.open()
     await flushPromises()
-    expect(shownFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'h2']])
+    expect(listedFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'h2']])
+    expect(generated()).toEqual([])
   })
 
-  it('keeps a file its text marks generated hidden through a push that leaves it as it was', async () => {
+  it('keeps the generated mark of a file its text marks so through a push that leaves it as it was', async () => {
     github.changes.set('h2', { mergeBase: 'base', files: [file('one.ts')], capped: false })
     github.texts.set('h1:one.ts', '// @generated\n')
     github.texts.set('h2:one.ts', '// @generated\n')
     await opened(pullAt('h1'), pullAt('h2'))
-    expect(shownFiles.value).toEqual([])
+    expect(generated()).toEqual(['one.ts'])
     // The new head's text is slow to come.
     const slow = held()
     github.textHolds.set('h2:one.ts', slow.promise)
     await refreshPull()
     await flushPromises()
     expect(pull.value?.headOid).toBe('h2')
-    expect(shownFiles.value).toEqual([])
+    expect(generated()).toEqual(['one.ts'])
     slow.open()
     await flushPromises()
-    expect(shownFiles.value).toEqual([])
+    expect(generated()).toEqual(['one.ts'])
   })
 
-  it('shows a file again once the .gitattributes rule that marked it generated is gone, though it stays the same', async () => {
+  it('takes the generated mark off once the .gitattributes rule that marked the file is gone, though it stays the same', async () => {
     const rules = { ...file('.gitattributes'), status: 'modified' as const }
     github.attributes.set('h1', 'one.ts linguist-generated\n')
     github.changes.set('h1', { mergeBase: 'base', files: [rules, file('one.ts')], capped: false })
@@ -436,23 +441,23 @@ describe('reading the open pull request again', () => {
     github.texts.set('h1:one.ts', 'export const one = 1\n')
     github.texts.set('h2:one.ts', 'export const one = 1\n')
     await opened(pullAt('h1'), pullAt('h2'))
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['.gitattributes'])
+    expect(generated()).toEqual(['one.ts'])
     await refreshPull()
     await flushPromises()
-    expect(shownFiles.value.map((shown) => shown.path).toSorted()).toEqual(['.gitattributes', 'one.ts'])
+    expect(generated()).toEqual([])
   })
 
-  it('shows a file again once the Settings pattern that marked it generated is gone', async () => {
+  it('takes the generated mark off once the Settings pattern that marked the file is gone', async () => {
     settings.generated = ['one.ts']
     github.texts.set('h1:one.ts', 'export const one = 1\n')
     await opened(pullAt('h1'))
-    expect(shownFiles.value).toEqual([])
+    expect(generated()).toEqual(['one.ts'])
     settings.generated = []
     await flushPromises()
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['one.ts'])
+    expect(generated()).toEqual([])
   })
 
-  it('hides a file its text marks generated once the rule saying it is not is gone', async () => {
+  it('marks a file its text marks generated once the rule saying it is not is gone', async () => {
     const rules = { ...file('.gitattributes'), status: 'modified' as const }
     github.attributes.set('h1', 'one.ts -linguist-generated\n')
     github.changes.set('h1', { mergeBase: 'base', files: [rules, file('one.ts')], capped: false })
@@ -464,10 +469,10 @@ describe('reading the open pull request again', () => {
     github.texts.set('h1:one.ts', '// @generated\n')
     github.texts.set('h2:one.ts', '// @generated\n')
     await opened(pullAt('h1'), pullAt('h2'))
-    expect(shownFiles.value.map((shown) => shown.path).toSorted()).toEqual(['.gitattributes', 'one.ts'])
+    expect(generated()).toEqual([])
     await refreshPull()
     await flushPromises()
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['.gitattributes'])
+    expect(generated()).toEqual(['one.ts'])
   })
 
   it("doesn't take a commit's generated mark for all the changes, nor miss it when its text was read already", async () => {
@@ -481,13 +486,13 @@ describe('reading the open pull request again', () => {
     // The third commit first, which reads the second's text as its old side.
     pullScope.value = { before: null, last: 'c3' }
     await opened(pullAt('c3', { commits, commitCount: 3 }))
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['gen.ts'])
+    expect(generated()).toEqual([])
     pullScope.value = { before: null, last: 'c2' }
     await flushPromises()
-    expect(shownFiles.value).toEqual([])
+    expect(generated()).toEqual(['gen.ts'])
     pullScope.value = null
     await flushPromises()
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['gen.ts'])
+    expect(generated()).toEqual([])
   })
 
   it("shows the newer head's checks when the older head's answer comes after", async () => {

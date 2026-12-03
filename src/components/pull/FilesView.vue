@@ -42,7 +42,7 @@ import {
   subject,
   scope,
   fileOrder,
-  sectioned,
+  headed,
   sections,
   setFileMode,
   shownFiles,
@@ -128,7 +128,12 @@ watch(
 onBeforeUnmount(() => clearTimeout(growing))
 
 const sectionStarts = computed(
-  () => new Map(sectioned.value ? sections.value!.map((section) => [section.files[0].path, section]) : []),
+  () =>
+    new Map(
+      sections.value?.flatMap(({ section, files }) =>
+        section && headed(section) ? [[files[0].path, { section, files }] as const] : [],
+      ),
+    ),
 )
 
 // The files shown come in another order, or some come or go: the diff keeps the file being read where it was, and the

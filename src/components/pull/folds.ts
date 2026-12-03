@@ -1,8 +1,8 @@
-// Which files' diffs are folded. A diff folds once its file is viewed, and opens again once it isn't. Folded or opened
-// by hand, or with all the others at once, it stays so until its file's viewed mark changes, or the file is hidden, as
-// generated files can be: its mark could change unseen. Other commits show other diffs, with viewed marks of their
-// own, so they start afresh, as does another pull request. Kept here rather than in each file's diff, so it holds for
-// the diffs not mounted too.
+// Which files' diffs are folded. A generated file's starts folded, and another folds once its file is viewed, and
+// opens again once it isn't. Folded or opened by hand, or with all the others at once, it stays so until its file's
+// viewed mark changes, or the file is hidden, as when the diff narrows to another area: its mark could change unseen.
+// Other commits show other diffs, with viewed marks of their own, so they start afresh, as does another pull request.
+// Kept here rather than in each file's diff, so it holds for the diffs not mounted too.
 import { computed, reactive, watch } from 'vue'
 
 import { fileMode, scope, shownFiles, viewedState, type PullFile } from '@/stores/pull'
@@ -21,11 +21,16 @@ watch(
 )
 
 export const isDiffFolded = (file: PullFile) =>
-  diffsFold.value && (byHand.get(file.path) ?? viewedState(file) === 'viewed')
+  diffsFold.value && (byHand.get(file.path) ?? (file.generated || viewedState(file) === 'viewed'))
 
 /** Folds a file's diff by hand, or opens it. */
 export function foldDiff(file: PullFile, folded: boolean) {
   byHand.set(file.path, folded)
+}
+
+/** Opens a file's diff picked to read, folded only for being generated: one folded as viewed, or by hand, stays so. */
+export function openPicked(file: PullFile) {
+  if (file.generated && !byHand.has(file.path) && viewedState(file) !== 'viewed') byHand.set(file.path, false)
 }
 
 export function foldDiffs(folded: boolean) {

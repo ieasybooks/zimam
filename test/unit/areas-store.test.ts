@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { currentFile, notePlace, scroller } from '@/components/pull/navigation'
+import { parts } from '@/components/pull/parts'
 import type { Changes, Listing } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
@@ -21,6 +22,10 @@ import {
   shownFiles,
   showOnly,
   subjects,
+  viewed,
+  headed,
+  setViewed,
+  viewedWhole,
 } from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullScope } from '@/stores/view'
@@ -208,6 +213,7 @@ afterAll(() => {
 })
 
 const paths = () => shownFiles.value.map((each) => each.path)
+const filesCount = () => parts.value.find((each) => each.part === 'files')?.count
 const sectionsNow = () => sections.value?.map(({ section, files }) => `${section}:${files.length}`)
 
 describe('a diff read by area', () => {
@@ -218,12 +224,13 @@ describe('a diff read by area', () => {
       'server/api/books.ts',
       'app/pages/index.vue',
       'test/books.test.ts',
+      'pnpm-lock.yaml',
     ])
-    expect(sectionsNow()).toEqual(['backend:2', 'frontend:1', 'tests:1'])
+    expect(sectionsNow()).toEqual(['backend:2', 'frontend:1', 'tests:1', 'generated:1'])
     expect(sectioned.value).toBe(true)
   })
 
-  it('has them by folder, in no sections, read by folder', async () => {
+  it('has them by folder, read by folder, the generated ones in a section of their own after the rest', async () => {
     settings.fileOrder = 'folders'
     await opened()
     expect(paths()).toEqual([
@@ -231,8 +238,9 @@ describe('a diff read by area', () => {
       'server/api/authors.ts',
       'server/api/books.ts',
       'test/books.test.ts',
+      'pnpm-lock.yaml',
     ])
-    expect(sectionsNow()).toBeUndefined()
+    expect(sectionsNow()).toEqual(['null:4', 'generated:1'])
   })
 
   it('shows none of them till their areas are read', async () => {
@@ -286,11 +294,26 @@ describe('a diff read by area', () => {
     expect(sectioned.value).toBe(false)
   })
 
-  it('puts the generated files shown last, in a section of their own', async () => {
+  it('leaves the generated files out of what counts as viewed', async () => {
     await opened()
-    revealFile('pnpm-lock.yaml')
-    expect(paths().at(-1)).toBe('pnpm-lock.yaml')
-    expect(sectionsNow()?.at(-1)).toBe('generated:1')
+    const made = listedFiles.value.filter((each) => each.generated)
+    setViewed(made, true)
+    expect(viewed.value).toEqual({ n: 0, of: 4 })
+    expect(filesCount()).toBe(4)
+    // The ticks are kept with the pull request, past this test.
+    setViewed(made, false)
+  })
+
+  it('reads changes of generated files alone viewed once they are, with the section that says why they’re folded', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('pnpm-lock.yaml', 900)], capped: false })
+    await opened()
+    expect(sectionsNow()).toEqual(['generated:1'])
+    expect(headed('generated')).toBe(true)
+    expect(filesCount()).toBeNull()
+    expect(viewedWhole.value.all).toBe(false)
+    setViewed(listedFiles.value, true)
+    expect(viewedWhole.value.all).toBe(true)
+    setViewed(listedFiles.value, false)
   })
 
   it('knows the file each test is named for, of its code', async () => {
@@ -504,7 +527,7 @@ describe('narrowing the files to an area', () => {
     expect(shownFiles.value.map((each) => each.path)).toEqual(['server/api/authors.ts', 'server/api/books.ts'])
     showOnly('backend')
     expect(onlyArea.value).toBeNull()
-    expect(shownFiles.value).toHaveLength(4)
+    expect(shownFiles.value).toHaveLength(5)
   })
 
   it('shows every area again for a file asked for outside it', async () => {

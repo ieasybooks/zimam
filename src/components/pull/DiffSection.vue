@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Where a section of a diff read by area starts: its name, and how many files and lines it has.
+// Where a section of the diff starts: its name, how many files and lines it has, and for generated files, why they're
+// folded and not counted.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -19,11 +20,14 @@ const size = computed(() => ({
 </script>
 
 <template>
-  <div class="flex h-9 items-center gap-2 border-b border-default bg-muted px-4 text-[12px] sm:px-6">
-    <AreaMark :area="areaOf(section)" />
-    <h3 class="font-medium text-highlighted">{{ sectionName(section) }}</h3>
-    <span class="text-muted">{{ t('pull.filesCount', { n: formatNumber(files.length) }, files.length) }}</span>
-    <span class="flex-1" />
-    <LineCounts :additions="size.additions" :deletions="size.deletions" />
+  <div class="border-b border-default bg-muted px-4 text-[12px] sm:px-6">
+    <div class="flex h-9 items-center gap-2">
+      <AreaMark :area="areaOf(section)" />
+      <h3 class="text-[13px] font-medium text-highlighted">{{ sectionName(section) }}</h3>
+      <span class="text-muted">{{ t('pull.filesCount', { n: formatNumber(files.length) }, files.length) }}</span>
+      <span class="flex-1" />
+      <LineCounts :additions="size.additions" :deletions="size.deletions" />
+    </div>
+    <p v-if="section === 'generated'" class="-mt-1.5 pb-2 text-muted">{{ t('pull.generatedNote') }}</p>
   </div>
 </template>

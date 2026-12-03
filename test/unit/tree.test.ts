@@ -7,13 +7,15 @@ import type { PullFile } from '@/stores/pull'
 // pull request from the address.
 const viewed = reactive(new Set<string>())
 const shown = ref<PullFile[]>([])
-const sections = ref<{ section: string; files: PullFile[] }[] | null>(null)
+const sections = ref<{ section: string | null; files: PullFile[] }[] | null>(null)
 const sectioned = computed(() => (sections.value?.length ?? 0) > 1)
+// The store's rule for which sections have rows of their own.
+const headed = (section: string | null) => section === 'generated' || (!!section && sectioned.value)
 const open = ref({ repo: 'o/r', number: 1 })
 vi.mock('@/stores/pull', () => ({
   shownFiles: shown,
   sections,
-  sectioned,
+  headed,
   allViewed: (files: PullFile[]) => files.length > 0 && files.every((file) => viewed.has(file.path)),
 }))
 vi.mock('@/stores/view', () => ({ openSubjectKey: computed(() => `${open.value.repo}#${open.value.number}`) }))
@@ -159,6 +161,56 @@ describe('the files tree’s folds', () => {
     expect(groups.value[0].tree.id).toBe('tests:')
     expect(isFolded('tests:src')).toBe(true)
     filter.value = ''
+    sections.value = null
+  })
+
+  it('opens the generated files’ group while the filter finds a file in it, and folds it again after', async () => {
+    open.value = { repo: 'o/r', number: 10 }
+    const [a, made] = ['src/a.ts', 'pnpm-lock.yaml'].map(file)
+    shown.value = [a, made]
+    sections.value = [
+      { section: 'code', files: [a] },
+      { section: 'generated', files: [made] },
+    ]
+    await nextTick()
+    filter.value = 'lock'
+    expect(isFolded('generated:')).toBe(false)
+    filter.value = ''
+    expect(isFolded('generated:')).toBe(true)
+    sections.value = null
+  })
+
+  it('gives files by folder no group row, and the generated files their own after them', async () => {
+    open.value = { repo: 'o/r', number: 11 }
+    const [a, made] = ['a.ts', 'pnpm-lock.yaml'].map(file)
+    shown.value = [a, made]
+    sections.value = [
+      { section: null, files: [a] },
+      { section: 'generated', files: [made] },
+    ]
+    await nextTick()
+    // Nothing to fold but the generated group, which folds itself.
+    expect(canFold.value.all).toBe(false)
+    expect(canFold.value.none).toBe(true)
+    sections.value = null
+  })
+
+  it('starts the generated files’ group folded, until it’s opened', async () => {
+    open.value = { repo: 'o/r', number: 9 }
+    const [a, made] = ['src/a.ts', 'pnpm-lock.yaml'].map(file)
+    shown.value = [a, made]
+    sections.value = [
+      { section: 'code', files: [a] },
+      { section: 'generated', files: [made] },
+    ]
+    await nextTick()
+    expect(isFolded('generated:')).toBe(true)
+    expect(isFolded('code:')).toBe(false)
+    toggleFold('generated:')
+    expect(isFolded('generated:')).toBe(false)
+    foldAll(true)
+    foldAll(false)
+    expect(isFolded('generated:')).toBe(false)
     sections.value = null
   })
 

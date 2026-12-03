@@ -28,6 +28,7 @@ import {
   canTick,
   contentOf,
   diffOf,
+  knownDiffOf,
   freshFile,
   subjects,
   threadsByPath,
@@ -47,7 +48,10 @@ const grid = useTemplateRef<HTMLElement>('grid')
 const head = useTemplateRef<HTMLElement>('head')
 const { tip, arming } = useArming(head)
 
-const diff = computed(() => diffOf(props.file))
+const folded = computed({ get: () => isDiffFolded(props.file), set: (value) => foldDiff(props.file, value) })
+// A folded file isn't diffed till it opens, as a generated one, which starts folded, can be a lockfile that takes a
+// second to. Once it's diffed, the diff stays, folded or not.
+const diff = computed(() => (folded.value ? knownDiffOf(props.file) : diffOf(props.file)))
 const ready = computed<FileDiff | null>(() => (typeof diff.value === 'object' ? diff.value : null))
 
 // A file with lines on one side only, as one that only gains lines, takes the full width even in a split view: the
@@ -61,9 +65,8 @@ const wrap = computed(() => settings.longLines === 'wrap')
 const viewed = computed(() => viewedState(props.file))
 // Computed, so a tick on another file, which reads every file again, redraws only the files it changes.
 const tickable = computed(() => canTick(props.file))
-const folded = computed({ get: () => isDiffFolded(props.file), set: (value) => foldDiff(props.file, value) })
 
-// Highlighted once near the screen, folded or not, and kept. Its lines are drawn once near while open, and forgotten
+// Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
 // when it folds: folded, every diff takes so little room that all would come near at once, and opening them all would
 // draw them all. Near is within the diff's scroller: a page's margin stops at the scroller, which clips what's past its
 // edge first.

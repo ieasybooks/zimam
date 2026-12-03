@@ -1,4 +1,4 @@
-// Which changed files are generated, and so hidden from the diff and the file tree.
+// Which changed files are generated, and so folded at the diff's end and left out of its counts.
 //
 // GitHub's API doesn't say. GitHub's own diff folds what Linguist calls generated, plus what a repository marks with
 // `linguist-generated` in .gitattributes. Zimam follows both, and adds patterns the reader sets in Settings.

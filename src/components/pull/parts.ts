@@ -8,7 +8,7 @@ import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
 import type { PullPart } from '@/lib/refs'
 import { shares } from '@/stores/areas'
-import { freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
+import { countedOf, freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
 import { openStack, stackOnScreen, viewedIn } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
@@ -79,7 +79,12 @@ export const parts = computed(() => {
   const checks = current?.checks
   const none = { alert: null, viewed: null }
   const facts: Record<PullPart, Facts> = {
-    files: { ...none, count: shownFiles.value.length || null, fresh: fresh?.files ?? 0, viewed: viewed.value },
+    files: {
+      ...none,
+      count: countedOf(shownFiles.value).length || null,
+      fresh: fresh?.files ?? 0,
+      viewed: viewed.value,
+    },
     conversation: {
       ...none,
       count: pull.value ? shownEntries.value.filter(isPost).length : null,

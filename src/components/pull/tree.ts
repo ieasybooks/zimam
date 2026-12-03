@@ -5,7 +5,7 @@
 // opens. A pull request starts afresh.
 import { computed, reactive, ref, watch } from 'vue'
 
-import { allViewed, sectioned, sections, shownFiles, type PullFile, type Section } from '@/stores/pull'
+import { allViewed, headed, sections, shownFiles, type PullFile, type Section } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
 /**
@@ -21,9 +21,12 @@ export interface Folder {
   all: PullFile[]
 }
 
+/** A folder's id in its section's group: the group's own is its section's, with no path. */
+const folderId = (section: Section | null, path = '') => (section ? `${section}:${path}` : path)
+
 /** The files as a tree, its folders and files in the order the files come. */
 function treeOf(files: PullFile[], section: Section | null): Folder {
-  const id = (path: string) => (section ? `${section}:${path}` : path)
+  const id = (path: string) => folderId(section, path)
   const top: Folder = { name: '', path: '', id: id(''), folders: new Map(), files: [], all: [] }
   for (const file of files) {
     top.all.push(file)
@@ -72,7 +75,9 @@ function groupsOf(found: (files: PullFile[]) => PullFile[]): Group[] {
     return some.length ? [{ section, tree: treeOf(some, section) }] : []
   })
 }
-const foldersOf = (group: Group) => [...(sectioned.value ? [group.tree] : []), ...foldersIn(group.tree)]
+/** A group's own row, where it has one: a named section's, where the diff has more than one. */
+const ownGroupRow = (group: Group) => (headed(group.section) ? [group.tree] : [])
+const foldersOf = (group: Group) => [...ownGroupRow(group), ...foldersIn(group.tree)]
 
 const whole = computed(() => groupsOf((files) => files))
 /** The tree of the files shown, or of those the filter finds. */
@@ -109,14 +114,17 @@ watch(
 /** Whether a fold shows: while the filter looks for files, the folders that folded themselves show open. */
 const shows = (how: Fold | undefined) => how === 'folded' || (how === 'self' && !needle.value)
 
-export const isFolded = (id: string) => shows(folds.get(id))
+// The generated files' group folds itself, as their diffs do, until opened: open while the filter looks, as other folds
+// a folder made itself.
+const GENERATED = folderId('generated')
+export const isFolded = (id: string) => shows(folds.get(id) ?? (id === GENERATED ? 'self' : undefined))
 
 /** Whether a viewed folder is open: one folds itself, so it's open only once opened by hand. */
 const viewedOpen = (id: string) => viewedFolders.value.has(id) && folds.get(id) === 'opened'
 
 function fold(id: string, folded: boolean) {
   if (folded) folds.set(id, 'folded')
-  else if (viewedFolders.value.has(id)) folds.set(id, 'opened')
+  else if (viewedFolders.value.has(id) || id === GENERATED) folds.set(id, 'opened')
   else folds.delete(id)
 }
 
@@ -125,10 +133,7 @@ export const toggleFold = (id: string) => fold(id, !isFolded(id))
 
 /** The folders the tree shows rows for, however deep, and the groups'. */
 const rowFolders = computed(() =>
-  groups.value.flatMap((group) => [
-    ...(sectioned.value ? [group.tree] : []),
-    ...[...foldersIn(group.tree)].filter(ownRow),
-  ]),
+  groups.value.flatMap((group) => [...ownGroupRow(group), ...[...foldersIn(group.tree)].filter(ownRow)]),
 )
 
 /** Folds every folder the tree shows, as by hand, or opens every one. */

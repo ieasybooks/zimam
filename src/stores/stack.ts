@@ -232,16 +232,16 @@ function progressOf(layer: Layer): Progress | 'reading' | null {
   if (read === 'failed' || !read.whole) return null
   const rules = generatedRules(read.attributes, settings.generated)
   const byText = generatedAt.get(layer.headOid)
+  // Generated files don't count, unless the layer has nothing else, as a lockfile's update.
+  const counted = read.files.filter((file) => !(rules(file.path) ?? byText?.has(file.path)))
+  const files = counted.length ? counted : read.files
   let n = 0
-  let of = 0
-  for (const file of read.files) {
-    if (rules(file.path) ?? byText?.has(file.path)) continue
+  for (const file of files) {
     const reading = readingIn(layer, file)
     if (reading === undefined) return 'reading'
-    of++
     if (reading === 'viewed') n++
   }
-  return { n, of }
+  return { n, of: files.length }
 }
 
 /** Each layer's progress, by position. */

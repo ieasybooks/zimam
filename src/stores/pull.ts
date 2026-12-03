@@ -138,7 +138,6 @@ interface Session {
    */
   newSides: Map<string, NewSide>
   marked: Set<string>
-  showGenerated: boolean
   /** The commits shown, by key, whose diff is read by folder, as their files' areas took too long to come. */
   byFolder: Set<string>
   /**
@@ -205,7 +204,6 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     textsTotal: 0,
     newSides: new Map(),
     marked: shallowReactive(new Set()),
-    showGenerated: false,
     byFolder: shallowReactive(new Set()),
     folders: null,
     foldersFailed: false,
@@ -863,15 +861,13 @@ export const filesCapped = computed(() => cappedOf(scope.value))
 
 /** The files of the diff shown, generated ones too. */
 export const listedFiles = computed(() => (Array.isArray(files.value) ? files.value : []))
-export const generatedFiles = computed(() => listedFiles.value.filter((file) => file.generated))
-export const showGenerated = computed({
-  get: () => session.value?.showGenerated ?? false,
-  set: (value) => {
-    if (session.value) session.value.showGenerated = value
-  },
-})
-/** Files as the tree and the diff show them: without the generated ones, unless asked for. */
-const shownOf = (found: PullFile[]) => (showGenerated.value ? found : found.filter((file) => !file.generated))
+/** Of some files, those that count, as viewed or in a size: generated ones don't. */
+export const countedOf = (found: PullFile[]) => found.filter((file) => !file.generated)
+/** Of some files, those whose viewed marks a run of commits goes by: all of them, when none counts, as in a lockfile's update. */
+const ticksCount = (found: PullFile[]) => {
+  const counted = countedOf(found)
+  return counted.length ? counted : found
+}
 
 /** The area the tree and the diff narrow their files to, or null for all of them. */
 export const onlyArea = computed({
@@ -894,7 +890,7 @@ export function sectionOf(file: PullFile): Section | null {
   return file.place && (file.place.area ?? 'vendored')
 }
 /** The files the tree and the diff can show: those in the area they're narrowed to, by folder. */
-const narrowed = computed(() => shownOf(listedFiles.value).filter((file) => inArea(file, onlyArea.value)))
+const narrowed = computed(() => listedFiles.value.filter((file) => inArea(file, onlyArea.value)))
 
 // A diff read by area waits for its files' areas before the tree and the diff show any, so its files don't change places
 // under the reader. Waiting too long, it reads by folder, and stays so until the reader picks an order. With a
@@ -921,26 +917,34 @@ watch([session, runKey, awaitingAreas], ([s, key, waits]) => {
   if (s && waits) waiting = setTimeout(() => s.byFolder.add(key), AREAS_WAIT)
 })
 
-/** A diff read by area: its files by section, in the sections' order, by folder within each. */
-export const sections = computed(() => {
-  if (byFolder.value || awaitingAreas.value) return null
-  const by = new Map<Section, PullFile[]>()
+/**
+ * The diff's files in sections, in the order they're read in. By area, a section for each area and the files left out
+ * of the areas, by folder within each. By folder, the files in one section with no name, and the generated ones in
+ * their own after it. Null while the diff waits for the files' areas.
+ */
+export const sections = computed<{ section: Section | null; files: PullFile[] }[] | null>(() => {
+  if (awaitingAreas.value) return null
+  const placeOf = (file: PullFile) => (!byFolder.value ? sectionOf(file)! : file.generated ? 'generated' : null)
+  const by = new Map<Section | null, PullFile[]>()
   for (const file of narrowed.value) {
-    const section = sectionOf(file)!
-    const some = by.get(section)
+    const key = placeOf(file)
+    const some = by.get(key)
     if (some) some.push(file)
-    else by.set(section, [file])
+    else by.set(key, [file])
   }
-  return SECTIONS.flatMap((section) => (by.has(section) ? [{ section, files: by.get(section)! }] : []))
+  return [null, ...SECTIONS].flatMap((section) => (by.has(section) ? [{ section, files: by.get(section)! }] : []))
 })
 
 /** Whether the sections show, in the diff and the tree: a diff of one area reads as one by folder does. */
 export const sectioned = computed(() => (sections.value?.length ?? 0) > 1)
+/**
+ * Whether a section has its own header in the diff and its own row in the tree: a named one, where the sections show,
+ * and the generated files' always, which says why they're folded.
+ */
+export const headed = (section: Section | null) => section === 'generated' || (!!section && sectioned.value)
 
 /** The files the tree and the diff show, in the order the reader reads them in: by area, or by folder. */
-export const shownFiles = computed(
-  () => sections.value?.flatMap((section) => section.files) ?? (awaitingAreas.value ? [] : narrowed.value),
-)
+export const shownFiles = computed(() => sections.value?.flatMap((section) => section.files) ?? [])
 
 // An area narrowed to that has no files left, as after a rule moved them, gives way to all of them: once they're read,
 // as another commit's are, and placed, as the folders a commit's files need are read after them.
@@ -956,12 +960,10 @@ const pathsIn = (areas: (Area | undefined | null)[]) =>
 /** The file each test of the diff's is named for, where the diff has it too. */
 export const subjects = computed(() => subjectsOf(pathsIn(['tests']), pathsIn(TESTED)))
 
-/** Makes a file one the tree and the diff show, whatever the commits shown: generated, or in another area. */
+/** Makes a file one the tree and the diff show, whatever the commits shown: in another area. */
 export function revealFile(path: string) {
   const file = [...listedFiles.value, ...allFiles.value].find((each) => each.path === path)
-  if (!file) return
-  showGenerated.value ||= file.generated
-  if (!inArea(file, onlyArea.value)) onlyArea.value = null
+  if (file && !inArea(file, onlyArea.value)) onlyArea.value = null
 }
 
 /** The pull request's lines added and removed, without generated files, whatever commits the diff shows. */
@@ -982,7 +984,7 @@ export const wholeTotals = computed(() =>
 )
 
 function sizeOf(list: PullFile[]) {
-  const counted = list.filter((file) => !file.generated)
+  const counted = countedOf(list)
   return {
     additions: counted.reduce((sum, file) => sum + file.additions, 0),
     deletions: counted.reduce((sum, file) => sum + file.deletions, 0),
@@ -1004,7 +1006,11 @@ export function contentOf(at: string | null): Content | undefined {
  * The file's diff, once both its sides are in. Null while they load. Otherwise why it can't be shown: a binary file, a
  * text too long for GitHub to give, or a side GitHub couldn't read.
  */
-export function diffOf(file: PullFile): FileDiff | null | 'binary' | 'tooBig' | 'failed' {
+export const diffOf = (file: PullFile) => readDiff(file, true)
+/** A file's diff only if it's worked out already: a folded file's, which isn't worked out until it opens. */
+export const knownDiffOf = (file: PullFile) => readDiff(file, false)
+
+function readDiff(file: PullFile, work: boolean): FileDiff | null | 'binary' | 'tooBig' | 'failed' {
   const s = session.value
   const old = contentOf(file.oldAt)
   const next = contentOf(file.newAt)
@@ -1016,11 +1022,11 @@ export function diffOf(file: PullFile): FileDiff | null | 'binary' | 'tooBig' | 
   if (visit === 'loading') return null
   const key = `${file.oldAt}|${file.newAt}|${settings.ignoreSpace}|${!!visit}`
   let diff = s.diffs.get(key)
-  if (!diff) {
+  if (!diff && work) {
     diff = diffFiles({ old: old.text, new: next.text, ignoreSpace: settings.ignoreSpace, visited: visit?.text })
     s.diffs.set(key, diff)
   }
-  return diff
+  return diff ?? null
 }
 
 // --- Since the last visit -------------------------------------------------------------------------------------------
@@ -1094,7 +1100,7 @@ export const freshCounts = computed(() => {
   return {
     commits: freshCommits.value.size,
     comments: talk.length + replies.length,
-    files: allFiles.value.filter((file) => (showGenerated.value || !file.generated) && freshFile(file)).length,
+    files: countedOf(allFiles.value).filter(freshFile).length,
   }
 })
 
@@ -1218,7 +1224,7 @@ export const viewedOfAll = computed(() => {
   const found = wholeRead.value
   if (!found) return 'reading'
   if (found === 'failed' || cappedOf(null)) return null
-  const counted = found.filter((file) => !file.generated)
+  const counted = ticksCount(found)
   return { n: counted.filter((file) => readingOf(file, null) === 'viewed').length, of: counted.length }
 })
 
@@ -1242,14 +1248,16 @@ export function ticksIn(key: string, path: string): FileTicks {
 
 /** How many of the files shown are viewed, of how many, once there are some. */
 export const viewed = computed(() => {
-  const of = shownFiles.value.length
-  return of ? { n: shownFiles.value.filter((file) => viewedState(file) === 'viewed').length, of } : null
+  const counted = countedOf(shownFiles.value)
+  return counted.length
+    ? { n: counted.filter((file) => viewedState(file) === 'viewed').length, of: counted.length }
+    : null
 })
 
 /** Whether a run's diff, or all the changes', reads viewed whole: every file it shows, and none GitHub left out. */
 function viewedThrough(run: Scope | null) {
   const found = filesOf(run)
-  return Array.isArray(found) && !cappedOf(run) && allOf(shownOf(found), (file) => readingOf(file, run))
+  return Array.isArray(found) && !cappedOf(run) && allOf(ticksCount(found), (file) => readingOf(file, run))
 }
 
 /** Whether all the changes are viewed, and the commits viewed whole, of those whose changes are read. */
