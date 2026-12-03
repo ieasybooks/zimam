@@ -17,6 +17,7 @@ import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Line, type Reveal } from '@/lib/diff'
+import { headingsOf } from '@/lib/headings'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
@@ -155,6 +156,11 @@ function expand(gap: Gap, which: Reveal) {
   for (let index = from; index < to; index++) opened.add(index)
 }
 
+// What the lines below each bar are in. By the path alone, as the file's object is made anew whenever more is learned
+// about it.
+const path = computed(() => props.file.path)
+const headings = computed(() => (ready.value ? headingsOf(path.value, ready.value) : () => ''))
+
 // --- Rows: DiffRows draws them ---
 
 const changeStarts = computed(() => new Set(ready.value?.changes ?? []))
@@ -240,6 +246,7 @@ const rows = computed<Row[]>(() => {
         to: block.to,
         first: position === 0,
         last: position === list.length - 1,
+        heading: headings.value(block.to),
       })
       return
     }

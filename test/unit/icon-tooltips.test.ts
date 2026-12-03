@@ -65,8 +65,12 @@ const untipped = (wrapper: ReturnType<typeof mount>) =>
     .map((button) => button.attributes('aria-label'))
 
 // A diff's rows with one gap of folded lines: the first block of its file, the last, or one between changes.
-const gap = (first: boolean, last: boolean, options: { attachTo?: HTMLElement } = {}) => {
-  const row: Row = { kind: 'gap', key: 'g10', from: 10, to: 10 + GAP_STEP * 3, first, last }
+const gap = (
+  first: boolean,
+  last: boolean,
+  { heading = '', ...options }: { attachTo?: HTMLElement; heading?: string } = {},
+) => {
+  const row: Row = { kind: 'gap', key: 'g10', from: 10, to: 10 + GAP_STEP * 3, first, last, heading }
   return mount(DiffRows, {
     props: { rows: [row], mode: 'unified', wrap: false, old: null, new: null },
     global: { plugins: [i18n] },
@@ -108,6 +112,10 @@ describe("a diff's hidden lines", () => {
     expect(tips(wrapper)).toHaveLength(2)
     expect(document.activeElement?.getAttribute('aria-label')).toBe(above)
     wrapper.unmount()
+  })
+
+  it('say what the lines below them are in', () => {
+    expect(gap(false, false, { heading: 'def place' }).text()).toContain('def place')
   })
 
   it('tip only the arrows a gap has, and ask the diff to show the lines that arrow names', async () => {
