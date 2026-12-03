@@ -13,6 +13,8 @@ import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { asked, reveal, scroller } from '@/components/pull/navigation'
+import { vSplit } from '@/components/pull/split'
+import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
@@ -500,14 +502,21 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       >
         <div
           ref="grid"
+          v-split
           class="diff-code relative grid"
           :class="[layout, wrap ? 'diff-wrap' : 'diff-scroll', !wrap && mode === 'unified' && 'w-max min-w-full']"
           :style="digits"
         >
+          <SplitDivider v-if="mode === 'split'" />
           <DiffRows :rows="rows" :mode="mode" :wrap="wrap" :old="oldTokens" :new="newTokens" @expand="expand" />
         </div>
 
-        <div v-if="!wrap && mode === 'split'" class="diff-bars diff-split sticky bottom-0 z-1 grid h-3" :style="digits">
+        <div
+          v-if="!wrap && mode === 'split'"
+          v-split
+          class="diff-bars diff-split sticky bottom-0 z-1 grid h-3"
+          :style="digits"
+        >
           <span />
           <div ref="barOld" class="overflow-x-auto" @scroll="shift('old', $event)">
             <div class="diff-span h-px" :style="{ '--longest': longest.old }" />

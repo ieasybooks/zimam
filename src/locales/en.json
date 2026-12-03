@@ -587,6 +587,7 @@
       "split": "Split",
       "unified": "Unified"
     },
+    "splitResize": "Resize the old and new sides",
     "whitespace": "Ignore whitespace",
     "whitespaceHelp": "Hide changes in spacing alone",
     "changesFailed": "Couldn't read the changed files.",

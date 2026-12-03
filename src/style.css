@@ -578,8 +578,15 @@ body {
   color: var(--shiki-foreground);
   tab-size: 4;
 }
+/* A split view's sides share the width its line numbers leave: the old side `--split` of it, the new side the rest. Set
+   on each grid rather than inherited, as a drag sets it again and again, and each time every line would restyle. */
+@property --split {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.5;
+}
 .diff-split {
-  grid-template-columns: var(--num-w) minmax(0, 1fr) var(--num-w) minmax(0, 1fr);
+  grid-template-columns: var(--num-w) calc((100% - 2 * var(--num-w)) * var(--split)) var(--num-w) minmax(0, 1fr);
 }
 .diff-unified {
   grid-template-columns: var(--num-w) var(--num-w) minmax(0, 1fr);
