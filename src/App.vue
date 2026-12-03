@@ -41,7 +41,9 @@ watch(
 </script>
 
 <template>
-  <UApp :locale="uiLocale" :tooltip="{ delayDuration: 250 }">
+  <!-- A menu or popover gives the focus back to its button as it closes, even after a click, so a tooltip opens on
+  focus only from the keyboard: otherwise the button's tooltip would stay up after its menu. -->
+  <UApp :locale="uiLocale" :tooltip="{ delayDuration: 250, ignoreNonKeyboardFocus: true }">
     <SetupFlow v-if="!activeWorkspace || ui.setup" :key="ui.setup ?? 'first'" />
     <AppShell v-else />
   </UApp>

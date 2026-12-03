@@ -2,11 +2,13 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BrandMark from '@/components/BrandMark.vue'
+import { kbds } from '@/components/keys'
 import LanguageSwitch from '@/components/LanguageSwitch.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import NavRow from '@/components/NavRow.vue'
@@ -166,15 +168,17 @@ function viewMenu(view: View): DropdownMenuItem[][] {
           :ui="{ base: 'px-2 text-toned', leadingIcon: 'text-muted' }"
           @click="openSettings"
         />
-        <UButton
-          icon="i-octicon-command-palette-16"
-          color="neutral"
-          variant="ghost"
-          :aria-label="t('keys.title')"
-          :ui="{ leadingIcon: 'text-muted' }"
-          class="max-lg:hidden"
-          @click="openKeys"
-        />
+        <UTooltip :text="t('keys.title')" :kbds="kbds('help')">
+          <UButton
+            icon="i-octicon-command-palette-16"
+            color="neutral"
+            variant="ghost"
+            :aria-label="t('keys.title')"
+            :ui="{ leadingIcon: 'text-muted' }"
+            class="max-lg:hidden"
+            @click="openKeys"
+          />
+        </UTooltip>
         <LanguageSwitch class="ms-auto" />
       </div>
     </footer>

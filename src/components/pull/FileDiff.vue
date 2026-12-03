@@ -9,14 +9,14 @@ import { useArming } from '@/components/armed'
 import LineCounts from '@/components/LineCounts.vue'
 import { reasonOf } from '@/components/pull/areas'
 import AreaTag from '@/components/pull/AreaTag.vue'
-import DiffRows, { STEP, type Cell, type Row } from '@/components/pull/DiffRows.vue'
+import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { asked, reveal, scroller } from '@/components/pull/navigation'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
-import { splitRows, visibleBlocks, type FileDiff, type Line } from '@/lib/diff'
+import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Line, type Reveal } from '@/lib/diff'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
@@ -150,9 +150,8 @@ watch(ready, () => opened.clear())
 const blocks = computed(() =>
   ready.value ? visibleBlocks(ready.value, CONTEXT, { anchors: threadsAt.value.keys(), open: opened }) : [],
 )
-function expand(block: { from: number; to: number }, how: 'up' | 'down' | 'all') {
-  const from = how === 'down' ? Math.max(block.from, block.to - STEP) : block.from
-  const to = how === 'up' ? Math.min(block.to, block.from + STEP) : block.to
+function expand(gap: Gap, which: Reveal) {
+  const { from, to } = revealed(gap, which)
   for (let index = from; index < to; index++) opened.add(index)
 }
 
@@ -378,16 +377,17 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       v-bind="arming"
       class="sticky top-0 z-10 flex min-h-11 items-center gap-2 border-b border-default bg-default/95 px-3 backdrop-blur sm:px-4"
     >
-      <UButton
-        v-if="diffsFold"
-        :icon="folded ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :aria-label="folded ? t('pull.unfold') : t('pull.fold')"
-        :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
-        @click="folded = !folded"
-      />
+      <component :is="tip" v-if="diffsFold" :text="folded ? t('pull.unfold') : t('pull.fold')">
+        <UButton
+          :icon="folded ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :aria-label="folded ? t('pull.unfold') : t('pull.fold')"
+          :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
+          @click="folded = !folded"
+        />
+      </component>
       <component :is="tip" :text="t(`pull.status.${file.status}`)">
         <UIcon :name="FILE_LOOKS[file.status].icon" class="size-4 shrink-0" :class="FILE_LOOKS[file.status].color" />
       </component>

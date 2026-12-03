@@ -127,7 +127,7 @@ const link = computed(() => ({
   rel: 'noopener',
   icon: 'i-octicon-link-external-16',
   class: 'reveal',
-  'aria-label': t('repos.onGitHub', { name: repo.value.fullName }),
+  'aria-label': t('repos.onGitHubLabel', { name: repo.value.fullName }),
   ui: { leadingIcon: 'text-muted' },
 }))
 </script>
@@ -174,7 +174,7 @@ const link = computed(() => ({
           />
           <component :is="tip" :text="pinned ? t('repos.unpin') : t('repos.pin')"><UButton v-bind="pin" /></component>
           <component :is="tip" :text="t('compare.title')"><UButton v-bind="compare" /></component>
-          <UButton v-bind="link" />
+          <component :is="tip" :text="t('repos.onGitHub')"><UButton v-bind="link" /></component>
         </div>
       </div>
       <div
@@ -261,7 +261,7 @@ const link = computed(() => ({
       <div class="hidden items-center gap-0.5 justify-self-end @4xl:flex">
         <component :is="tip" :text="pinned ? t('repos.unpin') : t('repos.pin')"><UButton v-bind="pin" /></component>
         <component :is="tip" :text="t('compare.title')"><UButton v-bind="compare" /></component>
-        <UButton v-bind="link" />
+        <component :is="tip" :text="t('repos.onGitHub')"><UButton v-bind="link" /></component>
       </div>
     </template>
   </div>

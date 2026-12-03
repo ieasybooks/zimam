@@ -6,6 +6,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UKbd from '@nuxt/ui/components/Kbd.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -126,15 +127,16 @@ const { gathering, failed } = gathered(() => repos.value.size)
           :ui="{ trailing: 'pe-1.5' }"
         >
           <template #trailing>
-            <UButton
-              v-if="repoFilters.q"
-              icon="i-octicon-x-16"
-              color="neutral"
-              variant="link"
-              size="sm"
-              :aria-label="t('filters.clear')"
-              @click="repoFilters.q = ''"
-            />
+            <UTooltip v-if="repoFilters.q" :text="t('filters.clearSearch')">
+              <UButton
+                icon="i-octicon-x-16"
+                color="neutral"
+                variant="link"
+                size="sm"
+                :aria-label="t('filters.clearSearch')"
+                @click="repoFilters.q = ''"
+              />
+            </UTooltip>
             <UKbd v-else value="/" class="pointer-coarse:hidden" />
           </template>
         </UInput>

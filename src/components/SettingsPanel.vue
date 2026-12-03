@@ -6,6 +6,7 @@ import USeparator from '@nuxt/ui/components/Separator.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import UTextarea from '@nuxt/ui/components/Textarea.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -185,14 +186,18 @@ async function upload(event: Event) {
                     >{{ areaName(rule.area) }} · <bdi>{{ rule.repo }}</bdi></span
                   >
                 </span>
-                <UButton
-                  icon="i-octicon-x-16"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="t('settings.pull.areas.remove', { pattern: patternName(rule.pattern), repo: rule.repo })"
-                  @click="dropRule(rule)"
-                />
+                <UTooltip :text="t('settings.pull.areas.remove')">
+                  <UButton
+                    icon="i-octicon-x-16"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :aria-label="
+                      t('settings.pull.areas.removeLabel', { pattern: patternName(rule.pattern), repo: rule.repo })
+                    "
+                    @click="dropRule(rule)"
+                  />
+                </UTooltip>
               </li>
             </ul>
             <p class="text-sm text-muted">

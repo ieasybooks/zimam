@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { diffFiles, splitRows, visibleBlocks, type Line } from '@/lib/diff'
+import { arrowsOf, diffFiles, GAP_STEP, revealed, splitRows, visibleBlocks, type Line } from '@/lib/diff'
 
 const kinds = (lines: Line[]) => lines.map((line) => `${line.kind[0]}${line.old ?? ''}:${line.new ?? ''}`)
 
@@ -116,6 +116,23 @@ describe('visibleBlocks', () => {
       [8, 14],
       [19, 20],
     ])
+  })
+})
+
+describe('a gap of folded lines', () => {
+  const gap = { from: 10, to: 10 + GAP_STEP * 3, first: false, last: false }
+
+  it('shows a step of lines below the change above it, a step above the change below it, or all', () => {
+    expect(revealed(gap, 'below')).toEqual({ from: 10, to: 10 + GAP_STEP })
+    expect(revealed(gap, 'above')).toEqual({ from: 10 + GAP_STEP * 2, to: 10 + GAP_STEP * 3 })
+    expect(revealed(gap, 'all')).toEqual({ from: 10, to: 10 + GAP_STEP * 3 })
+  })
+
+  it('has an arrow toward each change next to it, and none when a step would show it all', () => {
+    expect(arrowsOf(gap)).toEqual(['below', 'above'])
+    expect(arrowsOf({ ...gap, first: true })).toEqual(['above'])
+    expect(arrowsOf({ ...gap, last: true })).toEqual(['below'])
+    expect(arrowsOf({ ...gap, to: 10 + GAP_STEP })).toEqual([])
   })
 })
 

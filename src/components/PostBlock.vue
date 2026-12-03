@@ -3,6 +3,7 @@
 // sits decides how a bot's shows: folded to a line in a conversation when Settings say so, never as a description or
 // in a thread. One hidden on GitHub folds anywhere. Folded, it folds what it holds too, like a review's threads.
 import UButton from '@nuxt/ui/components/Button.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -65,15 +66,16 @@ const ago = computed(() => relativeTime(Date.parse(props.post.createdAt), now.va
           <span>{{ t('issue.edited') }}</span>
         </template>
         <span v-if="fresh" class="text-[12px] font-medium text-primary">{{ t('pull.new') }}</span>
-        <UButton
-          v-if="folds"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          icon="i-octicon-fold-up-16"
-          :aria-label="t('pull.foldPost')"
-          @click="unfolded = false"
-        />
+        <UTooltip v-if="folds" :text="t('pull.foldPost')">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            icon="i-octicon-fold-up-16"
+            :aria-label="t('pull.foldPost')"
+            @click="unfolded = false"
+          />
+        </UTooltip>
       </div>
       <IssueText v-if="post.html" class="mt-2" :html="post.html" :link="post.url" />
       <slot />

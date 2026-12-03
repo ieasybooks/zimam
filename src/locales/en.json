@@ -123,6 +123,7 @@
     "find": "Find",
     "nothing": "Nothing matches",
     "clear": "Clear filters",
+    "clearSearch": "Clear search",
     "sort": "Sort",
     "kind": {
       "title": "Type",
@@ -463,7 +464,8 @@
         "title": "Your areas",
         "help": "Rules you set with Count as… on a file's area, for each repository. For a file, the rule for the deepest folder it's in decides.",
         "none": "None yet. In a pull request, click a file's area to count it as another.",
-        "remove": "Remove the rule for {pattern} in {repo}"
+        "removeLabel": "Remove the rule for {pattern} in {repo}",
+        "remove": "Remove this rule"
       }
     }
   },
@@ -471,7 +473,8 @@
     "count": "No repositories | 1 repository | {n} repositories",
     "search": "Find a repository",
     "private": "Private",
-    "onGitHub": "Open {name} on GitHub",
+    "onGitHubLabel": "Open {name} on GitHub",
+    "onGitHub": "Open on GitHub",
     "opened": "Opened in the last 6 months: {n}",
     "openedSoFar": "Opened in the last 6 months: {n} so far, still loading",
     "loading": "still loading",
@@ -766,8 +769,10 @@
     "shareLabelFiles": "{area}, {share} of the files. Show only its files",
     "rowLabel": "{area}: {lines} in {files}. Show only its files",
     "all": "Show every area",
-    "openFiles": "Show the files in {area}",
-    "closeFiles": "Hide the files in {area}",
+    "showFilesLabel": "Show the files in {area}",
+    "hideFilesLabel": "Hide the files in {area}",
+    "showFiles": "Show files",
+    "hideFiles": "Hide files",
     "reading": "Reading the projects around the files",
     "none": "No files to sort into areas.",
     "generated": "no generated files | 1 generated file isn't counted, as the diff hides it | {n} generated files aren't counted, as the diff hides them",

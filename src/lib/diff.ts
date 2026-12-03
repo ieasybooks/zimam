@@ -236,6 +236,37 @@ export function visibleBlocks(
   return blocks
 }
 
+/** A run of folded lines, and whether it's the file's first or last block. */
+export interface Gap {
+  from: number
+  to: number
+  first: boolean
+  last: boolean
+}
+
+/** How many folded lines an arrow shows at a time. */
+export const GAP_STEP = 20
+
+/** What showing more of a gap shows: the lines below the change above it, those above the change below it, or all. */
+export type Reveal = 'below' | 'above' | 'all'
+
+/**
+ * The arrows a gap has besides showing all: none when a step would show all anyway, and none toward a file's start or
+ * end, where there's no change to show lines next to.
+ */
+export function arrowsOf(gap: Gap): Exclude<Reveal, 'all'>[] {
+  if (gap.to - gap.from <= GAP_STEP) return []
+  return [...(gap.first ? [] : ['below' as const]), ...(gap.last ? [] : ['above' as const])]
+}
+
+/** The lines a gap shows more of, by index into the diff's lines. */
+export function revealed(gap: Gap, reveal: Reveal): { from: number; to: number } {
+  return {
+    from: reveal === 'above' ? Math.max(gap.from, gap.to - GAP_STEP) : gap.from,
+    to: reveal === 'below' ? Math.min(gap.to, gap.from + GAP_STEP) : gap.to,
+  }
+}
+
 /** One row of a split view: the old line on the left, the new on the right, each with its index in `lines`. */
 export interface SplitRow {
   left: Line | null

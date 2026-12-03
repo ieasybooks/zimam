@@ -3,6 +3,7 @@
 // viewed. A row narrows the tree and the diff to its area; its chevron lists its files, each with why it's there.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -79,20 +80,24 @@ function onKey(event: KeyboardEvent) {
           class="group relative flex items-start gap-1 py-2 ps-1 pe-4 transition-colors hover:bg-elevated/60"
           :class="onlyArea === share.area && 'picked'"
         >
-          <button
-            type="button"
-            class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm text-muted focus-ring hover:text-highlighted"
-            :aria-expanded="openedAreas.has(share.area)"
-            :aria-label="
-              t(openedAreas.has(share.area) ? 'areas.closeFiles' : 'areas.openFiles', { area: areaName(share.area) })
-            "
-            @click="toggleOpen(share.area)"
-          >
-            <UIcon
-              :name="openedAreas.has(share.area) ? 'i-octicon-chevron-down-16' : 'i-octicon-chevron-right-16'"
-              class="size-3.5 rtl:-scale-x-100"
-            />
-          </button>
+          <UTooltip :text="t(openedAreas.has(share.area) ? 'areas.hideFiles' : 'areas.showFiles')">
+            <button
+              type="button"
+              class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm text-muted focus-ring hover:text-highlighted"
+              :aria-expanded="openedAreas.has(share.area)"
+              :aria-label="
+                t(openedAreas.has(share.area) ? 'areas.hideFilesLabel' : 'areas.showFilesLabel', {
+                  area: areaName(share.area),
+                })
+              "
+              @click="toggleOpen(share.area)"
+            >
+              <UIcon
+                :name="openedAreas.has(share.area) ? 'i-octicon-chevron-down-16' : 'i-octicon-chevron-right-16'"
+                class="size-3.5 rtl:-scale-x-100"
+              />
+            </button>
+          </UTooltip>
           <button
             type="button"
             data-row
@@ -139,12 +144,14 @@ function onKey(event: KeyboardEvent) {
             class="group relative flex items-start py-1 ps-6 pe-4 transition-colors hover:bg-elevated/60"
             :class="activeFile === file.path ? 'text-highlighted' : 'text-toned'"
           >
+            <!-- The browser's own hint, as in the files tree: an area can list hundreds of files. -->
             <button
               type="button"
               class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm transition-colors disabled:invisible"
               :class="tickLook(viewedState(file) === 'viewed').color"
               :aria-label="t('pull.fileViewed', { name: file.path })"
               :aria-pressed="viewedState(file) === 'viewed'"
+              :title="t('pull.viewed')"
               :disabled="!canTick(file)"
               @click="toggleViewed([file])"
             >

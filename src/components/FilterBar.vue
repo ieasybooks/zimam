@@ -5,6 +5,7 @@ import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UKbd from '@nuxt/ui/components/Kbd.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -163,14 +164,16 @@ const historyShown = computed(() => {
         <template #trailing>
           <!-- The popover gives focus back to its button as it closes. Picking an example leaves it in the search instead. -->
           <UPopover :content="{ align: 'end', onCloseAutoFocus: (event: Event) => event.preventDefault() }">
-            <UButton
-              icon="i-octicon-question-16"
-              color="neutral"
-              variant="link"
-              size="sm"
-              :aria-label="t('filters.syntax.button')"
-              :ui="{ leadingIcon: 'text-dimmed' }"
-            />
+            <UTooltip :text="t('filters.syntax.button')">
+              <UButton
+                icon="i-octicon-question-16"
+                color="neutral"
+                variant="link"
+                size="sm"
+                :aria-label="t('filters.syntax.button')"
+                :ui="{ leadingIcon: 'text-dimmed' }"
+              />
+            </UTooltip>
             <template #content="{ close }">
               <div class="w-80 max-w-[calc(100vw-2rem)] p-1">
                 <p class="px-2 pt-2 pb-1 text-sm font-medium text-highlighted">{{ t('filters.syntax.title') }}</p>
@@ -189,15 +192,16 @@ const historyShown = computed(() => {
               </div>
             </template>
           </UPopover>
-          <UButton
-            v-if="filters.q"
-            icon="i-octicon-x-16"
-            color="neutral"
-            variant="link"
-            size="sm"
-            :aria-label="t('filters.clear')"
-            @click="filters.q = ''"
-          />
+          <UTooltip v-if="filters.q" :text="t('filters.clearSearch')">
+            <UButton
+              icon="i-octicon-x-16"
+              color="neutral"
+              variant="link"
+              size="sm"
+              :aria-label="t('filters.clearSearch')"
+              @click="filters.q = ''"
+            />
+          </UTooltip>
           <UKbd v-else value="/" class="pointer-coarse:hidden" />
         </template>
       </UInput>

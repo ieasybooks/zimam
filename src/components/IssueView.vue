@@ -195,15 +195,16 @@ const url = computed(() => thread.value?.url ?? issueUrl(props.issue))
       class="flex shrink-0 items-center gap-1 border-b border-default"
       :class="docked ? 'h-16 ps-6 pe-3' : 'h-14 px-2'"
     >
-      <UButton
-        v-if="!docked"
-        icon="i-octicon-arrow-left-16"
-        color="neutral"
-        variant="ghost"
-        :aria-label="t('issue.close')"
-        :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
-        @click="closeIssue"
-      />
+      <UTooltip v-if="!docked" :text="t('issue.close')" :kbds="kbds('close')">
+        <UButton
+          icon="i-octicon-arrow-left-16"
+          color="neutral"
+          variant="ghost"
+          :aria-label="t('issue.close')"
+          :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
+          @click="closeIssue"
+        />
+      </UTooltip>
       <span class="flex min-w-0 items-center gap-2 font-mono text-[13px] text-toned" :class="!docked && 'ps-1'">
         <UIcon :name="ISSUE_LOOKS[state].icon" class="size-4 shrink-0" :class="ISSUE_LOOKS[state].color" />
         <span class="truncate" dir="ltr">{{ displayRepo(issue.repo) }}#{{ issue.number }}</span>
@@ -240,7 +241,7 @@ const url = computed(() => thread.value?.url ?? issueUrl(props.issue))
           trailing-icon="i-octicon-link-external-16"
           :ui="{ base: 'text-toned', trailingIcon: 'text-muted' }"
         />
-        <UTooltip :text="t('issue.close')">
+        <UTooltip :text="t('issue.close')" :kbds="kbds('close')">
           <UButton
             icon="i-octicon-x-16"
             color="neutral"

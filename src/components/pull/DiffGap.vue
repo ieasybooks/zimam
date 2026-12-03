@@ -1,0 +1,58 @@
+<script setup lang="ts">
+// Unchanged lines a diff hides between its changes: arrows show a few of them, and the button all. A long pull request
+// has hundreds of gaps, so each draws its arrows' tooltips only once it's pointed at or focused, as a file's header does.
+import UButton from '@nuxt/ui/components/Button.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
+import { computed, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import { useArming } from '@/components/armed'
+import { arrowsOf, GAP_STEP, type Gap, type Reveal } from '@/lib/diff'
+import { formatNumber } from '@/locale'
+
+const props = defineProps<{
+  gap: Gap
+  /** Kept to the visible width of a unified diff that scrolls sideways. */
+  sticky: boolean
+}>()
+const emit = defineEmits<{ expand: [reveal: Reveal] }>()
+const { t } = useI18n()
+const root = useTemplateRef<HTMLElement>('root')
+const { tip, arming } = useArming(root)
+
+const ARROWS = {
+  below: { icon: 'i-octicon-fold-down-16', text: 'pull.expandDown' },
+  above: { icon: 'i-octicon-fold-up-16', text: 'pull.expandUp' },
+} as const
+const textOf = (arrow: keyof typeof ARROWS) => t(ARROWS[arrow].text, { n: formatNumber(GAP_STEP) }, GAP_STEP)
+
+const hidden = computed(() => props.gap.to - props.gap.from)
+</script>
+
+<template>
+  <div
+    ref="root"
+    v-bind="arming"
+    class="col-span-full flex h-8 items-center gap-1 bg-muted text-[12px] text-muted"
+    :class="sticky && 'sticky start-0 w-[100cqw]'"
+  >
+    <component :is="tip" v-for="arrow in arrowsOf(gap)" :key="arrow" :text="textOf(arrow)">
+      <UButton
+        :icon="ARROWS[arrow].icon"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :aria-label="textOf(arrow)"
+        @click="emit('expand', arrow)"
+      />
+    </component>
+    <button
+      type="button"
+      class="inline-flex items-center gap-1.5 px-2 transition-colors hover:text-highlighted"
+      @click="emit('expand', 'all')"
+    >
+      <UIcon name="i-octicon-unfold-16" class="size-4" />
+      {{ t('pull.hiddenLines', { n: formatNumber(hidden) }, hidden) }}
+    </button>
+  </div>
+</template>

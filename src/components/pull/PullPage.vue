@@ -112,7 +112,7 @@ const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
         trailing-icon="i-octicon-link-external-16"
         :ui="{ label: 'max-sm:sr-only', trailingIcon: 'text-muted' }"
       />
-      <UTooltip :text="t('nav.settings')">
+      <UTooltip :text="t('nav.settings')" :kbds="kbds('settings')">
         <UButton
           icon="i-octicon-gear-16"
           color="neutral"

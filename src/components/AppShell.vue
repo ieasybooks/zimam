@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -75,13 +76,15 @@ useKeys(
 
     <main class="flex min-w-0 flex-1 flex-col">
       <header class="flex h-14 shrink-0 items-center gap-2 border-b border-default px-2 lg:hidden">
-        <UButton
-          icon="i-octicon-three-bars-16"
-          color="neutral"
-          variant="ghost"
-          :aria-label="t('nav.menu')"
-          @click="ui.menuOpen = true"
-        />
+        <UTooltip :text="t('nav.menu')">
+          <UButton
+            icon="i-octicon-three-bars-16"
+            color="neutral"
+            variant="ghost"
+            :aria-label="t('nav.menu')"
+            @click="ui.menuOpen = true"
+          />
+        </UTooltip>
         <BrandMark />
       </header>
       <ReposPage v-if="page === 'repos'" class="enter min-h-0 flex-1" />

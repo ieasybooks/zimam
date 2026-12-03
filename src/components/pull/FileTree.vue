@@ -256,6 +256,7 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           :class="[tickLook(row.viewed).color, !row.viewed && 'reveal hover:text-highlighted']"
           :aria-label="t(row.kind === 'folder' ? 'pull.folderViewed' : 'pull.fileViewed', { name: row.name })"
           :aria-pressed="row.viewed || (row.partly && 'mixed')"
+          :title="t('pull.viewed')"
           :disabled="!tickable(row)"
           @mousedown.prevent
           @click="toggleViewed(row.files)"

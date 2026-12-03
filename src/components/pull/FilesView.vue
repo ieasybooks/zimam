@@ -277,22 +277,26 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
         />
       </UFieldGroup>
       <UFieldGroup v-if="!phone" size="sm" role="group" :aria-label="t('pull.diffView')">
-        <UButton
-          v-bind="shown(settings.diffView === 'split')"
-          size="sm"
-          :aria-pressed="settings.diffView === 'split'"
-          icon="i-octicon-columns-16"
-          :aria-label="t('pull.views.split')"
-          @click="settings.diffView = 'split'"
-        />
-        <UButton
-          v-bind="shown(settings.diffView === 'unified')"
-          size="sm"
-          :aria-pressed="settings.diffView === 'unified'"
-          icon="i-octicon-rows-16"
-          :aria-label="t('pull.views.unified')"
-          @click="settings.diffView = 'unified'"
-        />
+        <UTooltip :text="t('pull.views.split')">
+          <UButton
+            v-bind="shown(settings.diffView === 'split')"
+            size="sm"
+            :aria-pressed="settings.diffView === 'split'"
+            icon="i-octicon-columns-16"
+            :aria-label="t('pull.views.split')"
+            @click="settings.diffView = 'split'"
+          />
+        </UTooltip>
+        <UTooltip :text="t('pull.views.unified')">
+          <UButton
+            v-bind="shown(settings.diffView === 'unified')"
+            size="sm"
+            :aria-pressed="settings.diffView === 'unified'"
+            icon="i-octicon-rows-16"
+            :aria-label="t('pull.views.unified')"
+            @click="settings.diffView = 'unified'"
+          />
+        </UTooltip>
       </UFieldGroup>
       <UTooltip :text="t('pull.whitespaceHelp')">
         <UButton
@@ -350,29 +354,33 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 
       <template v-else-if="current">
         <div class="flex h-11 items-center gap-2 border-b border-default px-3 sm:px-4">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            icon="i-octicon-chevron-left-16"
-            :aria-label="t('pull.previousFile')"
-            :disabled="index === 0"
-            :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
-            @click="step(-1)"
-          />
+          <UTooltip :text="t('pull.previousFile')" :kbds="kbds('files', 1)">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              icon="i-octicon-chevron-left-16"
+              :aria-label="t('pull.previousFile')"
+              :disabled="index === 0"
+              :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
+              @click="step(-1)"
+            />
+          </UTooltip>
           <span class="font-mono text-[12px] text-muted tabular-nums"
             >{{ formatNumber(index + 1) }} / {{ formatNumber(shownFiles.length) }}</span
           >
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            icon="i-octicon-chevron-right-16"
-            :aria-label="t('pull.nextFile')"
-            :disabled="index >= shownFiles.length - 1"
-            :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
-            @click="step(1)"
-          />
+          <UTooltip :text="t('pull.nextFile')" :kbds="kbds('files')">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              icon="i-octicon-chevron-right-16"
+              :aria-label="t('pull.nextFile')"
+              :disabled="index >= shownFiles.length - 1"
+              :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
+              @click="step(1)"
+            />
+          </UTooltip>
           <span class="flex-1" />
           <UButton
             color="neutral"

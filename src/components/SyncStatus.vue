@@ -4,6 +4,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { kbds } from '@/components/keys'
 import { clockTime, formatList, formatNumber, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
 import { status, syncNow } from '@/stores/data'
@@ -50,16 +51,18 @@ const look = computed(() => {
         <span class="min-w-0 flex-1 truncate text-xs" :class="look.text">{{ message }}</span>
       </UTooltip>
       <span class="sr-only" aria-live="polite">{{ alert }}</span>
-      <UButton
-        icon="i-octicon-sync-16"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        class="ms-auto -me-1 text-muted"
-        :loading="status.phase !== 'idle'"
-        :aria-label="t('sync.refresh')"
-        @click="syncNow(true)"
-      />
+      <UTooltip :text="t('sync.refresh')" :kbds="kbds('refresh')">
+        <UButton
+          icon="i-octicon-sync-16"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          class="ms-auto -me-1 text-muted"
+          :loading="status.phase !== 'idle'"
+          :aria-label="t('sync.refresh')"
+          @click="syncNow(true)"
+        />
+      </UTooltip>
     </div>
     <p v-if="status.failedSources.length" class="text-xs text-warning">
       {{ t('sync.failedSources', { names: formatList(status.failedSources) }) }}
