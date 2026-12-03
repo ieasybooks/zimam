@@ -180,14 +180,24 @@ const diffKey = (path: string) => `${scope.value?.key ?? ''}:${path}`
 
 // A change this close to where the lines start is the one being read.
 const HERE = 4
+const changesIn = (files: HTMLElement[]) => files.flatMap((file) => [...file.querySelectorAll('[data-change]')])
+
+// Where a change shows is compared only in the file being read: a file away from the screen isn't laid out, and its
+// changes may not show where they will.
 function changeStep(by: -1 | 1) {
   const box = scroller.value
   if (!box) return
   const top = readingTop(box)
-  const marks = [...box.querySelectorAll('[data-change]')]
-  const positions = marks.map((mark) => mark.getBoundingClientRect().top - top)
+  const files = [...box.querySelectorAll<HTMLElement>('[data-path]')]
+  const here = Math.max(
+    0,
+    files.findLastIndex((file) => file.getBoundingClientRect().top <= top),
+  )
+  const y = (change: Element) => change.getBoundingClientRect().top - top
   const target =
-    by === 1 ? marks[positions.findIndex((y) => y > HERE)] : marks[positions.findLastIndex((y) => y < -HERE)]
+    by === 1
+      ? (changesIn([files[here]]).find((change) => y(change) > HERE) ?? changesIn(files.slice(here + 1))[0])
+      : (changesIn([files[here]]).findLast((change) => y(change) < -HERE) ?? changesIn(files.slice(0, here)).at(-1))
   if (target) reveal(target, 'center')
 }
 

@@ -375,8 +375,8 @@ const base = computed(() => props.file.path.slice(dir.value.length))
 const fresh = computed(() => freshFile(props.file))
 // The file as the commits shown leave it, or as it was before them when they removed it.
 const onGitHub = computed(() => (subject.value ? changedFileUrl(subject.value.ref.repo, props.file) : '#'))
-// What a file likely shows before it's drawn: its changes and some lines around them.
-const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + props.file.deletions + 6) }))
+// How many lines a file likely shows before it's drawn: its changes and some around them.
+const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + props.file.deletions + 6) }))
 </script>
 
 <template>
@@ -453,7 +453,7 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       </button>
     </header>
 
-    <div v-if="!folded">
+    <div v-if="!folded" class="diff-body" :style="lines">
       <p
         v-if="viewed === 'changed'"
         class="flex items-center gap-2 border-b border-default bg-muted px-4 py-2 text-[12px] text-toned"
@@ -478,7 +478,7 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
         </div>
       </div>
 
-      <div v-if="!drawn" class="diff-unread" :style="unread" />
+      <div v-if="!drawn" class="diff-unread" />
       <SkeletonLines v-else-if="diff === null" :lines="5" class="p-4" />
       <p v-else-if="diff === 'binary'" class="px-4 py-6 text-center text-[13px] text-muted">{{ t('pull.binary') }}</p>
       <p v-else-if="diff === 'tooBig' || diff === 'failed'" class="px-4 py-6 text-center text-[13px] text-muted">

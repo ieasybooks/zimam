@@ -594,9 +594,17 @@ body {
 .diff-one-sided {
   grid-template-columns: var(--num-w) minmax(0, 1fr);
 }
-/* A file's height before it's drawn, so the scroll doesn't jump much once it is. */
+/* A file's lines, under its header. Away from the screen they aren't laid out: a long pull request read through holds
+   thousands, and resizing the side column or the split view's sides would lay out every one of them each frame. Their
+   height before they're first drawn or laid out is a guess at how many show, so the scroll doesn't jump much once
+   they are. */
+.diff-body {
+  --unread: min(4000px, calc(var(--lines) * var(--diff-line)));
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--unread);
+}
 .diff-unread {
-  height: min(4000px, calc(var(--lines) * var(--diff-line)));
+  height: var(--unread);
 }
 /* A split view's scroll bar spans its side's longest line. */
 .diff-span {
