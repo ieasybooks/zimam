@@ -9,15 +9,19 @@ import { openSubjectKey } from '@/stores/view'
 
 /** The diff's scroller, while the files view is on screen. */
 export const scroller = shallowRef<HTMLElement | null>(null)
-/** A file's section in the diff's scroller, from FileDiff's mark. */
-export const sectionOf = (path: string) =>
+/** A file's element in the diff's scroller, from FileDiff's mark. */
+export const fileElement = (path: string) =>
   scroller.value?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
 
-/** The file one at a time shows. */
+/**
+ * The file one at a time shows: one picked before the files are shown, as a thread's from the conversation, once
+ * they are, or else the first.
+ */
 export const currentFile = ref<string | null>(null)
 watch(shownFiles, (list) => {
-  if (!list.some((file) => file.path === currentFile.value)) currentFile.value = list[0]?.path ?? null
+  if (list.length && !list.some((file) => file.path === currentFile.value)) currentFile.value = list[0].path
 })
+watch(openSubjectKey, () => (currentFile.value = null))
 /** In one scroll, the file at the top of the diff. */
 export const inView = ref<string | null>(null)
 /** The file the diff is on, for the tree and the keys. */
@@ -54,12 +58,12 @@ export function notePlace() {
   const shown =
     fileMode.value === 'one' ? scroller.value?.querySelector<HTMLElement>('[data-path]')?.dataset.path : null
   const reading = scroller.value?.scrollTop ? (shown ?? activeFile.value) : null
-  const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
+  const was = reading ? fileElement(reading)?.getBoundingClientRect().top : undefined
   return async () => {
     await nextTick()
     const box = scroller.value
     if (!box || !reading || was === undefined) return
-    const now = sectionOf(reading)?.getBoundingClientRect()
+    const now = fileElement(reading)?.getBoundingClientRect()
     if (!now) box.scrollTop = 0
     else if (was + now.height <= box.getBoundingClientRect().top) bring?.(reading)
     else box.scrollTop += now.top - was

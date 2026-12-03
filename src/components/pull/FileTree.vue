@@ -4,17 +4,19 @@
 // read stays in sight, or the folded folder it's in.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { roving, unfolds, useKeys } from '@/components/keys'
 import { still } from '@/components/motion'
 import AreaBar from '@/components/pull/AreaBar.vue'
-import { placeName, reasonOf, tagOf } from '@/components/pull/areas'
-import { areaColor, FILE_LOOKS, tickLook } from '@/components/pull/looks'
+import AreaMark from '@/components/pull/AreaMark.vue'
+import { areaOf, placeName, reasonOf, sectionName, tagOf } from '@/components/pull/areas'
+import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
-import { filter, foldAll, isFolded, ownRow, toggleFold, tree, type Folder } from '@/components/pull/tree'
+import { filter, foldAll, groups, isFolded, ownRow, toggleFold, type Folder } from '@/components/pull/tree'
 import { formatNumber } from '@/locale'
 import {
   allViewed,
@@ -27,14 +29,18 @@ import {
   threadsByPath,
   toggleViewed,
   viewedState,
+  awaitingAreas,
+  sectioned,
   type PullFile,
+  type Section,
 } from '@/stores/pull'
 
 const { t } = useI18n()
 
-/** A row: a folder or a file, with the files it stands for and whether they're all viewed, or some of them. */
+/** A row: a section's group, a folder or a file, with the files it stands for and whether they're all viewed, or some of them. */
 type Row = { key: string; name: string; depth: number; files: PullFile[]; viewed: boolean; partly: boolean } & (
-  | { kind: 'folder'; path: string }
+  | { kind: 'group'; id: string; section: Section }
+  | { kind: 'folder'; id: string; path: string; section: Section | null }
   | { kind: 'file'; file: PullFile }
 )
 
@@ -45,7 +51,7 @@ function marked(files: PullFile[]) {
 
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
-  function walk(folder: Folder, depth: number) {
+  function walk(folder: Folder, depth: number, section: Section | null) {
     for (const child of folder.folders.values()) {
       // A folder holding one folder and nothing else shows as one row: `packages/nuxt/src`.
       let shown = child
@@ -54,8 +60,9 @@ const rows = computed<Row[]>(() => {
         shown = [...shown.folders.values()][0]
         name += `/${shown.name}`
       }
-      out.push({ kind: 'folder', key: `d:${shown.path}`, name, path: shown.path, depth, ...marked(shown.all) })
-      if (!isFolded(shown.path)) walk(shown, depth + 1)
+      const { id, path } = shown
+      out.push({ kind: 'folder', key: `d:${id}`, name, id, path, section, depth, ...marked(shown.all) })
+      if (!isFolded(id)) walk(shown, depth + 1, section)
     }
     for (const file of folder.files)
       out.push({
@@ -67,18 +74,38 @@ const rows = computed<Row[]>(() => {
         ...marked([file]),
       })
   }
-  walk(tree.value, 0)
+  for (const { section, tree } of groups.value) {
+    if (!sectioned.value || !section) walk(tree, 0, section)
+    else {
+      out.push({
+        kind: 'group',
+        key: `g:${section}`,
+        name: sectionName(section),
+        id: tree.id,
+        section,
+        depth: 0,
+        ...marked(tree.all),
+      })
+      if (!isFolded(tree.id)) walk(tree, 1, section)
+    }
+  }
   return out
 })
 
-const pathOf = (row: Row) => (row.kind === 'file' ? row.file.path : row.path)
+const sectionAt = computed(
+  () => new Map(groups.value.flatMap(({ section, tree }) => tree.all.map((file) => [file.path, section] as const))),
+)
 
-/** The row that stands for a file or a folder: its own, or the folded folder it's in. */
-function standIn(path: string): string | null {
+/** The row that stands for a file or a folder: its own, or the folded folder or group it's in. */
+function standIn(path: string, section = sectionAt.value.get(path) ?? null): string | null {
   let found: string | null = null
   for (const row of rows.value) {
-    if (pathOf(row) === path) return row.key
-    if (row.kind === 'folder' && isFolded(row.path) && path.startsWith(`${row.path}/`)) found = row.key
+    if (row.kind === 'file') {
+      if (row.file.path === path) return row.key
+    } else if (row.section === section) {
+      if (row.kind === 'folder' && row.path === path) return row.key
+      if (isFolded(row.id) && (row.kind === 'group' || path.startsWith(`${row.path}/`))) found = row.key
+    }
   }
   return found
 }
@@ -131,7 +158,10 @@ watch(rows, async (_, before) => {
   const focused = list.value?.contains(document.activeElement) && rowOf(document.activeElement, before)
   if (!focused) return
   await nextTick()
-  const key = !list.value?.contains(document.activeElement) && standIn(pathOf(focused))
+  // A group gone, as once the diff reads by folder, hands it to its first file's row, or the folder that stands for it.
+  const key =
+    !list.value?.contains(document.activeElement) &&
+    (focused.kind === 'folder' ? standIn(focused.path, focused.section) : standIn(focused.files[0].path))
   if (key) list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"] [data-row]`)?.focus()
 })
 
@@ -152,9 +182,9 @@ const arrows = roving('[data-row]')
 function onKey(event: KeyboardEvent) {
   const row = rowOf(event.target as Element)
   const open = unfolds(event)
-  if (row?.kind === 'folder' && open !== null) {
+  if (row && row.kind !== 'file' && open !== null) {
     event.preventDefault()
-    if (open === isFolded(row.path)) toggleFold(row.path)
+    if (open === isFolded(row.id)) toggleFold(row.id)
   } else arrows(event)
 }
 
@@ -192,16 +222,34 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
         ]"
       >
         <button
-          v-if="row.kind === 'folder'"
+          v-if="row.kind === 'group'"
+          type="button"
+          data-row
+          class="cover flex min-w-0 flex-1 items-center gap-2 self-stretch text-start"
+          :style="indent(row.depth)"
+          :aria-expanded="!isFolded(row.id)"
+          @click="toggleFold(row.id)"
+        >
+          <UIcon
+            :name="isFolded(row.id) ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
+            class="size-3.5 shrink-0 text-muted rtl:-scale-x-100"
+          />
+          <AreaMark :area="areaOf(row.section)" />
+          <span class="truncate text-[12px] font-medium">{{ row.name }}</span>
+          <span class="font-mono text-[11px] text-muted">{{ formatNumber(row.files.length) }}</span>
+          <span v-if="row.viewed" class="sr-only">{{ t('pull.viewed') }}</span>
+        </button>
+        <button
+          v-else-if="row.kind === 'folder'"
           type="button"
           data-row
           class="cover flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-start"
           :style="indent(row.depth)"
-          :aria-expanded="!isFolded(row.path)"
-          @click="toggleFold(row.path)"
+          :aria-expanded="!isFolded(row.id)"
+          @click="toggleFold(row.id)"
         >
           <UIcon
-            :name="isFolded(row.path) ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
+            :name="isFolded(row.id) ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
             class="size-3.5 shrink-0 text-muted rtl:-scale-x-100"
           />
           <UIcon name="i-octicon-file-directory-fill-16" class="size-4 shrink-0 text-muted" />
@@ -245,8 +293,7 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           :title="`${placeName(row.file.place)}: ${reasonOf(row.file.place)}`"
           @mousedown.prevent
         >
-          <span v-if="row.file.place.area" class="swatch" :style="{ '--swatch': areaColor(row.file.place.area) }" />
-          <span v-else class="size-2 rounded-[2px] ring-1 ring-(--ui-border-accented) ring-inset" />
+          <AreaMark :area="row.file.place.area" />
         </button>
         <!-- Out of the Tab order, and the focus stays where it was: arrows go from row to row, and `v` ticks a row. -->
         <button
@@ -254,7 +301,7 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           tabindex="-1"
           class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm transition-opacity disabled:invisible pointer-coarse:size-10"
           :class="[tickLook(row.viewed).color, !row.viewed && 'reveal hover:text-highlighted']"
-          :aria-label="t(row.kind === 'folder' ? 'pull.folderViewed' : 'pull.fileViewed', { name: row.name })"
+          :aria-label="t(row.kind === 'file' ? 'pull.fileViewed' : 'pull.folderViewed', { name: row.name })"
           :aria-pressed="row.viewed || (row.partly && 'mixed')"
           :title="t('pull.viewed')"
           :disabled="!tickable(row)"
@@ -263,6 +310,9 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
         >
           <UIcon :name="tickLook(row.viewed).icon" class="size-4" />
         </button>
+      </li>
+      <li v-if="awaitingAreas" class="space-y-2 px-3 py-2" aria-busy="true">
+        <USkeleton v-for="n in 6" :key="n" class="h-4" :style="{ width: `${90 - (n % 3) * 20}%` }" />
       </li>
       <li v-if="textsTotal && textsDone < textsTotal" class="px-3 py-2 text-[12px] text-muted">
         {{ t('pull.reading', { n: formatNumber(textsDone), of: formatNumber(textsTotal) }) }}

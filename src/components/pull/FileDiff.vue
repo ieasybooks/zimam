@@ -12,7 +12,7 @@ import AreaTag from '@/components/pull/AreaTag.vue'
 import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
-import { asked, reveal, scroller } from '@/components/pull/navigation'
+import { asked, reveal, scroller, showFile } from '@/components/pull/navigation'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
@@ -23,12 +23,13 @@ import { headingsOf } from '@/lib/headings'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
-import { formatNumber } from '@/locale'
+import { formatNumber, rtl } from '@/locale'
 import {
   canTick,
   contentOf,
   diffOf,
   freshFile,
+  subjects,
   threadsByPath,
   toggleViewed,
   viewedState,
@@ -372,6 +373,7 @@ const dir = computed(() =>
   props.file.path.includes('/') ? props.file.path.slice(0, props.file.path.lastIndexOf('/') + 1) : '',
 )
 const base = computed(() => props.file.path.slice(dir.value.length))
+const tested = computed(() => subjects.value.get(props.file.path) ?? null)
 const fresh = computed(() => freshFile(props.file))
 // The file as the commits shown leave it, or as it was before them when they removed it.
 const onGitHub = computed(() => (subject.value ? changedFileUrl(subject.value.ref.repo, props.file) : '#'))
@@ -408,6 +410,22 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
         <span v-if="file.oldPath" class="hidden min-w-0 truncate text-[12px] text-muted md:inline"
           >← {{ file.oldPath }}</span
         >
+        <component :is="tip" v-if="tested" :text="t('pull.testsFile', { path: tested })">
+          <!-- In the reader's direction, though the path beside it reads left to right. -->
+          <button
+            type="button"
+            class="hidden min-w-0 truncate font-sans text-[12px] text-muted transition-colors hover:text-highlighted md:inline"
+            :dir="rtl ? 'rtl' : 'ltr'"
+            :aria-label="t('pull.testsFile', { path: tested })"
+            @click="showFile(tested)"
+          >
+            <i18n-t keypath="pull.tests" scope="global">
+              <template #name>
+                <bdi dir="ltr" class="font-mono">{{ tested.slice(tested.lastIndexOf('/') + 1) }}</bdi>
+              </template>
+            </i18n-t>
+          </button>
+        </component>
       </span>
       <span v-if="fresh" class="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
         <span class="size-1.5 rounded-full bg-primary" /><span class="max-sm:hidden">{{ t('pull.changedSince') }}</span>

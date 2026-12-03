@@ -7,7 +7,17 @@ import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
-import { filesState, generatedByText, pageParts, pull, refreshPull, runs, shownFiles, viewedOfAll } from '@/stores/pull'
+import {
+  filesState,
+  generatedByText,
+  listedFiles,
+  pageParts,
+  pull,
+  refreshPull,
+  runs,
+  shownFiles,
+  viewedOfAll,
+} from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullPart, pullScope } from '@/stores/view'
 import type { Item, Repo } from '@/types'
@@ -323,13 +333,13 @@ describe('reading the open pull request again', () => {
     github.holds.set('h1', first.promise)
     await opened(pullAt('h1'), pullAt('h2'))
     await refreshPull()
-    expect(shownFiles.value.map((shown) => [shown.path, shown.at])).toEqual([
+    expect(listedFiles.value.map((shown) => [shown.path, shown.at])).toEqual([
       ['one.ts', 'h2'],
       ['two.ts', 'h2'],
     ])
     first.open()
     await flushPromises()
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['one.ts', 'two.ts'])
+    expect(listedFiles.value.map((shown) => shown.path)).toEqual(['one.ts', 'two.ts'])
   })
 
   it("doesn't let a slow first read that fails undo a refresh after a push", async () => {
@@ -370,7 +380,7 @@ describe('reading the open pull request again', () => {
     await refreshPull()
     await flushPromises()
     expect(filesState.value).toBe('ready')
-    expect(shownFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'c2']])
+    expect(listedFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'c2']])
   })
 
   it('shows a file a push takes the generated mark off, though the old text comes after', async () => {
@@ -429,7 +439,7 @@ describe('reading the open pull request again', () => {
     expect(shownFiles.value.map((shown) => shown.path)).toEqual(['.gitattributes'])
     await refreshPull()
     await flushPromises()
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['.gitattributes', 'one.ts'])
+    expect(shownFiles.value.map((shown) => shown.path).toSorted()).toEqual(['.gitattributes', 'one.ts'])
   })
 
   it('shows a file again once the Settings pattern that marked it generated is gone', async () => {
@@ -454,7 +464,7 @@ describe('reading the open pull request again', () => {
     github.texts.set('h1:one.ts', '// @generated\n')
     github.texts.set('h2:one.ts', '// @generated\n')
     await opened(pullAt('h1'), pullAt('h2'))
-    expect(shownFiles.value.map((shown) => shown.path)).toEqual(['.gitattributes', 'one.ts'])
+    expect(shownFiles.value.map((shown) => shown.path).toSorted()).toEqual(['.gitattributes', 'one.ts'])
     await refreshPull()
     await flushPromises()
     expect(shownFiles.value.map((shown) => shown.path)).toEqual(['.gitattributes'])

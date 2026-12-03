@@ -582,6 +582,13 @@
       "all": "All files",
       "one": "One at a time"
     },
+    "tests": "tests {name}",
+    "testsFile": "Tests {path}: go to it",
+    "fileOrder": "Order of files",
+    "orders": {
+      "areas": "By area, in the order they're read",
+      "folders": "By folder"
+    },
     "diffView": "Diff view",
     "views": {
       "split": "Split",
@@ -782,6 +789,10 @@
     "hint": "Click a file's area beside its name in the diff to see why it's there, or to count it as another.",
     "tagLabel": "Area: {area}. Show why",
     "vendoredTag": "Vendored",
+    "leftOut": {
+      "generated": "Generated",
+      "vendored": "Vendored"
+    },
     "wrong": "Wrong area?",
     "countAs": "Count as…",
     "countWhat": "Count {pattern} ({here}) as",

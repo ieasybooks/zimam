@@ -51,8 +51,9 @@ import {
   type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
+import { subjectsOf } from '@/lib/subjects'
 import { BASE, onAllChanges, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
-import type { Area, FileMode, Item } from '@/types'
+import { AREAS, type Area, type FileMode, type FileOrder, type Item } from '@/types'
 
 import { branchOpened } from './branches'
 import { client, itemRef, items, status, withStack } from './data'
@@ -138,6 +139,8 @@ interface Session {
   newSides: Map<string, NewSide>
   marked: Set<string>
   showGenerated: boolean
+  /** The commits shown, by key, whose diff is read by folder, as their files' areas took too long to come. */
+  byFolder: Set<string>
   /**
    * The folders around all the changes' files, with their manifests, which tell the files' areas: until they're read,
    * the files have none, and whether the last read failed. Those read, by `commit:path`, stay for a read again after a
@@ -203,6 +206,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     newSides: new Map(),
     marked: shallowReactive(new Set()),
     showGenerated: false,
+    byFolder: shallowReactive(new Set()),
     folders: null,
     foldersFailed: false,
     listings: new Map(),
@@ -880,14 +884,77 @@ export const onlyArea = computed({
 export const showOnly = (area: Area) => (onlyArea.value = onlyArea.value === area ? null : area)
 
 const inArea = (file: PullFile, area: Area | null) => !area || file.place?.area === area
-/** The files the tree and the diff show, of those they can: those in the area they're narrowed to. */
-export const shownFiles = computed(() => shownOf(listedFiles.value).filter((file) => inArea(file, onlyArea.value)))
+
+/** Where a file is in a diff read by area: in its area, or with those left out of the areas, as generated ones. */
+export type Section = Area | 'vendored' | 'generated'
+const SECTIONS: Section[] = [...AREAS, 'vendored', 'generated']
+/** A file's section, or null while its area is still being read. */
+export function sectionOf(file: PullFile): Section | null {
+  if (file.generated) return 'generated'
+  return file.place && (file.place.area ?? 'vendored')
+}
+/** The files the tree and the diff can show: those in the area they're narrowed to, by folder. */
+const narrowed = computed(() => shownOf(listedFiles.value).filter((file) => inArea(file, onlyArea.value)))
+
+// A diff read by area waits for its files' areas before the tree and the diff show any, so its files don't change places
+// under the reader. Waiting too long, it reads by folder, and stays so until the reader picks an order. With a
+// workspace's own sync running, the areas of a pull request of 137 files came 1.5 to 3 s after its files, while their
+// texts were still coming.
+const AREAS_WAIT = 10_000
+const runKey = computed(() => scope.value?.key ?? '')
+const byFolder = computed(() => settings.fileOrder === 'folders' || !!session.value?.byFolder.has(runKey.value))
+/** The order the diff's files are in: by area, as the reader likes it, or by folder. Picking one keeps it. */
+export const fileOrder = computed<FileOrder>({
+  get: () => (byFolder.value ? 'folders' : 'areas'),
+  set: (order) => {
+    session.value?.byFolder.clear()
+    settings.fileOrder = order
+  },
+})
+/** Whether the tree and the diff wait for the files' areas before they show any. */
+export const awaitingAreas = computed(
+  () => filesState.value === 'ready' && !byFolder.value && narrowed.value.some((file) => !sectionOf(file)),
+)
+let waiting: ReturnType<typeof setTimeout> | undefined
+watch([session, runKey, awaitingAreas], ([s, key, waits]) => {
+  clearTimeout(waiting)
+  if (s && waits) waiting = setTimeout(() => s.byFolder.add(key), AREAS_WAIT)
+})
+
+/** A diff read by area: its files by section, in the sections' order, by folder within each. */
+export const sections = computed(() => {
+  if (byFolder.value || awaitingAreas.value) return null
+  const by = new Map<Section, PullFile[]>()
+  for (const file of narrowed.value) {
+    const section = sectionOf(file)!
+    const some = by.get(section)
+    if (some) some.push(file)
+    else by.set(section, [file])
+  }
+  return SECTIONS.flatMap((section) => (by.has(section) ? [{ section, files: by.get(section)! }] : []))
+})
+
+/** Whether the sections show, in the diff and the tree: a diff of one area reads as one by folder does. */
+export const sectioned = computed(() => (sections.value?.length ?? 0) > 1)
+
+/** The files the tree and the diff show, in the order the reader reads them in: by area, or by folder. */
+export const shownFiles = computed(
+  () => sections.value?.flatMap((section) => section.files) ?? (awaitingAreas.value ? [] : narrowed.value),
+)
 
 // An area narrowed to that has no files left, as after a rule moved them, gives way to all of them: once they're read,
 // as another commit's are, and placed, as the folders a commit's files need are read after them.
 watch([files, placed], ([found, done]) => {
   if (done && Array.isArray(found) && !found.some((file) => inArea(file, onlyArea.value))) onlyArea.value = null
 })
+
+// What a test can be named for: code, and the tooling around it.
+const TESTED: (Area | undefined | null)[] = ['database', 'backend', 'code', 'mobile', 'frontend', 'config']
+
+const pathsIn = (areas: (Area | undefined | null)[]) =>
+  listedFiles.value.filter((file) => areas.includes(file.place?.area)).map((file) => file.path)
+/** The file each test of the diff's is named for, where the diff has it too. */
+export const subjects = computed(() => subjectsOf(pathsIn(['tests']), pathsIn(TESTED)))
 
 /** Makes a file one the tree and the diff show, whatever the commits shown: generated, or in another area. */
 export function revealFile(path: string) {

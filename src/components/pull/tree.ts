@@ -1,31 +1,38 @@
-// The files tree: its folders, the filter that looks through it, and which folders are folded. A folder whose files
-// are all viewed folds itself, and opens again once one isn't; a viewed folder opened by hand stays open. Folding or
-// opening them all at once is the same as by hand. All of it outlasts the tree on screen, which the phone's sheet draws
-// anew each time it opens. A pull request starts afresh.
+// The files tree: its folders, the filter that looks through it, and which folders are folded. A diff read by area has
+// a group of folders for each of its sections, which fold as folders do. A folder whose files are all viewed folds
+// itself, and opens again once one isn't; a viewed folder opened by hand stays open. Folding or opening them all at
+// once is the same as by hand. All of it outlasts the tree on screen, which the phone's sheet draws anew each time it
+// opens. A pull request starts afresh.
 import { computed, reactive, ref, watch } from 'vue'
 
-import { allViewed, shownFiles, type PullFile } from '@/stores/pull'
+import { allViewed, sectioned, sections, shownFiles, type PullFile, type Section } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
-/** A folder: the folders and files right in it, and every file under it, however deep. */
+/**
+ * A folder: the folders and files right in it, and every file under it, however deep. Its `id` tells it from the same
+ * folder in another section.
+ */
 export interface Folder {
   name: string
   path: string
+  id: string
   folders: Map<string, Folder>
   files: PullFile[]
   all: PullFile[]
 }
 
 /** The files as a tree, its folders and files in the order the files come. */
-function treeOf(files: PullFile[]): Folder {
-  const top: Folder = { name: '', path: '', folders: new Map(), files: [], all: [] }
+function treeOf(files: PullFile[], section: Section | null): Folder {
+  const id = (path: string) => (section ? `${section}:${path}` : path)
+  const top: Folder = { name: '', path: '', id: id(''), folders: new Map(), files: [], all: [] }
   for (const file of files) {
+    top.all.push(file)
     let folder = top
     for (const name of file.path.split('/').slice(0, -1)) {
       let next = folder.folders.get(name)
       if (!next) {
         const path = folder.path ? `${folder.path}/${name}` : name
-        folder.folders.set(name, (next = { name, path, folders: new Map(), files: [], all: [] }))
+        folder.folders.set(name, (next = { name, path, id: id(path), folders: new Map(), files: [], all: [] }))
       }
       next.all.push(file)
       folder = next
@@ -49,17 +56,35 @@ export const ownRow = (folder: Folder) => folder.files.length > 0 || folder.fold
 export const filter = ref('')
 const needle = computed(() => filter.value.trim().toLowerCase())
 
-const whole = computed(() => treeOf(shownFiles.value))
+/**
+ * The tree's groups: one for each of the diff's sections, read by area, or one for all its files. Read by area, a
+ * group's folders fold apart from the same folders in another group, and its top folder is the group's own row, which
+ * folds too, where the diff has more than one.
+ */
+export interface Group {
+  section: Section | null
+  tree: Folder
+}
+function groupsOf(found: (files: PullFile[]) => PullFile[]): Group[] {
+  if (!sections.value) return [{ section: null, tree: treeOf(found(shownFiles.value), null) }]
+  return sections.value.flatMap(({ section, files }) => {
+    const some = found(files)
+    return some.length ? [{ section, tree: treeOf(some, section) }] : []
+  })
+}
+const foldersOf = (group: Group) => [...(sectioned.value ? [group.tree] : []), ...foldersIn(group.tree)]
+
+const whole = computed(() => groupsOf((files) => files))
 /** The tree of the files shown, or of those the filter finds. */
-export const tree = computed(() =>
+export const groups = computed(() =>
   needle.value
-    ? treeOf(shownFiles.value.filter((file) => file.path.toLowerCase().includes(needle.value)))
+    ? groupsOf((files) => files.filter((file) => file.path.toLowerCase().includes(needle.value)))
     : whole.value,
 )
 
 const viewedFolders = computed(() => {
-  const viewed = [...foldersIn(whole.value)].filter((folder) => allViewed(folder.all))
-  return new Set(viewed.map((folder) => folder.path))
+  const viewed = whole.value.flatMap(foldersOf).filter((folder) => allViewed(folder.all))
+  return new Set(viewed.map((folder) => folder.id))
 })
 
 /** How a folder was folded or opened: by hand, or folded by itself once its files were all viewed. */
@@ -84,39 +109,44 @@ watch(
 /** Whether a fold shows: while the filter looks for files, the folders that folded themselves show open. */
 const shows = (how: Fold | undefined) => how === 'folded' || (how === 'self' && !needle.value)
 
-export const isFolded = (path: string) => shows(folds.get(path))
+export const isFolded = (id: string) => shows(folds.get(id))
 
 /** Whether a viewed folder is open: one folds itself, so it's open only once opened by hand. */
-const viewedOpen = (path: string) => viewedFolders.value.has(path) && folds.get(path) === 'opened'
+const viewedOpen = (id: string) => viewedFolders.value.has(id) && folds.get(id) === 'opened'
 
-function fold(path: string, folded: boolean) {
-  if (folded) folds.set(path, 'folded')
-  else if (viewedFolders.value.has(path)) folds.set(path, 'opened')
-  else folds.delete(path)
+function fold(id: string, folded: boolean) {
+  if (folded) folds.set(id, 'folded')
+  else if (viewedFolders.value.has(id)) folds.set(id, 'opened')
+  else folds.delete(id)
 }
 
 /** Folds a folder by hand, or opens it. */
-export const toggleFold = (path: string) => fold(path, !isFolded(path))
+export const toggleFold = (id: string) => fold(id, !isFolded(id))
 
-/** The folders the tree shows rows for, however deep. */
-const rowFolders = computed(() => [...foldersIn(tree.value)].filter(ownRow))
+/** The folders the tree shows rows for, however deep, and the groups'. */
+const rowFolders = computed(() =>
+  groups.value.flatMap((group) => [
+    ...(sectioned.value ? [group.tree] : []),
+    ...[...foldersIn(group.tree)].filter(ownRow),
+  ]),
+)
 
 /** Folds every folder the tree shows, as by hand, or opens every one. */
 export function foldAll(folded: boolean) {
-  for (const { path } of rowFolders.value) fold(path, folded)
+  for (const { id } of rowFolders.value) fold(id, folded)
 }
 
 /** Folds the viewed folders the tree shows open, as they'd fold themselves: each opens again once a file isn't viewed. */
 export function foldViewed() {
-  for (const { path } of rowFolders.value) if (viewedOpen(path)) folds.set(path, 'self')
+  for (const { id } of rowFolders.value) if (viewedOpen(id)) folds.set(id, 'self')
 }
 
 /** What folding them all can change: `all` folds a folder, `none` opens one, `viewed` folds one. */
 export const canFold = computed(() => {
   const rows = rowFolders.value
   return {
-    all: rows.some((folder) => !isFolded(folder.path)),
-    none: rows.some((folder) => isFolded(folder.path)),
-    viewed: shows('self') && rows.some((folder) => viewedOpen(folder.path)),
+    all: rows.some((folder) => !isFolded(folder.id)),
+    none: rows.some((folder) => isFolded(folder.id)),
+    viewed: shows('self') && rows.some((folder) => viewedOpen(folder.id)),
   }
 })
