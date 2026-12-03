@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useWholeText } from '@/components/cut'
 import { kbds } from '@/components/keys'
 import { clockTime, formatList, formatNumber, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
@@ -27,6 +28,8 @@ const message = computed(() => {
   return syncedAt ? t('sync.synced', { time: relativeTime(syncedAt, now.value) }) : t('sync.never')
 })
 
+const tip = useWholeText(useTemplateRef<HTMLElement>('text'))
+
 const rate = computed(() => {
   const limit = status.value.rate
   return limit ? t('sync.rate', { remaining: formatNumber(limit.remaining), limit: formatNumber(limit.limit) }) : ''
@@ -47,8 +50,8 @@ const look = computed(() => {
   <div class="space-y-2">
     <div class="flex h-6 items-center gap-2">
       <span class="size-1.5 shrink-0 rounded-full" :class="look.dot" aria-hidden="true" />
-      <UTooltip :text="rate" :disabled="!rate">
-        <span class="min-w-0 flex-1 truncate text-xs" :class="look.text">{{ message }}</span>
+      <UTooltip v-bind="tip({ text: rate, disabled: !rate }, message)">
+        <span ref="text" class="min-w-0 flex-1 truncate text-xs" :class="look.text">{{ message }}</span>
       </UTooltip>
       <span class="sr-only" aria-live="polite">{{ alert }}</span>
       <UTooltip :text="t('sync.refresh')" :kbds="kbds('refresh')">

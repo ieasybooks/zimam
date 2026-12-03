@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Unchanged lines a diff hides between its changes: arrows show a few of them, and the button all. A long pull request
-// has hundreds of gaps, so each draws its arrows' tooltips only once it's pointed at or focused, as a file's header does.
+// Unchanged lines a diff hides between its changes: arrows show a few of them, and the button all. After them, what
+// the lines below are in, as a patch names it after its `@@ … @@`. A long pull request has hundreds of gaps, so each
+// draws its arrows' tooltips only once it's pointed at or focused, as a file's header does.
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed, useTemplateRef } from 'vue'
@@ -12,6 +13,8 @@ import { formatNumber } from '@/locale'
 
 const props = defineProps<{
   gap: Gap
+  /** The method, class or heading the lines below are in, or nothing. */
+  heading: string
   /** Kept to the visible width of a unified diff that scrolls sideways. */
   sticky: boolean
 }>()
@@ -54,5 +57,6 @@ const hidden = computed(() => props.gap.to - props.gap.from)
       <UIcon name="i-octicon-unfold-16" class="size-4" />
       {{ t('pull.hiddenLines', { n: formatNumber(hidden) }, hidden) }}
     </button>
+    <span v-if="heading" class="min-w-0 truncate border-s border-default px-3 text-toned">{{ heading }}</span>
   </div>
 </template>

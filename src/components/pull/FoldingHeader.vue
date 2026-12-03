@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A page's header that folds to a thin row once the diff scrolls past it, and comes back at the top of the diff. The
+// A page's header that folds to a thin row as soon as the diff is scrolled, and comes back at the top of the diff. The
 // pull request's and the comparison's: each gives what it says in full, and for its thin row its state, a title
 // that unfolds it, and what goes at its end.
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -21,19 +21,21 @@ const full = useTemplateRef<HTMLElement>('full')
 const thinRow = useTemplateRef<HTMLElement>('thinRow')
 const thin = () => thinRow.value?.offsetHeight ?? 0
 const MOVE_MS = 300
-// It folds once the diff has scrolled this far past where the details would have gone, as if it had scrolled away with
-// them; and, asked back by hand, once the diff has moved on this far from there.
-const PAST_DETAILS = 24
+// Asked back by hand, the details fold again once the diff has moved on this far from where they were asked.
 const PAST_ASKED = 48
+// The diff stays this much scrolled while the header is folded: at its very top, scrolling it up would send no scroll
+// to bring the details back by.
+const KEPT = 1
 const folded = ref(false)
-// Where the diff was when the details were asked back by hand: they fold again a little past it.
-let held = -Infinity
+// The header folds once the diff is scrolled past this: its top, or a little past where the details were asked back.
+let foldsPast = 0
 let moving = false
 let frame = 0
 
 /**
  * Moves the header to a height. `steady`: the diff scrolls by what the header gives or takes each frame, so its lines
- * stay where they are on screen while everything around them moves.
+ * stay where they are on screen while everything around them moves. Near the diff's top there's too little above to
+ * scroll back by, so folding there spends the reader's scroll on the header first, and the lines move up with it.
  */
 function move(to: number, steady: boolean, done?: () => void) {
   const box = root.value
@@ -64,8 +66,11 @@ function move(to: number, steady: boolean, done?: () => void) {
 
 function fold(steady: boolean) {
   folded.value = true
-  held = -Infinity
-  move(thin(), steady)
+  foldsPast = 0
+  move(thin(), steady, () => {
+    const box = scroller.value
+    if (box && box.scrollTop < KEPT) box.scrollTop = KEPT
+  })
 }
 function unfold(steady: boolean, done?: () => void) {
   folded.value = false
@@ -76,7 +81,6 @@ function unfold(steady: boolean, done?: () => void) {
   })
 }
 
-/** Follows the diff's scrolling: folds once it has scrolled past the header, and comes back when it's at the top. */
 function follow() {
   const box = scroller.value
   if (!box || moving) return
@@ -84,12 +88,18 @@ function follow() {
   // A jump to a file or a thread moves the diff on its own: that may fold the header, never bring it back.
   const self = scrolledBySelf()
   if (folded.value) {
-    if (top <= 0 && !self) unfold(false)
+    if (top > 0) return
+    // At the diff's top the details come back, unless a jump took it there: then it stays folded, with the diff kept
+    // scrolled as folding keeps it, so scrolling up still brings them back.
+    if (self && box.scrollHeight - box.clientHeight >= KEPT) box.scrollTop = KEPT
+    else unfold(false)
     return
   }
-  if (top <= 0) held = -Infinity
-  const natural = full.value?.offsetHeight ?? 0
-  if (top > Math.max(natural - thin() + PAST_DETAILS, held + PAST_ASKED)) fold(!self)
+  if (top <= 0) foldsPast = 0
+  // A diff that would fit whole in the room folding gives it stays as it is: it couldn't be scrolled back up to bring
+  // the details back.
+  const room = box.scrollHeight - box.clientHeight - ((full.value?.offsetHeight ?? 0) - thin())
+  if (top > foldsPast && room >= KEPT) fold(!self)
 }
 watch(
   scroller,
@@ -99,9 +109,10 @@ watch(
   },
   { immediate: true },
 )
-/** The details asked back by hand, from the thin row: the code stays where it is. */
+/** The details asked back by hand, from the thin row: the code stays where it is, or at the diff's top, stays there. */
 function expand() {
-  unfold(true, () => (held = scroller.value?.scrollTop ?? -Infinity))
+  const top = scroller.value?.scrollTop ?? 0
+  unfold(top > KEPT, () => (foldsPast = (scroller.value?.scrollTop ?? 0) + PAST_ASKED))
 }
 
 onBeforeUnmount(() => {

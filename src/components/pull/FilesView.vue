@@ -7,6 +7,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useWholeText } from '@/components/cut'
 import { kbds, useKeys, useMain } from '@/components/keys'
 import { shown } from '@/components/pressed'
 import AreaChip from '@/components/pull/AreaChip.vue'
@@ -212,13 +213,15 @@ useMain(scroller)
 watch(shownFiles, () => onScroll())
 
 onBeforeUnmount(() => cancelAnimationFrame(frame))
+
+const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
 </script>
 
 <template>
   <div class="flex min-h-0 flex-col">
     <div class="flex h-11 shrink-0 items-center gap-2 border-b border-default px-3 sm:px-4">
       <div class="flex min-w-0 items-center" role="group" :aria-label="t('pull.scope.label')">
-        <UTooltip :text="t('pull.scope.pick')">
+        <UTooltip v-bind="scopeTip({ text: t('pull.scope.pick') }, scopeLabel.text)">
           <UButton
             color="neutral"
             :variant="scope ? 'soft' : 'ghost'"
@@ -230,7 +233,9 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
           >
             <span class="flex min-w-0 items-baseline gap-1.5">
               <code v-if="scopeLabel.sha" class="font-mono text-[12px] text-toned">{{ scopeLabel.sha }}</code>
-              <bdi class="truncate" :class="scopeLabel.sha && 'max-md:hidden'" dir="auto">{{ scopeLabel.text }}</bdi>
+              <bdi ref="scopeText" class="truncate" :class="scopeLabel.sha && 'max-md:hidden'" dir="auto">{{
+                scopeLabel.text
+              }}</bdi>
             </span>
           </UButton>
         </UTooltip>

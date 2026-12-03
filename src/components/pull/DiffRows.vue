@@ -17,7 +17,7 @@ export type Cell =
   | { kind: 'text'; key: string; line: Line | null; side?: 'old' | 'new'; css: string; threads: ReviewThread[] }
 export type Row =
   | { kind: 'line'; key: string; at: number; cells: Cell[]; threads: ReviewThread[] }
-  | ({ kind: 'gap'; key: string } & Gap)
+  | ({ kind: 'gap'; key: string; heading: string } & Gap)
 </script>
 
 <script setup lang="ts">
@@ -52,6 +52,7 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
     <DiffGap
       v-if="row.kind === 'gap'"
       :gap="row"
+      :heading="row.heading"
       :sticky="!wrap && mode === 'unified'"
       @expand="(reveal) => emit('expand', row, reveal)"
     />

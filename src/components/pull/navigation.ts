@@ -86,8 +86,7 @@ export function showThread(thread: ReviewThread) {
   asked.value = thread
 }
 
-// The header folds as the reader scrolls the diff, but not when the diff moves on its own: that leaves it where
-// reveal() put it, until the reader moves it.
+// Where reveal() last left the diff, until the reader scrolls it: the header tells the reader's scrolling by it.
 let revealedAt: number | null = null
 /** Brings part of the diff into view on the diff's own account: a file, a change, or a thread's line. */
 export function reveal(element: Element, block: ScrollLogicalPosition) {

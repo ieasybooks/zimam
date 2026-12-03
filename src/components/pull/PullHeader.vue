@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // The pull request's title, what it merges where, its size without generated files, and who has to act next. A layer of
-// a stack names the layer it goes into, which opens here. Once the diff scrolls past it, it folds to a thin row, and it
-// comes back at the top of the diff.
+// a stack names the layer it goes into, which opens here. Folds to a thin row as the diff scrolls.
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
