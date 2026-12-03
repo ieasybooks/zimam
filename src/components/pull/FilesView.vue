@@ -27,6 +27,7 @@ import {
 import { showPart } from '@/components/pull/parts'
 import ScopeCard from '@/components/pull/ScopeCard.vue'
 import SinceVisit from '@/components/pull/SinceVisit.vue'
+import { changeTo } from '@/components/pull/steps'
 import { formatNumber } from '@/locale'
 import {
   canTick,
@@ -178,27 +179,33 @@ watch(
 )
 const diffKey = (path: string) => `${scope.value?.key ?? ''}:${path}`
 
-// A change this close to where the lines start is the one being read.
-const HERE = 4
-const changesIn = (files: HTMLElement[]) => files.flatMap((file) => [...file.querySelectorAll('[data-change]')])
-
-// Where a change shows is compared only in the file being read: a file away from the screen isn't laid out, and its
-// changes may not show where they will.
+// The change the keys last went to.
+let lastChange: Element | null = null
 function changeStep(by: -1 | 1) {
   const box = scroller.value
   if (!box) return
   const top = readingTop(box)
+  const bottom = box.getBoundingClientRect().bottom
+  const inSight = (mark: Element) => {
+    if (!mark.checkVisibility({ contentVisibilityAuto: true })) return false
+    const place = mark.getBoundingClientRect()
+    return place.bottom > top && place.top < bottom
+  }
   const files = [...box.querySelectorAll<HTMLElement>('[data-path]')]
   const here = Math.max(
     0,
     files.findLastIndex((file) => file.getBoundingClientRect().top <= top),
   )
-  const y = (change: Element) => change.getBoundingClientRect().top - top
-  const target =
-    by === 1
-      ? (changesIn([files[here]]).find((change) => y(change) > HERE) ?? changesIn(files.slice(here + 1))[0])
-      : (changesIn([files[here]]).findLast((change) => y(change) < -HERE) ?? changesIn(files.slice(0, here)).at(-1))
-  if (target) reveal(target, 'center')
+  const marks = files.flatMap((file, at) => [...file.querySelectorAll('[data-change]')].map((mark) => ({ mark, at })))
+  const changes = marks.map(({ mark, at }) => ({
+    file: at,
+    y: at === here ? mark.getBoundingClientRect().top - top : null,
+  }))
+  const last = marks.findIndex(({ mark }) => mark === lastChange)
+  const next = changeTo(by, changes, here, last >= 0 && inSight(marks[last].mark) ? last : null)
+  if (next === null) return
+  lastChange = marks[next].mark
+  reveal(lastChange, 'center')
 }
 
 /** Goes to the first new line of the first file changed since the last visit, or to the file while it isn't drawn. */
