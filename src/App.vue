@@ -5,6 +5,7 @@ import { ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import AppShell from '@/components/AppShell.vue'
+import CutText from '@/components/CutText.vue'
 import SetupFlow from '@/components/SetupFlow.vue'
 import { uiLocale } from '@/locale'
 import { update, updateReady } from '@/pwa'
@@ -46,5 +47,6 @@ watch(
   <UApp :locale="uiLocale" :tooltip="{ delayDuration: 250, ignoreNonKeyboardFocus: true }">
     <SetupFlow v-if="!activeWorkspace || ui.setup" :key="ui.setup ?? 'first'" />
     <AppShell v-else />
+    <CutText />
   </UApp>
 </template>

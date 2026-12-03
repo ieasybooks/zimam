@@ -6,6 +6,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { SHOWS_WHOLE } from '@/components/cut'
 import LineCounts from '@/components/LineCounts.vue'
 import PersonLink from '@/components/PersonLink.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
@@ -61,6 +62,7 @@ const long = computed(() => {
         class="mt-1 font-mono text-[12px] leading-5 break-words whitespace-pre-wrap text-toned"
         :class="!whole && 'line-clamp-(--lines)'"
         :style="{ '--lines': LINES }"
+        v-bind="{ [SHOWS_WHOLE]: long || undefined }"
         dir="auto"
       >
         {{ single.body }}
