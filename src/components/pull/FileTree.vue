@@ -12,7 +12,8 @@ import { roving, unfolds, useKeys } from '@/components/keys'
 import { still } from '@/components/motion'
 import AreaBar from '@/components/pull/AreaBar.vue'
 import AreaMark from '@/components/pull/AreaMark.vue'
-import { areaOf, placeName, reasonOf, sectionName, tagOf } from '@/components/pull/areas'
+import { areaOf, placeName, reasonOf, sectionName } from '@/components/pull/areas'
+import { tagOf } from '@/components/pull/fileCard'
 import { openPicked } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
@@ -288,9 +289,9 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
             <UIcon name="i-octicon-comment-16" class="size-3" />{{ threadsByPath.get(row.file.path)!.length }}
           </span>
         </button>
-        <!-- The file's area, which opens the card that says why. Out of the Tab order, as the tick is. -->
+        <!-- The file's area, which opens the file's card. Out of the Tab order, as the tick is. -->
         <button
-          v-if="row.kind === 'file' && row.file.place && !row.file.generated"
+          v-if="row.kind === 'file' && row.file.place"
           v-bind="tagOf(row.file.path, row.file.place)"
           tabindex="-1"
           class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm pointer-coarse:size-10"

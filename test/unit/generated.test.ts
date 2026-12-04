@@ -1,24 +1,53 @@
 import { describe, expect, it } from 'vitest'
 
-import { badPatterns, generatedRules, generatedText } from '@/lib/generated'
+import { generatedRules, generatedText } from '@/lib/generated'
+import { rulesIn } from '@/lib/rules'
+import type { Rule } from '@/types'
+
+// The reader's rules that files are generated, or aren't, for every repository.
+const rules = (marks: Record<string, boolean>): Rule[] =>
+  Object.entries(marks).map(([pattern, value]) => ({ id: pattern, pattern, repo: null, kind: 'generated', value }))
+
+function reading(attributes: string | null, marks: Record<string, boolean> = {}) {
+  const ruled = rulesIn(rules(marks), 'acme/web')
+  return generatedRules(attributes, (path) => ruled('generated', path))
+}
+const generatedBy = (attributes: string | null, marks: Record<string, boolean> = {}) => {
+  const read = reading(attributes, marks)
+  return (path: string) => read(path)?.generated ?? null
+}
 
 describe('generated files', () => {
   it('knows GitHub’s own paths, like lockfiles and minified files', () => {
-    const isGenerated = generatedRules(null, [])
+    const isGenerated = generatedBy(null)
     expect(isGenerated('pnpm-lock.yaml')).toBe(true)
     expect(isGenerated('web/dist/app.min.js')).toBe(true)
     expect(isGenerated('src/app.ts')).toBeNull()
   })
 
   it('takes the repository’s .gitattributes first, the last line that matches deciding', () => {
-    const isGenerated = generatedRules('docs/** linguist-generated\ndocs/guide.md -linguist-generated\n', [])
+    const isGenerated = generatedBy('docs/** linguist-generated\ndocs/guide.md -linguist-generated\n')
     expect(isGenerated('docs/api/index.md')).toBe(true)
     expect(isGenerated('docs/guide.md')).toBe(false)
-    expect(generatedRules('pnpm-lock.yaml linguist-generated=false', [])('pnpm-lock.yaml')).toBe(false)
+    expect(generatedBy('pnpm-lock.yaml linguist-generated=false')('pnpm-lock.yaml')).toBe(false)
   })
 
-  it('takes the patterns from Settings, as Git matches them', () => {
-    const isGenerated = generatedRules(null, ['schema/*.json', '/build/', '*.snap', '# a note', ''])
+  it('takes the reader’s rules over the repository’s and GitHub’s, and says what decided', () => {
+    const read = reading('docs/** linguist-generated\n', {
+      'docs/api/**': false,
+      'pnpm-lock.yaml': false,
+      '*.pb.go': true,
+    })
+    expect(read('docs/api/index.md')).toMatchObject({ generated: false, by: 'rule', rule: { pattern: 'docs/api/**' } })
+    expect(read('docs/guide.md')).toEqual({ generated: true, by: 'attribute' })
+    expect(read('pnpm-lock.yaml')).toMatchObject({ generated: false, by: 'rule' })
+    expect(read('yarn.lock')).toEqual({ generated: true, by: 'github' })
+    expect(read('proto/api.pb.go')).toMatchObject({ generated: true, by: 'rule' })
+    expect(read('src/app.ts')).toBeNull()
+  })
+
+  it('matches the reader’s patterns as Git does', () => {
+    const isGenerated = generatedBy(null, { 'schema/*.json': true, '/build/': true, '*.snap': true })
     expect(isGenerated('schema/api.json')).toBe(true)
     expect(isGenerated('schema/deep/api.json')).toBeNull()
     expect(isGenerated('build/out.js')).toBe(true)
@@ -32,16 +61,9 @@ describe('generated files', () => {
     expect(generatedText('vendor/lib.js', `${'x'.repeat(500)}\n${'y'.repeat(500)}\n`)).toBe(true)
   })
 
-  it('skips a pattern no test can be made of, and still reads the rest', () => {
-    const isGenerated = generatedRules(null, ['[z-a]', 'a[\\]b', 'gen/**'])
-    expect(isGenerated('z')).toBeNull()
-    expect(isGenerated('gen/api.ts')).toBe(true)
-    expect(badPatterns(['[z-a]', 'gen/**', '# a comment', ' ', 'a[\\]b'])).toEqual(['[z-a]', 'a[\\]b'])
-  })
-
   it('reads only the linguist-generated lines of a .gitattributes, so one it can’t read about something else changes nothing', () => {
     const attributes = '[z-a] text\n*.png binary\nbad[\\]/** linguist-generated\nproto/** linguist-generated\n'
-    const isGenerated = generatedRules(attributes, [])
+    const isGenerated = generatedBy(attributes)
     expect(isGenerated('proto/api.pb.go')).toBe(true)
     expect(isGenerated('src/app.ts')).toBeNull()
   })

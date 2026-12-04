@@ -64,7 +64,11 @@ vi.mock('@/stores/pull', async () => {
     ticksIn: (key: string, path: string) => ({ ticked: store.seen[key]?.[path] ?? [], unticked: [] }),
   }
 })
-vi.mock('@/stores/settings', () => ({ settings: { generated: [] } }))
+// No rules of the reader's: GitHub's list and each layer's .gitattributes decide.
+vi.mock('@/stores/rules', async () => {
+  const { generatedRules } = await import('@/lib/generated')
+  return { generatedIn: (_repo: string, attributes: string | null) => generatedRules(attributes, () => null) }
+})
 vi.mock('@/stores/view', async () => {
   const { ref } = await import('vue')
   const pullPart = ref('stack')

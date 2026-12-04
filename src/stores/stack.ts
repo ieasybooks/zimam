@@ -2,7 +2,6 @@
 import { computed, ref, shallowReactive, watch } from 'vue'
 
 import { blobAt, readTexts, readVersions } from '@/lib/changes'
-import { generatedRules } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
 import { sameRef, subjectKey } from '@/lib/refs'
@@ -11,7 +10,7 @@ import { BASE, readTicked, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
 import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
-import { settings } from './settings'
+import { generatedIn } from './rules'
 import { pullPart, showPull } from './view'
 
 /**
@@ -230,10 +229,10 @@ function progressOf(layer: Layer): Progress | 'reading' | null {
   const read = layerFiles.get(filesKey(layer))
   if (read === undefined) return 'reading'
   if (read === 'failed' || !read.whole) return null
-  const rules = generatedRules(read.attributes, settings.generated)
+  const byPath = generatedIn(layer.ref.repo, read.attributes)
   const byText = generatedAt.get(layer.headOid)
   // Generated files don't count, unless the layer has nothing else, as a lockfile's update.
-  const counted = read.files.filter((file) => !(rules(file.path) ?? byText?.has(file.path)))
+  const counted = read.files.filter((file) => !(byPath(file.path)?.generated ?? byText?.has(file.path)))
   const files = counted.length ? counted : read.files
   let n = 0
   for (const file of files) {

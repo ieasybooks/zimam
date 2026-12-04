@@ -5,21 +5,15 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
-import UTextarea from '@nuxt/ui/components/Textarea.vue'
-import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { setLook } from '@/components/motion'
-import { areaName } from '@/components/pull/areas'
-import { areaColor } from '@/components/pull/looks'
+import RuleList from '@/components/RuleList.vue'
 import SettingChoice from '@/components/SettingChoice.vue'
-import { patternName } from '@/lib/areas'
-import { badPatterns } from '@/lib/generated'
 import { languageName, sides } from '@/locale'
 import { install, installed, installPrompt, manualInstall } from '@/pwa'
-import { dropRule } from '@/stores/areas'
 import { deleteWorkspace, reloadWorkspace } from '@/stores/data'
 import { activeWorkspace, exportSettings, importSettings, settings, updateWorkspace } from '@/stores/settings'
 import { openSetup, ui } from '@/stores/ui'
@@ -73,16 +67,6 @@ const reading = computed(() => [
   choice('diffView', DIFF_VIEWS, t('settings.pull.diffView.title'), (value) => t(`pull.views.${value}`)),
   choice('files', FILE_MODES, t('settings.pull.files.title'), (value) => t(`pull.modes.${value}`)),
 ])
-const generatedText = computed({
-  get: () => settings.generated.join('\n'),
-  set: (text: string) =>
-    (settings.generated = text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)),
-})
-
-const badGenerated = computed(() => badPatterns(settings.generated))
 
 async function reload() {
   ui.settingsOpen = false
@@ -154,56 +138,7 @@ async function upload(event: Event) {
             :picked="group.picked"
             @pick="group.pick"
           />
-          <UFormField
-            :label="t('settings.pull.generated.title')"
-            :help="t('settings.pull.generated.help')"
-            :error="
-              badGenerated.length ? t('settings.pull.generated.bad', { patterns: badGenerated.join(' ') }) : false
-            "
-          >
-            <UTextarea
-              v-model.lazy="generatedText"
-              :rows="3"
-              autoresize
-              class="w-full font-mono"
-              placeholder="packages/*/dist/**"
-            />
-          </UFormField>
-          <section class="space-y-2" :aria-label="t('settings.pull.areas.title')">
-            <h4 class="text-sm font-medium text-default">{{ t('settings.pull.areas.title') }}</h4>
-            <ul v-if="settings.areas.length" class="divide-y divide-default rounded-md ring-1 ring-default ring-inset">
-              <li
-                v-for="rule in settings.areas"
-                :key="`${rule.repo} ${rule.pattern}`"
-                class="flex items-center gap-2.5 py-1.5 ps-3 pe-1"
-              >
-                <span class="swatch" :style="{ '--swatch': areaColor(rule.area) }" />
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate font-mono text-[12px] text-highlighted" dir="ltr">{{
-                    patternName(rule.pattern)
-                  }}</span>
-                  <span class="block truncate text-[12px] text-muted"
-                    >{{ areaName(rule.area) }} · <bdi>{{ rule.repo }}</bdi></span
-                  >
-                </span>
-                <UTooltip :text="t('settings.pull.areas.remove')">
-                  <UButton
-                    icon="i-octicon-x-16"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    :aria-label="
-                      t('settings.pull.areas.removeLabel', { pattern: patternName(rule.pattern), repo: rule.repo })
-                    "
-                    @click="dropRule(rule)"
-                  />
-                </UTooltip>
-              </li>
-            </ul>
-            <p class="text-sm text-muted">
-              {{ t(settings.areas.length ? 'settings.pull.areas.help' : 'settings.pull.areas.none') }}
-            </p>
-          </section>
+          <RuleList />
         </section>
 
         <template v-if="activeWorkspace">

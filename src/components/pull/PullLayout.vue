@@ -11,9 +11,9 @@ import { nextTick, ref, useTemplateRef, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { kbds, layerOpen, useKeys } from '@/components/keys'
-import AreaCard from '@/components/pull/AreaCard.vue'
 import { COLUMN, columnOpen, columnWidth } from '@/components/pull/column'
 import ColumnEdge from '@/components/pull/ColumnEdge.vue'
+import FileCard from '@/components/pull/FileCard.vue'
 import FilesView from '@/components/pull/FilesView.vue'
 import PartColumn from '@/components/pull/PartColumn.vue'
 import PartMark from '@/components/pull/PartMark.vue'
@@ -180,6 +180,6 @@ watchPostEffect(() => {
         <div ref="sheet" class="contents"><PartColumn /></div>
       </template>
     </UDrawer>
-    <AreaCard />
+    <FileCard />
   </div>
 </template>

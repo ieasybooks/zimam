@@ -454,18 +454,6 @@
       },
       "files": {
         "title": "Changed files"
-      },
-      "generated": {
-        "title": "Also treat as generated",
-        "help": "One pattern per line, like .gitattributes. GitHub's own list and each repository's linguist-generated marks always count.",
-        "bad": "These lines aren't patterns and are skipped: {patterns}"
-      },
-      "areas": {
-        "title": "Your areas",
-        "help": "Rules you set with Count as… on a file's area, for each repository. For a file, the rule for the deepest folder it's in decides.",
-        "none": "None yet. In a pull request, click a file's area to count it as another.",
-        "removeLabel": "Remove the rule for {pattern} in {repo}",
-        "remove": "Remove this rule"
       }
     }
   },
@@ -786,23 +774,12 @@
     "vendored": "no vendored files | 1 vendored file isn't counted | {n} vendored files aren't counted",
     "pathsOnly": "Zimam couldn't read some of the folders around these files, so their code goes by its folders' names until the next refresh.",
     "hint": "Click a file's area beside its name in the diff to see why it's there, or to count it as another.",
-    "tagLabel": "Area: {area}. Show why",
     "vendoredTag": "Vendored",
     "leftOut": {
       "generated": "Generated",
       "vendored": "Vendored"
     },
-    "wrong": "Wrong area?",
-    "countAs": "Count as…",
-    "countWhat": "Count {pattern} ({here}) as",
-    "here": "no files here | 1 file here | {n} files here",
-    "saved": "Saved in Settings as your rule for {repo}.",
-    "counted": "{pattern} counts as {area} now",
-    "undo": "Undo",
-    "remove": "Remove this rule",
-    "removed": "Removed your rule for {pattern}",
     "why": {
-      "rule": "Your rule for {pattern}",
       "attribute": "The repository's .gitattributes says {attribute}",
       "generated": "Generated, so it isn't counted",
       "vendored": "Code from elsewhere kept in the repository, so it isn't counted",
@@ -858,6 +835,90 @@
       "ui": "a UI package",
       "python": "a Python server",
       "server": "a server"
+    }
+  },
+  "rules": {
+    "kinds": {
+      "area": "Area",
+      "generated": "Generated",
+      "lines": "Long lines"
+    },
+    "yes": "Yes",
+    "no": "No",
+    "noArea": "None",
+    "values": {
+      "yes": "Generated",
+      "no": "Not generated",
+      "wrap": "Wrap",
+      "scroll": "Scroll"
+    },
+    "does": {
+      "wrap": "Wrap long lines",
+      "scroll": "Scroll long lines"
+    },
+    "change": "Change",
+    "changeLabel": "Change: {what}",
+    "remove": "Remove",
+    "back": "Back",
+    "which": "Which files",
+    "where": "Where",
+    "everyRepo": "Every repository",
+    "then": {
+      "area": "Count them as",
+      "generated": "Treat them as",
+      "lines": "Their long lines"
+    },
+    "inSettings": "It's saved in Settings, with your other rules",
+    "saved": "Saved in Settings. It applies {where}.",
+    "still": "Your rule for {files}, {where}, still decides for this file",
+    "files": {
+      "type": "all {name} files",
+      "named": "all files named {name}",
+      "folder": "the files in {name}"
+    },
+    "choice": {
+      "file": "Just {name}",
+      "folder": "Files in {name}",
+      "type": "All {name} files",
+      "named": "All files named {name}"
+    },
+    "in": "in {repo}",
+    "everywhere": "in every repository",
+    "yours": "Your rule for {files}, {where}",
+    "say": {
+      "area": "Count {files} as {area}",
+      "yes": "Treat {files} as generated",
+      "no": "Don't treat {files} as generated",
+      "wrap": "Wrap long lines in {files}",
+      "scroll": "Scroll long lines in {files}"
+    },
+    "removed": "Removed your rule for {files}",
+    "replaced": "Replaced your other rule for {files}, {where}",
+    "why": {
+      "attribute": "The repository's .gitattributes says so",
+      "github": "On GitHub's list of generated files",
+      "text": "Its first lines say a tool generated it",
+      "none": "Nothing marks it as generated",
+      "longLines": "Your Long lines setting",
+      "generatedArea": "Generated files aren't in an area"
+    },
+    "settings": {
+      "title": "Your rules",
+      "help": "For areas, generated files and long lines. Set them from a file's tag in a pull request, or add them here. The narrowest rule decides.",
+      "none": "None yet.",
+      "patternLabel": "The files the rule is for, as a pattern like *.vue or docs/**",
+      "what": "What the rule does",
+      "add": "Add",
+      "bad": "Write a pattern, like *.vue, docs/** or a file's path",
+      "remove": "Remove this rule",
+      "removeLabel": "Remove the rule for {pattern}: {does}, {where}"
+    },
+    "here": "no files here | 1 file here | {n} files here",
+    "undo": "Undo",
+    "tagLabel": "{tag}. Show how Zimam reads this file",
+    "marked": {
+      "wrap": "; long lines wrap, by your rule",
+      "scroll": "; long lines scroll, by your rule"
     }
   },
   "copy": {

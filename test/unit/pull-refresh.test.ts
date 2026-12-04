@@ -10,6 +10,7 @@ import { client, items, repos, status } from '@/stores/data'
 import {
   filesState,
   generatedByText,
+  generatedWhy,
   listedFiles,
   pageParts,
   pull,
@@ -191,7 +192,7 @@ beforeEach(() => {
   github.texts = new Map()
   github.textHolds = new Map()
   github.attributes = new Map()
-  settings.generated = []
+  settings.rules = []
   github.pullFails = 0
   github.pullHold = null
   openPull.value = null
@@ -447,12 +448,12 @@ describe('reading the open pull request again', () => {
     expect(generated()).toEqual([])
   })
 
-  it('takes the generated mark off once the Settings pattern that marked the file is gone', async () => {
-    settings.generated = ['one.ts']
+  it('takes the generated mark off once the reader’s rule that marked the file is gone', async () => {
+    settings.rules = [{ id: 'one', kind: 'generated', pattern: 'one.ts', repo: null, value: true }]
     github.texts.set('h1:one.ts', 'export const one = 1\n')
     await opened(pullAt('h1'))
     expect(generated()).toEqual(['one.ts'])
-    settings.generated = []
+    settings.rules = []
     await flushPromises()
     expect(generated()).toEqual([])
   })
@@ -473,6 +474,7 @@ describe('reading the open pull request again', () => {
     await refreshPull()
     await flushPromises()
     expect(generated()).toEqual(['one.ts'])
+    expect(generatedWhy(listedFiles.value.find((each) => each.path === 'one.ts')!)).toBe('text')
   })
 
   it("doesn't take a commit's generated mark for all the changes, nor miss it when its text was read already", async () => {
