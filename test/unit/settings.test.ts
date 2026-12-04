@@ -50,6 +50,44 @@ describe('importSettings', () => {
     expect(settings.workspaces[1].pinned).toEqual([])
   })
 
+  it('keeps the reader’s rules whole, and drops those that would break the app', () => {
+    const rules = [
+      { id: 'a', pattern: 'server/api/**', repo: 'acme/web', kind: 'area', value: 'backend' },
+      { id: 'b', pattern: 'bun.lock', repo: null, kind: 'generated', value: false },
+      { id: 'c', pattern: '*.md', repo: null, kind: 'lines', value: 'wrap' },
+    ]
+    importSettings(
+      JSON.stringify({
+        workspaces: [{ id: 'a', name: 'Acme', token: '', sources: [], views: [] }],
+        rules: [
+          ...rules,
+          { id: 'd', pattern: '*.md', repo: null, kind: 'lines', value: 'backend' },
+          { id: 'e', pattern: '*.md', repo: null, kind: 'colour', value: 'wrap' },
+          { id: 'f', pattern: 'bun.lock', repo: null, kind: 'generated', value: 'yes' },
+          { id: 'g', pattern: 'src/**', repo: 7, kind: 'area', value: 'code' },
+          { id: 'h', pattern: 7, repo: null, kind: 'area', value: 'code' },
+          { pattern: 'src/**', repo: null, kind: 'area', value: 'code' },
+          null,
+        ],
+      }),
+    )
+    expect(settings.rules).toEqual(rules)
+  })
+
+  it('keeps one rule for the same files and where, the last, which decided between them', () => {
+    importSettings(
+      JSON.stringify({
+        workspaces: [{ id: 'a', name: 'Acme', token: '', sources: [], views: [] }],
+        rules: [
+          { id: 'a', pattern: '*.md', repo: 'acme/web', kind: 'lines', value: 'scroll' },
+          { id: 'b', pattern: '*.md', repo: null, kind: 'lines', value: 'scroll' },
+          { id: 'c', pattern: '*.md', repo: 'Acme/Web', kind: 'lines', value: 'wrap' },
+        ],
+      }),
+    )
+    expect(settings.rules.map((rule) => rule.id)).toEqual(['b', 'c'])
+  })
+
   it('refuses a file without workspaces', () => {
     expect(() => importSettings('{"theme":"light"}')).toThrow()
   })

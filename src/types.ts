@@ -80,7 +80,7 @@ export type DiffView = (typeof DIFF_VIEWS)[number]
 export type FileMode = (typeof FILE_MODES)[number]
 export type FileOrder = (typeof FILE_ORDERS)[number]
 
-// What a pull request's files are about, and the reader's own word on a repository's files.
+// What a pull request's files are about.
 /**
  * The areas, in the order a diff's files are read in, and so drawn and listed: what the change stores, then what does
  * it, then what shows it, then what checks and tells of it, and last what builds and ships it.
@@ -103,12 +103,30 @@ export const AREAS = [
 ] as const
 export type Area = (typeof AREAS)[number]
 
-/** A rule the reader set for a repository's files, in Settings: of those that cover a file, the narrowest decides. */
-export interface AreaRule {
-  repo: string
-  pattern: string
-  area: Area
-}
+export const RULE_KINDS = ['area', 'generated', 'lines'] as const
+export type RuleKind = (typeof RULE_KINDS)[number]
+
+/**
+ * A rule the reader set for some files, by a pattern as .gitattributes writes them, in one repository or, with none,
+ * every one: the area they count as, whether they're generated, or how their long lines read.
+ */
+export type Rule = { id: string; pattern: string; repo: string | null } & (
+  | { kind: 'area'; value: Area }
+  | { kind: 'generated'; value: boolean }
+  | { kind: 'lines'; value: LongLines }
+)
+export type RuleOf<Kind extends RuleKind> = Extract<Rule, { kind: Kind }>
+/** What a rule does: its kind and its value. */
+export type Does = { [Kind in RuleKind]: Pick<RuleOf<Kind>, 'kind' | 'value'> }[RuleKind]
+/** A rule before it's kept, without its id. */
+export type NewRule = { [Kind in RuleKind]: Omit<RuleOf<Kind>, 'id'> }[RuleKind]
+
+/** What a rule of each kind can do. */
+export const RULE_VALUES = {
+  area: AREAS,
+  generated: [true, false],
+  lines: LONG_LINES,
+} as const satisfies { [Kind in RuleKind]: readonly RuleOf<Kind>['value'][] }
 
 export interface Settings {
   /** Which of the changes in settings.ts these settings have had. */
@@ -123,10 +141,8 @@ export interface Settings {
   fileOrder: FileOrder
   /** Hide changes in whitespace alone. */
   ignoreSpace: boolean
-  /** Paths to treat as generated, besides GitHub's own list and each repository's .gitattributes. */
-  generated: string[]
-  /** The reader's own areas for files of a repository, over Zimam's reading of them. */
-  areas: AreaRule[]
+  /** The reader's own rules for files, over what the repositories and Zimam say of them. */
+  rules: Rule[]
   locale: Locale
   theme: Theme
   density: Density

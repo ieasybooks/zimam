@@ -1,18 +1,23 @@
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import { fileCard, tagTip } from '@/components/pull/fileCard'
+import FileCard from '@/components/pull/FileCard.vue'
+import FileTag from '@/components/pull/FileTag.vue'
 import { currentFile, notePlace, scroller } from '@/components/pull/navigation'
 import { parts } from '@/components/pull/parts'
 import type { Changes, Listing } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
-import { countAs, dropRule, leftOut, ranked } from '@/stores/areas'
+import { i18n } from '@/locale'
+import { leftOut, ranked } from '@/stores/areas'
 import { client, items, repos } from '@/stores/data'
 import {
   areasState,
   awaitingAreas,
   fileOrder,
+  generatedWhy,
   listedFiles,
   onlyArea,
   refreshPull,
@@ -27,14 +32,53 @@ import {
   setViewed,
   viewedWhole,
 } from '@/stores/pull'
+import { dropRule, linesOf, putRule } from '@/stores/rules'
 import { settings } from '@/stores/settings'
 import { openPull, pullScope } from '@/stores/view'
-import type { Repo } from '@/types'
+import type { Area, LongLines, Repo } from '@/types'
 
 // jsdom has no media queries.
 vi.hoisted(() => {
   globalThis.matchMedia = () => ({ matches: true, addEventListener: () => {} }) as unknown as MediaQueryList
 })
+
+// Nuxt UI's components need its Vite plugin. Plain stand-ins do here: a popover shows its content while open, and on
+// closing asks its content where the focus goes, a button is a button with its label.
+const { stand } = vi.hoisted(() => ({
+  stand: (render: 'popover' | 'button' | 'box') => async () => {
+    const vue = await import('vue')
+    return {
+      default: vue.defineComponent({
+        props: {
+          open: Boolean,
+          label: { type: String, default: undefined },
+          content: { type: Object, default: undefined },
+        },
+        setup(props, { slots }) {
+          vue.watch(
+            () => props.open,
+            (open, was) => was && !open && props.content?.onCloseAutoFocus?.(new Event('focus', { cancelable: true })),
+          )
+          return () =>
+            render === 'popover'
+              ? vue.h('div', props.open ? slots.content?.() : [])
+              : render === 'button'
+                ? vue.h('button', { type: 'button' }, props.label ?? slots.default?.())
+                : vue.h('span', slots.default?.())
+        },
+      }),
+    }
+  },
+}))
+vi.mock('@nuxt/ui/components/Popover.vue', stand('popover'))
+vi.mock('@nuxt/ui/components/Button.vue', stand('button'))
+vi.mock('@nuxt/ui/components/FieldGroup.vue', stand('box'))
+vi.mock('@nuxt/ui/components/Icon.vue', stand('box'))
+vi.mock('@nuxt/ui/components/Tooltip.vue', stand('box'))
+const toasts = vi.hoisted(() => [] as { title: string; description?: string; actions?: { onClick: () => void }[] }[])
+vi.mock('@nuxt/ui/composables', () => ({
+  useToast: () => ({ add: (toast: (typeof toasts)[number]) => toasts.push(toast) }),
+}))
 
 // GitHub as the page reads it: the pull request, what it changed, and the folders around its files.
 const github = vi.hoisted(() => ({
@@ -185,8 +229,8 @@ const areasOf = () => listedFiles.value.map((each) => `${each.path}:${each.place
 beforeEach(() => {
   repos.value = new Map([['R1', { id: 'R1', fullName: REF.repo } as Repo]])
   items.value = new Map()
-  settings.areas = []
-  settings.generated = []
+  settings.rules = []
+  settings.longLines = 'scroll'
   settings.files = 'all'
   settings.fileOrder = 'areas'
   openPull.value = null
@@ -587,18 +631,24 @@ describe('narrowing the files to an area', () => {
   })
 })
 
+// The reader's rule that files of acme/web count as an area.
+const countAs = (pattern: string, area: Area) => putRule({ kind: 'area', pattern, repo: 'acme/web', value: area })
+const areaRules = () => settings.rules.map((rule) => rule.value)
+
 describe('counting files as another area', () => {
   it('sets a rule for the file’s folder in its repository, which Undo takes back', async () => {
     await opened()
     const undo = countAs('server/api/**', 'frontend')
-    expect(settings.areas).toEqual([{ repo: 'acme/web', pattern: 'server/api/**', area: 'frontend' }])
+    expect(settings.rules).toEqual([
+      { id: expect.any(String), kind: 'area', repo: 'acme/web', pattern: 'server/api/**', value: 'frontend' },
+    ])
     await flushPromises()
     expect(areasOf().slice(0, 3)).toEqual([
       'app/pages/index.vue:frontend',
       'server/api/authors.ts:frontend',
       'server/api/books.ts:frontend',
     ])
-    expect(listedFiles.value[1].place?.why).toEqual({ by: 'rule', rule: settings.areas[0] })
+    expect(listedFiles.value[1].place?.why).toEqual({ by: 'rule', rule: settings.rules[0] })
     undo()
     await flushPromises()
     expect(areasOf()[1]).toBe('server/api/authors.ts:backend')
@@ -609,7 +659,7 @@ describe('counting files as another area', () => {
     const undo = countAs('server/api/**', 'frontend')
     countAs('test/**', 'docs')
     undo()
-    expect(settings.areas.map((rule) => [rule.pattern, rule.area])).toEqual([['test/**', 'docs']])
+    expect(settings.rules.map((rule) => [rule.pattern, rule.value])).toEqual([['test/**', 'docs']])
   })
 
   it('leaves a later change to the same folder to its own Undo', async () => {
@@ -617,17 +667,17 @@ describe('counting files as another area', () => {
     const undoFrontend = countAs('server/api/**', 'frontend')
     const undoCode = countAs('server/api/**', 'code')
     undoFrontend()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['code'])
+    expect(areaRules()).toEqual(['code'])
     undoCode()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['frontend'])
+    expect(areaRules()).toEqual(['frontend'])
     undoFrontend()
-    expect(settings.areas).toEqual([])
+    expect(settings.rules).toEqual([])
     // A removal stands until a rule is set for its files again.
     countAs('server/api/**', 'tests')
-    const undoDrop = dropRule(settings.areas[0])
+    const undoDrop = dropRule(settings.rules[0])
     countAs('server/api/**', 'docs')
     undoDrop()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['docs'])
+    expect(areaRules()).toEqual(['docs'])
   })
 
   it('leaves a later change to the same area alone, and takes its own back once the later ones are', async () => {
@@ -636,23 +686,23 @@ describe('counting files as another area', () => {
     const undoCode = countAs('server/api/**', 'code')
     const undoAgain = countAs('server/api/**', 'frontend')
     undoFirst()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['frontend'])
+    expect(areaRules()).toEqual(['frontend'])
     undoAgain()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['code'])
+    expect(areaRules()).toEqual(['code'])
     // An Undo used is done: it doesn't take the change before it back too.
     undoAgain()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['code'])
+    expect(areaRules()).toEqual(['code'])
     undoCode()
     undoFirst()
-    expect(settings.areas).toEqual([])
+    expect(settings.rules).toEqual([])
   })
 
   it('leaves a change another tab made to the same folder', async () => {
     await opened()
     const undo = countAs('server/api/**', 'frontend')
-    settings.areas = [{ repo: 'acme/web', pattern: 'server/api/**', area: 'docs' }]
+    settings.rules = [{ id: 'other', kind: 'area', repo: 'acme/web', pattern: 'server/api/**', value: 'docs' }]
     undo()
-    expect(settings.areas.map((rule) => rule.area)).toEqual(['docs'])
+    expect(areaRules()).toEqual(['docs'])
   })
 
   it('lets a folder counted decide its files, whatever is counted for the folders around it, before or after', async () => {
@@ -672,7 +722,7 @@ describe('counting files as another area', () => {
     countAs('server/api/**', 'frontend')
     countAs('server/api/**', 'code')
     countAs('/README.md', 'config')
-    expect(settings.areas.map((rule) => [rule.pattern, rule.area])).toEqual([
+    expect(settings.rules.map((rule) => [rule.pattern, rule.value])).toEqual([
       ['server/api/**', 'code'],
       ['/README.md', 'config'],
     ])
@@ -684,5 +734,286 @@ describe('counting files as another area', () => {
     countAs('test/**', 'backend')
     await flushPromises()
     expect(onlyArea.value).toBeNull()
+  })
+})
+
+const generatedFiles = () => listedFiles.value.filter((each) => each.generated).map((each) => each.path)
+
+describe('the reader’s other rules', () => {
+  it('say a file is generated, or a file GitHub calls generated isn’t, and Undo takes it back', async () => {
+    await opened()
+    expect(generatedFiles()).toEqual(['pnpm-lock.yaml'])
+    const undo = putRule({ kind: 'generated', pattern: '/pnpm-lock.yaml', repo: 'acme/web', value: false })
+    putRule({ kind: 'generated', pattern: 'test/**', repo: null, value: true })
+    await flushPromises()
+    expect(generatedFiles()).toEqual(['test/books.test.ts'])
+    expect(generatedWhy(listedFiles.value.find((each) => each.path === 'pnpm-lock.yaml')!)).toBe('rule')
+    // Not generated, the lockfile has an area of its own and counts.
+    expect(areasOf()).toContain('pnpm-lock.yaml:deps')
+    undo()
+    await flushPromises()
+    expect(generatedFiles()).toEqual(['test/books.test.ts', 'pnpm-lock.yaml'])
+  })
+
+  it('hold in their repository, or every one, the one for the repository first', async () => {
+    await opened()
+    putRule({ kind: 'area', pattern: 'server/**', repo: 'acme/api', value: 'docs' })
+    await flushPromises()
+    expect(areasOf()).toContain('server/api/books.ts:backend')
+    putRule({ kind: 'area', pattern: 'server/**', repo: null, value: 'code' })
+    await flushPromises()
+    expect(areasOf()).toContain('server/api/books.ts:code')
+    putRule({ kind: 'area', pattern: 'server/**', repo: 'Acme/Web', value: 'tests' })
+    await flushPromises()
+    expect(areasOf()).toContain('server/api/books.ts:tests')
+  })
+})
+
+// A file's card, opened on its own.
+async function openCard(path: string) {
+  await opened()
+  toasts.length = 0
+  i18n.global.locale.value = 'en'
+  const wrapper = mount(FileCard, { global: { plugins: [i18n] }, attachTo: document.body })
+  fileCard.value = { path, anchor: document.body }
+  await flushPromises()
+  return wrapper
+}
+type Card = Awaited<ReturnType<typeof openCard>>
+const words = (found: { text: () => string }[]) => found.map((part) => part.text()).join('')
+// Each row as its kind, what the file is, and why.
+const rows = (wrapper: Card) =>
+  wrapper
+    .findAll('dl > div')
+    .map((row) => [row.find('dt').text(), row.find('dd .truncate').text(), words(row.findAll('dd p > span'))])
+const change = async (wrapper: Card, row: number) => {
+  await wrapper.findAll('dl > div')[row].find('button').trigger('click')
+  await flushPromises()
+}
+// The files picked, how many of the diff's it changes, and where.
+const picked = (wrapper: Card) => {
+  const [files, where] = wrapper.findAll('[role="group"]').map((group) => group.find('[aria-pressed="true"]'))
+  return [files.find('.truncate').text(), files.find('.tabular-nums').text(), where.text()]
+}
+// What the card says still decides for the file, if the choice doesn't.
+const still = (wrapper: Card) => (wrapper.find('[data-still]').exists() ? wrapper.find('[data-still]').text() : null)
+const everywhere = async (wrapper: Card) => {
+  await wrapper.findAll('[role="group"]')[1].findAll('button')[1].trigger('click')
+  await flushPromises()
+}
+const pick = async (wrapper: Card, value: string) => {
+  await wrapper
+    .findAll('.grid button')
+    .find((button) => button.text() === value)!
+    .trigger('click')
+  await flushPromises()
+}
+// The file's place, and what its tag over the diff is named, for the file whose tag the card tests read.
+const place = () => listedFiles.value.find((each) => each.path === 'server/api/books.ts')!.place!
+const named = (lines: LongLines | null) => {
+  const tag = mount(FileTag, { props: { path: 'server/api/books.ts', place: place(), lines } })
+  const name = tag.attributes('aria-label')
+  tag.unmount()
+  return name
+}
+
+describe('a file’s card', () => {
+  it('says what Zimam makes of a file, and why', async () => {
+    const wrapper = await openCard('server/api/books.ts')
+    expect(rows(wrapper)).toEqual([
+      ['Area', 'Backend', expect.any(String)],
+      ['Generated', 'No', 'Nothing marks it as generated'],
+      ['Long lines', 'Scroll', 'Your Long lines setting'],
+    ])
+    wrapper.unmount()
+  })
+
+  it('makes a rule for long lines for the file’s type in every repository, which Undo takes back', async () => {
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 2)
+    expect(picked(wrapper)).toEqual(['All ⁦.ts⁩ files', '3 files here', 'Every repository'])
+    await pick(wrapper, 'Wrap')
+    expect(settings.rules).toEqual([
+      { id: expect.any(String), kind: 'lines', pattern: '*.ts', repo: null, value: 'wrap' },
+    ])
+    expect(fileCard.value).toBeNull()
+    expect(toasts[0]).toMatchObject({
+      title: 'Wrap long lines in all ⁦.ts⁩ files',
+      description: 'Saved in Settings. It applies in every repository.',
+    })
+    toasts[0].actions![0].onClick()
+    expect(settings.rules).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('counts a folder as an area in its repository, leaving the files a narrower rule keeps out of the count', async () => {
+    putRule({ kind: 'area', pattern: 'server/api/books.ts', repo: 'acme/web', value: 'docs' })
+    const wrapper = await openCard('server/api/authors.ts')
+    await change(wrapper, 0)
+    expect(picked(wrapper)).toEqual(['Files in ⁦server/api/⁩', '1 file here', 'acme/web'])
+    await pick(wrapper, 'Frontend')
+    expect(settings.rules.at(-1)).toMatchObject({
+      kind: 'area',
+      pattern: 'server/api/**',
+      repo: 'acme/web',
+      value: 'frontend',
+    })
+    expect(areasOf()).toEqual(expect.arrayContaining(['server/api/authors.ts:frontend', 'server/api/books.ts:docs']))
+    wrapper.unmount()
+  })
+
+  it('says a generated file is in no area, and makes a rule that it isn’t generated for it alone', async () => {
+    const wrapper = await openCard('pnpm-lock.yaml')
+    expect(rows(wrapper)).toEqual([
+      ['Area', 'None', "Generated files aren't in an area"],
+      ['Generated', 'Yes', "On GitHub's list of generated files"],
+      ['Long lines', 'Scroll', 'Your Long lines setting'],
+    ])
+    // Whatever a rule says, a generated file is in no area.
+    expect(wrapper.findAll('dl > div')[0].find('button').exists()).toBe(false)
+    await change(wrapper, 1)
+    expect(picked(wrapper)).toEqual(['Just ⁦pnpm-lock.yaml⁩', '1 file here', 'acme/web'])
+    await pick(wrapper, 'Not generated')
+    expect(settings.rules).toEqual([
+      { id: expect.any(String), kind: 'generated', pattern: '/pnpm-lock.yaml', repo: 'acme/web', value: false },
+    ])
+    fileCard.value = { path: 'pnpm-lock.yaml', anchor: document.body }
+    await flushPromises()
+    expect(rows(wrapper)[1]).toEqual(['Generated', 'No', 'Your rule for ⁦pnpm-lock.yaml⁩, in ⁦acme/web⁩'])
+    wrapper.unmount()
+  })
+
+  it('starts a change from the reader’s own rule, which can go from the card too', async () => {
+    putRule({ kind: 'lines', pattern: 'server/api/**', repo: 'acme/web', value: 'wrap' })
+    const wrapper = await openCard('server/api/books.ts')
+    expect(rows(wrapper)[2]).toEqual(['Long lines', 'Wrap', 'Your rule for the files in ⁦server/api/⁩, in ⁦acme/web⁩'])
+    await change(wrapper, 2)
+    expect(picked(wrapper)).toEqual(['Files in ⁦server/api/⁩', '2 files here', 'acme/web'])
+    await wrapper.find('button[aria-label="Back"]').trigger('click')
+    await flushPromises()
+    const remove = wrapper
+      .findAll('dl > div')[2]
+      .findAll('button')
+      .find((button) => button.text() === 'Remove')!
+    await remove.trigger('click')
+    expect(settings.rules).toEqual([])
+    expect(toasts.at(-1)).toMatchObject({ title: 'Removed your rule for the files in ⁦server/api/⁩' })
+    wrapper.unmount()
+  })
+
+  it('says when another of the reader’s rules would still decide for the file, and counts only what a choice decides', async () => {
+    putRule({ kind: 'lines', pattern: '*.ts', repo: 'acme/web', value: 'scroll' })
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 2)
+    expect(picked(wrapper)).toEqual(['All ⁦.ts⁩ files', '3 files here', 'acme/web'])
+    expect(still(wrapper)).toBeNull()
+    await everywhere(wrapper)
+    expect(picked(wrapper)).toEqual(['All ⁦.ts⁩ files', 'no files here', 'Every repository'])
+    expect(still(wrapper)).toBe('Your rule for all ⁦.ts⁩ files, in ⁦acme/web⁩, still decides for this file')
+  })
+
+  it('starts on a choice that decides for the file when the usual one wouldn’t', async () => {
+    putRule({ kind: 'lines', pattern: 'server/**', repo: null, value: 'wrap' })
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 2)
+    expect(picked(wrapper)).toEqual(['Files in ⁦server/api/⁩', '2 files here', 'Every repository'])
+    await pick(wrapper, 'Scroll')
+    expect(linesOf('acme/web', 'server/api/books.ts').value).toBe('scroll')
+  })
+
+  it('makes a rule for a file’s area alone at the root, where it has no folder', async () => {
+    putRule({ kind: 'generated', pattern: '/pnpm-lock.yaml', repo: 'acme/web', value: false })
+    const wrapper = await openCard('pnpm-lock.yaml')
+    await change(wrapper, 0)
+    expect(picked(wrapper)).toEqual(['Just ⁦pnpm-lock.yaml⁩', '1 file here', 'acme/web'])
+  })
+
+  it('makes a rule that a file is generated for it alone, in its repository', async () => {
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 1)
+    expect(picked(wrapper)).toEqual(['Just ⁦books.ts⁩', '1 file here', 'acme/web'])
+  })
+
+  it('gives the keyboard back to the row it changed, and closes for another page', async () => {
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 1)
+    await wrapper.find('button[aria-label="Back"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.closest('[data-kind]')?.getAttribute('data-kind')).toBe('generated')
+    // Another pull request read before, with a file at the same path: the card was for the page it left.
+    openPull.value = { ...REF, number: 2 }
+    await flushPromises()
+    openPull.value = { ...REF }
+    await flushPromises()
+    fileCard.value = { path: 'server/api/books.ts', anchor: document.body }
+    openPull.value = { ...REF, number: 2 }
+    await flushPromises()
+    expect(fileCard.value).toBeNull()
+  })
+
+  it('gives the keyboard back to the tag it opened from once it closes', async () => {
+    const wrapper = await openCard('server/api/books.ts')
+    const tag = document.body.appendChild(document.createElement('button'))
+    fileCard.value = { path: 'server/api/books.ts', anchor: tag }
+    await flushPromises()
+    fileCard.value = null
+    await flushPromises()
+    expect(document.activeElement).toBe(tag)
+    tag.remove()
+    wrapper.unmount()
+  })
+
+  it('takes the keyboard to what a rule can do once its files are picked', async () => {
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 2)
+    expect(document.activeElement).toBe(wrapper.find('[data-values] button').element)
+  })
+
+  it('counts no generated file for an area, as no rule gives one an area', async () => {
+    putRule({ kind: 'generated', pattern: 'server/api/authors.ts', repo: null, value: true })
+    const wrapper = await openCard('server/api/books.ts')
+    await change(wrapper, 0)
+    expect(picked(wrapper)).toEqual(['Files in ⁦server/api/⁩', '1 file here', 'acme/web'])
+  })
+
+  it('puts a rule removed from it back with the toast’s Undo', async () => {
+    putRule({ kind: 'lines', pattern: '*.ts', repo: null, value: 'wrap' })
+    const before = settings.rules.map((rule) => ({ ...rule }))
+    const wrapper = await openCard('server/api/books.ts')
+    const remove = wrapper
+      .findAll('dl > div')[2]
+      .findAll('button')
+      .find((button) => button.text() === 'Remove')!
+    await remove.trigger('click')
+    expect(settings.rules).toEqual([])
+    toasts.at(-1)!.actions![0].onClick()
+    expect(settings.rules).toEqual(before)
+  })
+
+  it('closes once its file is gone from the diff, as after a push', async () => {
+    github.heads = ['h1', 'h2']
+    github.changes.set('h2', {
+      mergeBase: 'base',
+      files: FILES.filter((each) => each.path !== 'test/books.test.ts'),
+      capped: false,
+    })
+    await openCard('test/books.test.ts')
+    expect(fileCard.value?.path).toBe('test/books.test.ts')
+    await refreshPull()
+    await flushPromises()
+    expect(fileCard.value).toBeNull()
+  })
+
+  it('names how a rule makes the file’s long lines read on its tag, for screen readers and in its tooltip', async () => {
+    await opened()
+    expect(named(null)).toBe('Backend. Show how Zimam reads this file')
+    expect(named('wrap')).toBe('Backend; long lines wrap, by your rule. Show how Zimam reads this file')
+    expect(tagTip(place(), null)).not.toContain('long lines')
+    // The tooltip says the reader's rule as the card does.
+    countAs('server/api/**', 'backend')
+    await flushPromises()
+    expect(tagTip(place(), 'scroll')).toBe(
+      'Your rule for the files in ⁦server/api/⁩, in ⁦acme/web⁩; long lines scroll, by your rule',
+    )
   })
 })

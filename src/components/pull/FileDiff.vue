@@ -6,10 +6,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
+import CopyText from '@/components/CopyText.vue'
 import LineCounts from '@/components/LineCounts.vue'
-import { reasonOf } from '@/components/pull/areas'
-import AreaTag from '@/components/pull/AreaTag.vue'
 import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
+import { tagTip } from '@/components/pull/fileCard'
+import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { asked, reveal, scroller, showFile } from '@/components/pull/navigation'
@@ -37,6 +38,7 @@ import {
   subject,
   type PullFile,
 } from '@/stores/pull'
+import { linesOf } from '@/stores/rules'
 import { settings } from '@/stores/settings'
 import { phone } from '@/stores/ui'
 
@@ -60,7 +62,8 @@ const ready = computed<FileDiff | null>(() => (typeof diff.value === 'object' ? 
 const oneColumn = computed(() => !ready.value?.additions || !ready.value.deletions)
 const oneSided = computed(() => !props.file.oldAt || !props.file.newAt)
 const mode = computed(() => (settings.diffView === 'split' && !oneColumn.value && !phone.value ? 'split' : 'unified'))
-const wrap = computed(() => settings.longLines === 'wrap')
+const longLines = computed(() => linesOf(subject.value?.ref.repo ?? '', props.file.path))
+const wrap = computed(() => longLines.value.value === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
 // Computed, so a tick on another file, which reads every file again, redraws only the files it changes.
@@ -406,9 +409,9 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
         <UIcon :name="FILE_LOOKS[file.status].icon" class="size-4 shrink-0" :class="FILE_LOOKS[file.status].color" />
       </component>
       <span class="flex min-w-0 flex-1 items-baseline gap-2 font-mono text-[13px]" dir="ltr">
-        <span class="min-w-0 truncate"
+        <CopyText :text="file.path" :label="t('copy.path')" :tip="tip" class="-mx-1 min-w-0 truncate px-1"
           ><span class="text-muted">{{ dir }}</span
-          ><span class="font-medium text-highlighted">{{ base }}</span></span
+          ><span class="font-medium text-highlighted">{{ base }}</span></CopyText
         >
         <span v-if="file.oldPath" class="hidden min-w-0 truncate text-[12px] text-muted md:inline"
           >← {{ file.oldPath }}</span
@@ -433,9 +436,8 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
       <span v-if="fresh" class="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
         <span class="size-1.5 rounded-full bg-primary" /><span class="max-sm:hidden">{{ t('pull.changedSince') }}</span>
       </span>
-      <span v-if="file.generated" class="tag">{{ t('pull.generatedTag') }}</span>
-      <component :is="tip" v-else-if="file.place" :text="reasonOf(file.place)">
-        <AreaTag :path="file.path" :place="file.place" />
+      <component :is="tip" v-if="file.place" :text="tagTip(file.place, longLines.ruled)">
+        <FileTag :path="file.path" :place="file.place" :lines="longLines.ruled" />
       </component>
       <span v-if="threads.length" class="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted">
         <UIcon name="i-octicon-comment-discussion-16" class="size-4" />{{ formatNumber(threads.length) }}

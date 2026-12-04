@@ -1,24 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  areaReader,
-  covers,
-  foldersAround,
-  frameworksOf,
-  narrowness,
-  needsFolders,
-  ruleFor,
-  type Folder,
-} from '@/lib/areas'
-import type { AreaRule } from '@/types'
+import { areaReader, foldersAround, frameworksOf, needsFolders, type Folder } from '@/lib/areas'
+import type { Area, RuleOf } from '@/types'
 
 const folder = (files: string[], manifests: Record<string, string> = {}, folders: string[] = []): Folder => ({
   files,
   folders,
   manifests,
 })
-const reader = (folders: Record<string, Folder> = {}, rules: AreaRule[] = [], attributes: string | null = null) =>
-  areaReader({ folders: new Map(Object.entries(folders)), attributes, rules })
+const reader = (folders: Record<string, Folder> = {}, attributes: string | null = null) =>
+  areaReader({ folders: new Map(Object.entries(folders)), attributes, ruleOf: () => null })
+// A rule of the reader's for acme/web.
+const rule = (pattern: string, area: Area): RuleOf<'area'> => ({
+  id: pattern,
+  repo: 'acme/web',
+  pattern,
+  kind: 'area',
+  value: area,
+})
 const pkg = (dependencies: Record<string, string>, extra: object = {}) => JSON.stringify({ dependencies, ...extra })
 
 describe('a file’s area', () => {
@@ -232,27 +231,20 @@ describe('a file’s area', () => {
     })
   })
 
-  it('takes the reader’s rules first, the narrowest one that matches deciding, then the last', () => {
-    // A rule for a folder set after one for a folder in it doesn't take that folder's files.
-    const place = reader({}, [
-      { repo: 'acme/web', pattern: 'apps/web/ui/**', area: 'frontend' },
-      { repo: 'acme/web', pattern: 'apps/web/**', area: 'code' },
-      { repo: 'acme/web', pattern: 'apps/web/**', area: 'backend' },
-      { repo: 'acme/web', pattern: '/README.md', area: 'config' },
-    ])
-    expect(place('apps/web/routes.ts')).toEqual({
-      area: 'backend',
-      why: { by: 'rule', rule: { repo: 'acme/web', pattern: 'apps/web/**', area: 'backend' } },
+  it('takes the reader’s rule first, over the repository’s .gitattributes and what the path says', () => {
+    const own = rule('docs/**', 'frontend')
+    const place = areaReader({
+      folders: new Map(),
+      attributes: 'docs/** linguist-vendored\n',
+      ruleOf: (path) => (path.startsWith('docs/') ? own : null),
     })
-    expect(place('apps/web/ui/button.test.ts').area).toBe('frontend')
-    expect(place('README.md').area).toBe('config')
-    expect(place('docs/README.md').area).toBe('docs')
+    expect(place('docs/README.md')).toEqual({ area: 'frontend', why: { by: 'rule', rule: own } })
+    expect(place('README.md').area).toBe('docs')
   })
 
   it('reads the repository’s .gitattributes for docs and vendored code', () => {
     const place = reader(
       {},
-      [],
       'gen/** linguist-vendored\nvendor/own/** -linguist-vendored\nnotes/** linguist-documentation\n',
     )
     expect(place('gen/client.ts')).toEqual({ area: null, why: { by: 'attribute', attribute: 'linguist-vendored' } })
@@ -260,7 +252,7 @@ describe('a file’s area', () => {
     expect(place('vendor/own/helpers.ts').area).toBe('code')
     expect(place('notes/sample.ts').area).toBe('docs')
     // Unset, documentation keeps a path from saying docs.
-    expect(reader({}, [], 'docs/** -linguist-documentation')('docs/src/Button.tsx').area).toBe('frontend')
+    expect(reader({}, 'docs/** -linguist-documentation')('docs/src/Button.tsx').area).toBe('frontend')
   })
 })
 
@@ -285,37 +277,6 @@ describe('a project’s frameworks', () => {
         'package.json': pkg({ next: '15', react: '19' }, { workspaces: [] }),
       }),
     ).toEqual(['next'])
-  })
-})
-
-// A rule of the reader's for acme/web.
-const rule = (pattern: string, area: AreaRule['area']) => ({ repo: 'acme/web', pattern, area })
-
-describe('a rule for a file', () => {
-  it('decides over broader ones, written by hand too', () => {
-    // As narrow: the last decides, with or without a leading slash.
-    expect(reader({}, [rule('/src/**', 'frontend'), rule('src/**', 'backend')])('src/x.ts').area).toBe('backend')
-    // A pattern's folders count up to a sign that matches more, and one that matches at any depth is the broadest.
-    expect(reader({}, [rule('src/lib/**', 'tests'), rule('src/**/*.ts', 'code')])('src/lib/a.ts').area).toBe('tests')
-    expect(reader({}, [rule('src/**', 'tests'), rule('**/*.ts', 'code')])('src/a.ts').area).toBe('tests')
-    expect(reader({}, [rule('/README.md', 'config'), rule('**', 'code')])('README.md').area).toBe('config')
-    expect(reader({}, [rule('docs/**', 'docs'), rule('src/', 'code')])('docs/src/x.ts').area).toBe('docs')
-    expect(narrowness('app/blog/\\[slug\\]/**')).toBe(narrowness('app/blog/slug/**'))
-  })
-
-  it('covers the folder it’s in and what’s under it, or a file at the root alone', () => {
-    expect(ruleFor('apps/web/pages/api/me.ts')).toBe('apps/web/pages/api/**')
-    expect(ruleFor('README.md')).toBe('/README.md')
-    expect(covers('apps/web/pages/api/**')('apps/web/pages/api/auth/me.ts')).toBe(true)
-    expect(covers('apps/web/pages/api/**')('apps/web/pages/apis/me.ts')).toBe(false)
-    expect(covers('/README.md')('README.md')).toBe(true)
-    expect(covers('/README.md')('docs/README.md')).toBe(false)
-  })
-
-  it('keeps the signs in a folder’s name, as a route’s `[slug]`, as they are', () => {
-    for (const path of ['app/blog/[slug]/page.tsx', 'src/routes/[...all]/+page.svelte', '#notes/a.md', 'a/b*c/d.ts'])
-      expect(covers(ruleFor(path))(path)).toBe(true)
-    expect(covers(ruleFor('app/blog/[slug]/page.tsx'))('app/blog/s/page.tsx')).toBe(false)
   })
 })
 

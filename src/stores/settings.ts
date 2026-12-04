@@ -3,6 +3,7 @@ import { computed, reactive, watch } from 'vue'
 import { defaultFilters, fromQuery, toQuery, type Filters } from '@/lib/filters'
 import { parsePullPath } from '@/lib/refs'
 import { COUNTS } from '@/lib/repos'
+import { ruleKey } from '@/lib/rules'
 import { belongsTo } from '@/lib/sources'
 import { randomId } from '@/lib/text'
 import {
@@ -19,10 +20,10 @@ import {
   ROW_PARTS,
   SOURCE_KINDS,
   THEMES,
-  AREAS,
-  type Area,
-  type AreaRule,
+  RULE_KINDS,
+  RULE_VALUES,
   type Preset,
+  type Rule,
   type Settings,
   type Source,
   type SourceKind,
@@ -47,8 +48,7 @@ function defaults(): Settings {
     files: 'all',
     fileOrder: 'areas',
     ignoreSpace: true,
-    generated: [],
-    areas: [],
+    rules: [],
     locale: arabic ? 'ar' : 'en',
     theme: 'system',
     density: 'comfortable',
@@ -69,8 +69,16 @@ const isSource = (source: Partial<Source> | null): source is Source =>
 
 const isIds = (ids: unknown): ids is string[] => Array.isArray(ids) && ids.every((id) => typeof id === 'string')
 
-const isAreaRule = (rule: Partial<AreaRule> | null): rule is AreaRule =>
-  typeof rule?.repo === 'string' && typeof rule.pattern === 'string' && AREAS.includes(rule.area as Area)
+const isRule = (rule: Partial<Rule> | null): rule is Rule =>
+  typeof rule?.id === 'string' &&
+  typeof rule.pattern === 'string' &&
+  (rule.repo === null || typeof rule.repo === 'string') &&
+  RULE_KINDS.includes(rule.kind as Rule['kind']) &&
+  (RULE_VALUES[rule.kind!] as readonly unknown[]).includes(rule.value)
+
+// One rule for the same files and where, the last, which decides between them.
+const lastOfEach = (rules: Rule[]) =>
+  rules.filter((rule, index) => rules.findLastIndex((other) => ruleKey(other) === ruleKey(rule)) === index)
 
 const pick = <T>(known: readonly T[], value: T | undefined, fallback: T) =>
   value !== undefined && known.includes(value) ? value : fallback
@@ -95,8 +103,7 @@ function parse(raw: unknown): Settings {
     files: pick(FILE_MODES, data.files, base.files),
     fileOrder: pick(FILE_ORDERS, data.fileOrder, base.fileOrder),
     ignoreSpace: typeof data.ignoreSpace === 'boolean' ? data.ignoreSpace : base.ignoreSpace,
-    generated: isIds(data.generated) ? data.generated : base.generated,
-    areas: Array.isArray(data.areas) ? data.areas.filter(isAreaRule) : base.areas,
+    rules: Array.isArray(data.rules) ? lastOfEach(data.rules.filter(isRule)) : base.rules,
     locale: pick(LOCALES, data.locale, base.locale),
     theme: pick(THEMES, data.theme, base.theme),
     density: pick(DENSITIES, data.density, base.density),

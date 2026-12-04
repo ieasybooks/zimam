@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useWholeText } from '@/components/cut'
 import { kbds } from '@/components/keys'
-import { areaName } from '@/components/pull/areas'
+import { areaName } from '@/components/pull/looks'
 import { areaColor } from '@/components/pull/looks'
 import { onlyArea } from '@/stores/pull'
 

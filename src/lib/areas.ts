@@ -6,9 +6,9 @@
 // the nearest project around it, read from the names in that project's folder and its manifests. These rules were
 // checked on 5,330 files of 387 merged pull requests in 34 repositories.
 import type { Listing } from '@/lib/changes'
-import type { Area, AreaRule } from '@/types'
+import type { Area, RuleOf } from '@/types'
 
-import { attributeTest, patternTest } from './generated'
+import { attributeTest } from './patterns'
 
 /** The frameworks a project's folder can show, the first that places a file deciding. */
 const FRAMEWORKS = [
@@ -41,7 +41,7 @@ type Framework = (typeof FRAMEWORKS)[number]
  * slash, or the kind of file, as `*.tsx`.
  */
 export type Reason =
-  | { by: 'rule'; rule: AreaRule }
+  | { by: 'rule'; rule: RuleOf<'area'> }
   | { by: 'attribute'; attribute: string }
   | { by: 'generated' }
   | { by: 'vendored' }
@@ -71,41 +71,6 @@ export interface Folder extends Listing {
 }
 /** Folders by their paths with a slash after, as `apps/web/`, and the repository's root as ``. */
 export type Folders = ReadonlyMap<string, Folder>
-
-/**
- * The pattern of a rule for a file: the folder it's in, with what's under it, or a file at the root alone, which the
- * slash before it keeps to the root.
- */
-export function ruleFor(path: string) {
-  const at = path.lastIndexOf('/')
-  // Signs a pattern reads, as Next's `[slug]`, and a `#` that would make it a comment, are kept as they are.
-  const plain = (at < 0 ? path : path.slice(0, at)).replace(/[[\]*?{}\\]|^#/g, '\\$&')
-  return at < 0 ? `/${plain}` : `${plain}/**`
-}
-
-/** A rule's pattern as the reader reads it: without the backslashes that keep its signs as they are. */
-export const patternName = (pattern: string) => pattern.replace(/\\(.)/g, '$1')
-
-/** Which paths a rule's pattern covers, as the reader matches them. */
-export function covers(pattern: string): (path: string) => boolean {
-  const test = patternTest(pattern)
-  return (path) => !!test?.test(path)
-}
-
-/**
- * How narrow a rule's pattern is: by the folders it names before any sign that matches more, deeper narrower, and a
- * file alone narrower than its folder. A pattern that matches at any depth is the broadest. Of the rules that cover a
- * file, the narrowest decides, as counting a folder is about that folder.
- */
-export function narrowness(pattern: string) {
-  const glob = pattern.trim()
-  if (!glob.slice(0, -1).includes('/')) return 0
-  const parts = glob.replace(/^\//, '').split('/')
-  const folder = parts.at(-1) === '' || parts.at(-1) === '**'
-  if (folder) parts.pop()
-  const wild = parts.findIndex((part) => /(^|[^\\])[*?[{]/.test(part))
-  return wild < 0 ? 2 * parts.length + (folder ? 0 : 1) : 2 * wild
-}
 
 const rx = (...parts: string[]) => new RegExp(parts.join('|'))
 
@@ -598,21 +563,15 @@ interface Ground {
   folders: Folders
   /** The repository's .gitattributes, for Linguist's `linguist-documentation` and `linguist-vendored`. */
   attributes: string | null
-  rules: AreaRule[]
+  /** The reader's rule for a file's area, if one decides. */
+  ruleOf: (path: string) => RuleOf<'area'> | null
 }
 
 /**
- * A repository's reader of its files' areas. The first that matches decides: the reader's rules, the repository's
+ * A repository's reader of its files' areas. The first that matches decides: the reader's rule, the repository's
  * .gitattributes, what the path says, then for code the projects around it.
  */
-export function areaReader({ folders, attributes, rules }: Ground) {
-  // The narrowest first, then the last set, which decides between equals.
-  const own = rules
-    .flatMap((rule, index) => {
-      const test = patternTest(rule.pattern)
-      return test ? [{ test, rule, index }] : []
-    })
-    .toSorted((a, b) => narrowness(b.rule.pattern) - narrowness(a.rule.pattern) || b.index - a.index)
+export function areaReader({ folders, attributes, ruleOf }: Ground) {
   const documentation = attributeTest(attributes, 'linguist-documentation')
   const vendored = attributeTest(attributes, 'linguist-vendored')
   const projects = new Map<string, Set<Framework>>()
@@ -626,8 +585,8 @@ export function areaReader({ folders, attributes, rules }: Ground) {
   )
 
   const place = (path: string): Placed => {
-    const rule = own.find(({ test }) => test.test(path))?.rule
-    if (rule) return { area: rule.area, why: { by: 'rule', rule } }
+    const rule = ruleOf(path)
+    if (rule) return { area: rule.value, why: { by: 'rule', rule } }
     const said = vendored(path)
     if (said) return { area: null, why: { by: 'attribute', attribute: 'linguist-vendored' } }
     const documented = documentation(path)

@@ -1,13 +1,11 @@
-// What the page says of an area and of why a file is in it, and a file's area tag, which opens the card that says it.
-import { patternName, type Placed, type Side } from '@/lib/areas'
+// What the page says of an area and of why a file is in it.
+import { areaName } from '@/components/pull/looks'
+import { yoursName } from '@/components/rules'
+import type { Placed, Side } from '@/lib/areas'
 import { formatPath, i18n } from '@/locale'
-import { areaCard, toggleAreaCard } from '@/stores/areas'
 import type { Section } from '@/stores/pull'
-import type { Area } from '@/types'
 
 const { t } = i18n.global
-
-export const areaName = (area: Area) => t(`areas.names.${area}`)
 
 /** What a section of the diff is called: its area, or what its files left out of the areas are. */
 export const sectionName = (section: Section) =>
@@ -34,7 +32,7 @@ export function reasonOf(placed: Placed): string {
 function say({ area, why }: Placed): string {
   switch (why.by) {
     case 'rule':
-      return t('areas.why.rule', { pattern: formatPath(patternName(why.rule.pattern)) })
+      return yoursName(why.rule)
     case 'attribute':
       return t('areas.why.attribute', { attribute: formatPath(why.attribute) })
     case 'testName':
@@ -60,20 +58,3 @@ function say({ area, why }: Placed): string {
       return t(`areas.why.${why.by}`)
   }
 }
-
-const TAG = 'data-area-tag'
-
-/**
- * What makes a button a file's area tag, beside its diff or in the tree: its name for a screen reader, whether its card
- * is open, and the click that opens it there or closes it.
- */
-export const tagOf = (path: string, place: Placed) => ({
-  type: 'button' as const,
-  [TAG]: '',
-  'aria-label': t('areas.tagLabel', { area: placeName(place) }),
-  'aria-expanded': areaCard.value?.path === path,
-  onClick: (event: MouseEvent) => toggleAreaCard(path, event.currentTarget as HTMLElement),
-})
-
-/** Whether a click is on a file's area tag, which opens its own card. */
-export const onTag = (target: EventTarget | null) => target instanceof Element && !!target.closest(`[${TAG}]`)

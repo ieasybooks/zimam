@@ -20,22 +20,25 @@ export function seenText(el: Element) {
 /** Marks cut text that shows whole some other way, as a message with a button for the rest: no tooltip shows it. */
 export const SHOWS_WHOLE = 'data-shows-whole'
 
+/** A tooltip that shows text whole: as many lines as it takes, each read in the text's own direction, as a path's. */
 export const WHOLE_TEXT_TIP = {
   content: 'h-auto max-w-[min(32rem,calc(100vw-2rem))] py-0.5',
-  text: 'leading-5 whitespace-normal break-words',
+  text: 'leading-5 whitespace-normal break-words text-start [unicode-bidi:plaintext]',
 }
 
 /**
  * Cut text in a control whose own tooltip says what it does: while the text is cut, the tooltip shows it whole
  * instead. Bind the tooltip's props through the function this gives, with its own and the text in full: it measures
  * the text as the mouse or the keyboard reaches the control, before the tooltip opens, by listeners Nuxt UI's tooltip
- * passes on to the control it's on.
+ * passes on to the control it's on. `font`: the text's font, which the whole of it shows in too, as `font-mono` for a
+ * path.
  */
-export function useWholeText(text: Readonly<Ref<HTMLElement | null>>) {
+export function useWholeText(text: Readonly<Ref<HTMLElement | null>>, font = '') {
   const cut = ref(false)
   const measure = () => (cut.value = !!text.value && isCut(text.value))
+  const ui = { ...WHOLE_TEXT_TIP, text: `${WHOLE_TEXT_TIP.text} ${font}`.trim() }
   return <Own extends object>(own: Own, whole: string) => ({
-    ...(cut.value ? { text: whole, ui: WHOLE_TEXT_TIP, disabled: false } : own),
+    ...(cut.value ? { text: whole, ui, disabled: false } : own),
     onPointerenter: measure,
     onFocus: measure,
   })

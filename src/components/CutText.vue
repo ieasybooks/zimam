@@ -106,9 +106,7 @@ onBeforeUnmount(() => {
     @update:open="(value) => value || hide()"
   >
     <template #content="{ ui }">
-      <span :class="ui.text({ class: WHOLE_TEXT_TIP.text })" :style="{ fontFamily: tip?.font }" dir="auto">{{
-        tip?.text
-      }}</span>
+      <span :class="ui.text({ class: WHOLE_TEXT_TIP.text })" :style="{ fontFamily: tip?.font }">{{ tip?.text }}</span>
     </template>
   </UTooltip>
 </template>

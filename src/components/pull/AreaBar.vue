@@ -5,7 +5,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { areaName } from '@/components/pull/areas'
+import { areaName } from '@/components/pull/looks'
 import { areaColor } from '@/components/pull/looks'
 import { formatShare } from '@/locale'
 import { counted, shares } from '@/stores/areas'

@@ -5,6 +5,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import CopyText from '@/components/CopyText.vue'
 import { CHECK_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import PostBlock from '@/components/PostBlock.vue'
@@ -101,7 +102,12 @@ const verdictText = (entry: Extract<Entry, { kind: 'review' }>) => t(`pull.verdi
             />
             <span v-else class="size-3.5 shrink-0" />
             <bdi class="min-w-0 flex-1 truncate text-toned" dir="auto">{{ commit.headline }}</bdi>
-            <code class="shrink-0 font-mono text-[11px] text-muted">{{ commit.short }}</code>
+            <CopyText
+              :text="commit.oid"
+              :label="t('copy.commit')"
+              class="-mx-1 shrink-0 px-1 font-mono text-[11px] text-muted"
+              >{{ commit.short }}</CopyText
+            >
           </li>
           <li v-if="entry.commits.length > PUSHED" class="text-[12px] text-muted">
             {{ t('pull.moreCommits', { n: formatNumber(entry.commits.length - PUSHED) }) }}
