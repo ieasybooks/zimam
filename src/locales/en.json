@@ -859,5 +859,11 @@
       "python": "a Python server",
       "server": "a server"
     }
+  },
+  "copy": {
+    "path": "Copy path",
+    "commit": "Copy commit ID",
+    "copied": "Copied",
+    "failed": "Couldn't copy"
   }
 }

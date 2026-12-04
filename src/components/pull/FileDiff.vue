@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
+import CopyText from '@/components/CopyText.vue'
 import LineCounts from '@/components/LineCounts.vue'
 import { reasonOf } from '@/components/pull/areas'
 import AreaTag from '@/components/pull/AreaTag.vue'
@@ -406,9 +407,9 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
         <UIcon :name="FILE_LOOKS[file.status].icon" class="size-4 shrink-0" :class="FILE_LOOKS[file.status].color" />
       </component>
       <span class="flex min-w-0 flex-1 items-baseline gap-2 font-mono text-[13px]" dir="ltr">
-        <span class="min-w-0 truncate"
+        <CopyText :text="file.path" :label="t('copy.path')" :tip="tip" class="-mx-1 min-w-0 truncate px-1"
           ><span class="text-muted">{{ dir }}</span
-          ><span class="font-medium text-highlighted">{{ base }}</span></span
+          ><span class="font-medium text-highlighted">{{ base }}</span></CopyText
         >
         <span v-if="file.oldPath" class="hidden min-w-0 truncate text-[12px] text-muted md:inline"
           >← {{ file.oldPath }}</span

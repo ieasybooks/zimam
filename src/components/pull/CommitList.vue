@@ -5,6 +5,7 @@
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 
+import CopyText from '@/components/CopyText.vue'
 import { roving } from '@/components/keys'
 import LineCounts from '@/components/LineCounts.vue'
 import { CHECK_LOOKS } from '@/components/looks'
@@ -15,7 +16,6 @@ import SkeletonLines from '@/components/SkeletonLines.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { formatNumber } from '@/locale'
 import {
-  commitLink,
   freshCommit,
   scope,
   showAllChanges,
@@ -107,13 +107,11 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         class="relative z-1 mt-0.5 size-4 shrink-0"
         :class="CHECK_LOOKS[commit.checks].color"
       />
-      <a
-        :href="commitLink(commit.oid)"
-        target="_blank"
-        rel="noopener"
-        :aria-label="t('pull.scope.onGitHub', { sha: commit.short })"
-        class="relative z-1 shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-[12px] text-toned ring-1 ring-default focus-ring transition-colors ring-inset hover:text-highlighted"
-        >{{ commit.short }}</a
+      <CopyText
+        :text="commit.oid"
+        :label="t('copy.commit')"
+        class="relative z-1 shrink-0 px-1.5 py-0.5 font-mono text-[12px] text-toned ring-1 ring-default ring-inset"
+        >{{ commit.short }}</CopyText
       >
     </li>
     <li v-if="subject.commitCount > subject.commits.length" class="px-4 py-3 text-[12px] text-muted">

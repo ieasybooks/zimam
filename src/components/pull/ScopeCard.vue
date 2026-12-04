@@ -3,9 +3,11 @@
 // their first lines. A way back to all the changes stays in sight beside it.
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import CopyText from '@/components/CopyText.vue'
 import { SHOWS_WHOLE } from '@/components/cut'
 import LineCounts from '@/components/LineCounts.vue'
 import PersonLink from '@/components/PersonLink.vue'
@@ -80,18 +82,31 @@ const long = computed(() => {
         <PersonLink :who="single.author" class="font-medium text-toned" />
         <TimeAgo v-slot="{ ago }" :at="single.at">{{ t('pull.scope.committed', { when: ago }) }}</TimeAgo>
         <span aria-hidden="true">·</span>
-        <a
-          :href="commitLink(single.oid)"
-          target="_blank"
-          rel="noopener"
-          class="inline-flex items-center gap-1 rounded-sm font-mono focus-ring transition-colors hover:text-highlighted hover:underline"
-          >{{ single.short }}<UIcon name="i-octicon-link-external-16" class="size-3.5"
-        /></a>
+        <CopyText :text="single.oid" :label="t('copy.commit')" class="-mx-1 px-1 font-mono">{{
+          single.short
+        }}</CopyText>
+        <UTooltip :text="t('pull.onGitHub')">
+          <UButton
+            :to="commitLink(single.oid)"
+            target="_blank"
+            icon="i-octicon-link-external-16"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="t('pull.scope.onGitHub', { sha: single.short })"
+            class="-my-1"
+          />
+        </UTooltip>
       </p>
     </template>
     <ul v-else class="mt-2 space-y-1">
       <li v-for="commit in shown" :key="commit.oid" class="flex items-baseline gap-2">
-        <code class="shrink-0 font-mono text-[11px] text-muted">{{ commit.short }}</code>
+        <CopyText
+          :text="commit.oid"
+          :label="t('copy.commit')"
+          class="-mx-1 shrink-0 px-1 font-mono text-[11px] text-muted"
+          >{{ commit.short }}</CopyText
+        >
         <bdi class="min-w-0 flex-1 truncate text-toned" dir="auto">{{ commit.headline }}</bdi>
       </li>
     </ul>
