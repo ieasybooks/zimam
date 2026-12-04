@@ -73,28 +73,33 @@ export const BOT_POSTS = ['show', 'collapse', 'hide'] as const
 export const LONG_LINES = ['wrap', 'scroll'] as const
 export const DIFF_VIEWS = ['split', 'unified'] as const
 export const FILE_MODES = ['all', 'one'] as const
+export const FILE_ORDERS = ['areas', 'folders'] as const
 export type BotPosts = (typeof BOT_POSTS)[number]
 export type LongLines = (typeof LONG_LINES)[number]
 export type DiffView = (typeof DIFF_VIEWS)[number]
 export type FileMode = (typeof FILE_MODES)[number]
+export type FileOrder = (typeof FILE_ORDERS)[number]
 
 // What a pull request's files are about, and the reader's own word on a repository's files.
-/** The areas, in the order they're drawn and listed. */
+/**
+ * The areas, in the order a diff's files are read in, and so drawn and listed: what the change stores, then what does
+ * it, then what shows it, then what checks and tells of it, and last what builds and ships it.
+ */
 export const AREAS = [
-  'frontend',
-  'backend',
-  'mobile',
-  'code',
   'database',
+  'backend',
+  'code',
+  'mobile',
+  'frontend',
   'translations',
   'tests',
   'docs',
   'data',
   'assets',
   'deps',
+  'config',
   'ci',
   'infra',
-  'config',
 ] as const
 export type Area = (typeof AREAS)[number]
 
@@ -114,6 +119,8 @@ export interface Settings {
   diffView: DiffView
   /** Every changed file in one scroll, or one at a time. A pull request can override it. */
   files: FileMode
+  /** A diff's files by their areas, in the order they're read in, or by their folders. */
+  fileOrder: FileOrder
   /** Hide changes in whitespace alone. */
   ignoreSpace: boolean
   /** Paths to treat as generated, besides GitHub's own list and each repository's .gitattributes. */

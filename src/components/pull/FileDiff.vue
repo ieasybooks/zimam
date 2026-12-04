@@ -12,7 +12,9 @@ import AreaTag from '@/components/pull/AreaTag.vue'
 import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
-import { asked, reveal, scroller } from '@/components/pull/navigation'
+import { asked, reveal, scroller, showFile } from '@/components/pull/navigation'
+import { vSplit } from '@/components/pull/split'
+import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
@@ -21,12 +23,14 @@ import { headingsOf } from '@/lib/headings'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
-import { formatNumber } from '@/locale'
+import { formatNumber, rtl } from '@/locale'
 import {
   canTick,
   contentOf,
   diffOf,
+  knownDiffOf,
   freshFile,
+  subjects,
   threadsByPath,
   toggleViewed,
   viewedState,
@@ -44,7 +48,10 @@ const grid = useTemplateRef<HTMLElement>('grid')
 const head = useTemplateRef<HTMLElement>('head')
 const { tip, arming } = useArming(head)
 
-const diff = computed(() => diffOf(props.file))
+const folded = computed({ get: () => isDiffFolded(props.file), set: (value) => foldDiff(props.file, value) })
+// A folded file isn't diffed till it opens, as a generated one, which starts folded, can be a lockfile that takes a
+// second to. Once it's diffed, the diff stays, folded or not.
+const diff = computed(() => (folded.value ? knownDiffOf(props.file) : diffOf(props.file)))
 const ready = computed<FileDiff | null>(() => (typeof diff.value === 'object' ? diff.value : null))
 
 // A file with lines on one side only, as one that only gains lines, takes the full width even in a split view: the
@@ -58,9 +65,8 @@ const wrap = computed(() => settings.longLines === 'wrap')
 const viewed = computed(() => viewedState(props.file))
 // Computed, so a tick on another file, which reads every file again, redraws only the files it changes.
 const tickable = computed(() => canTick(props.file))
-const folded = computed({ get: () => isDiffFolded(props.file), set: (value) => foldDiff(props.file, value) })
 
-// Highlighted once near the screen, folded or not, and kept. Its lines are drawn once near while open, and forgotten
+// Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
 // when it folds: folded, every diff takes so little room that all would come near at once, and opening them all would
 // draw them all. Near is within the diff's scroller: a page's margin stops at the scroller, which clips what's past its
 // edge first.
@@ -370,11 +376,12 @@ const dir = computed(() =>
   props.file.path.includes('/') ? props.file.path.slice(0, props.file.path.lastIndexOf('/') + 1) : '',
 )
 const base = computed(() => props.file.path.slice(dir.value.length))
+const tested = computed(() => subjects.value.get(props.file.path) ?? null)
 const fresh = computed(() => freshFile(props.file))
 // The file as the commits shown leave it, or as it was before them when they removed it.
 const onGitHub = computed(() => (subject.value ? changedFileUrl(subject.value.ref.repo, props.file) : '#'))
-// What a file likely shows before it's drawn: its changes and some lines around them.
-const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + props.file.deletions + 6) }))
+// How many lines a file likely shows before it's drawn: its changes and some around them.
+const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + props.file.deletions + 6) }))
 </script>
 
 <template>
@@ -406,6 +413,22 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
         <span v-if="file.oldPath" class="hidden min-w-0 truncate text-[12px] text-muted md:inline"
           >← {{ file.oldPath }}</span
         >
+        <component :is="tip" v-if="tested" :text="t('pull.testsFile', { path: tested })">
+          <!-- In the reader's direction, though the path beside it reads left to right. -->
+          <button
+            type="button"
+            class="hidden min-w-0 truncate font-sans text-[12px] text-muted transition-colors hover:text-highlighted md:inline"
+            :dir="rtl ? 'rtl' : 'ltr'"
+            :aria-label="t('pull.testsFile', { path: tested })"
+            @click="showFile(tested)"
+          >
+            <i18n-t keypath="pull.tests" scope="global">
+              <template #name>
+                <bdi dir="ltr" class="font-mono">{{ tested.slice(tested.lastIndexOf('/') + 1) }}</bdi>
+              </template>
+            </i18n-t>
+          </button>
+        </component>
       </span>
       <span v-if="fresh" class="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
         <span class="size-1.5 rounded-full bg-primary" /><span class="max-sm:hidden">{{ t('pull.changedSince') }}</span>
@@ -451,7 +474,7 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       </button>
     </header>
 
-    <div v-if="!folded">
+    <div v-if="!folded" class="diff-body" :style="lines">
       <p
         v-if="viewed === 'changed'"
         class="flex items-center gap-2 border-b border-default bg-muted px-4 py-2 text-[12px] text-toned"
@@ -476,7 +499,7 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
         </div>
       </div>
 
-      <div v-if="!drawn" class="diff-unread" :style="unread" />
+      <div v-if="!drawn" class="diff-unread" />
       <SkeletonLines v-else-if="diff === null" :lines="5" class="p-4" />
       <p v-else-if="diff === 'binary'" class="px-4 py-6 text-center text-[13px] text-muted">{{ t('pull.binary') }}</p>
       <p v-else-if="diff === 'tooBig' || diff === 'failed'" class="px-4 py-6 text-center text-[13px] text-muted">
@@ -500,14 +523,21 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       >
         <div
           ref="grid"
+          v-split
           class="diff-code relative grid"
           :class="[layout, wrap ? 'diff-wrap' : 'diff-scroll', !wrap && mode === 'unified' && 'w-max min-w-full']"
           :style="digits"
         >
+          <SplitDivider v-if="mode === 'split'" />
           <DiffRows :rows="rows" :mode="mode" :wrap="wrap" :old="oldTokens" :new="newTokens" @expand="expand" />
         </div>
 
-        <div v-if="!wrap && mode === 'split'" class="diff-bars diff-split sticky bottom-0 z-1 grid h-3" :style="digits">
+        <div
+          v-if="!wrap && mode === 'split'"
+          v-split
+          class="diff-bars diff-split sticky bottom-0 z-1 grid h-3"
+          :style="digits"
+        >
           <span />
           <div ref="barOld" class="overflow-x-auto" @scroll="shift('old', $event)">
             <div class="diff-span h-px" :style="{ '--longest': longest.old }" />

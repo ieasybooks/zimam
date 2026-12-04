@@ -3,12 +3,30 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { currentFile, notePlace, scroller } from '@/components/pull/navigation'
+import { parts } from '@/components/pull/parts'
 import type { Changes, Listing } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
 import { countAs, dropRule, leftOut, ranked } from '@/stores/areas'
 import { client, items, repos } from '@/stores/data'
-import { areasState, listedFiles, onlyArea, refreshPull, revealFile, shownFiles, showOnly } from '@/stores/pull'
+import {
+  areasState,
+  awaitingAreas,
+  fileOrder,
+  listedFiles,
+  onlyArea,
+  refreshPull,
+  revealFile,
+  sectioned,
+  sections,
+  shownFiles,
+  showOnly,
+  subjects,
+  viewed,
+  headed,
+  setViewed,
+  viewedWhole,
+} from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullScope } from '@/stores/view'
 import type { Repo } from '@/types'
@@ -30,8 +48,9 @@ const github = vi.hoisted(() => ({
   listingsFail: false,
   // Folders GitHub can't give.
   unreadable: new Set<string>(),
-  // A read of listings held until let go, and one of a commit's changes.
+  // A read of listings held until let go, one of the pull request's changes, and one of a commit's.
   hold: null as Promise<void> | null,
+  changesHold: null as Promise<void> | null,
   rangeHold: null as Promise<void> | null,
   textReads: 0,
   // What a commit changed.
@@ -47,10 +66,10 @@ vi.mock('@/lib/pull', async (original) => ({
 }))
 vi.mock('@/lib/changes', async (original) => ({
   ...(await original<typeof import('@/lib/changes')>()),
-  readChanges: async (_gh: unknown, heads: { headOid: string }) => ({
-    changes: github.changes.get(heads.headOid)!,
-    attributes: null,
-  }),
+  readChanges: async (_gh: unknown, heads: { headOid: string }) => {
+    await github.changesHold
+    return { changes: github.changes.get(heads.headOid)!, attributes: null }
+  },
   readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
     at.map((each) => ({ content: { text: github.manifests.get(each) ?? 'a\n' }, version: 'v' })),
   readVersions: async () => [],
@@ -169,6 +188,7 @@ beforeEach(() => {
   settings.areas = []
   settings.generated = []
   settings.files = 'all'
+  settings.fileOrder = 'areas'
   openPull.value = null
   pullScope.value = null
   client.value = {} as GitHub
@@ -180,6 +200,7 @@ beforeEach(() => {
   // A commit changed one file in the server's folder.
   github.range = [file('server/api/books.ts', 3)]
   github.hold = null
+  github.changesHold = null
   github.changes = new Map([['h1', { mergeBase: 'base', files: FILES, capped: false }]])
   github.listings = new Map([
     ['h1:', { files: ['nuxt.config.ts', 'package.json'], folders: ['app', 'server', 'test'] }],
@@ -189,6 +210,118 @@ beforeEach(() => {
 })
 afterAll(() => {
   openPull.value = null
+})
+
+const paths = () => shownFiles.value.map((each) => each.path)
+const filesCount = () => parts.value.find((each) => each.part === 'files')?.count
+const sectionsNow = () => sections.value?.map(({ section, files }) => `${section}:${files.length}`)
+
+describe('a diff read by area', () => {
+  it('has its files in their areas’ order, by folder within each, in sections', async () => {
+    await opened()
+    expect(paths()).toEqual([
+      'server/api/authors.ts',
+      'server/api/books.ts',
+      'app/pages/index.vue',
+      'test/books.test.ts',
+      'pnpm-lock.yaml',
+    ])
+    expect(sectionsNow()).toEqual(['backend:2', 'frontend:1', 'tests:1', 'generated:1'])
+    expect(sectioned.value).toBe(true)
+  })
+
+  it('has them by folder, read by folder, the generated ones in a section of their own after the rest', async () => {
+    settings.fileOrder = 'folders'
+    await opened()
+    expect(paths()).toEqual([
+      'app/pages/index.vue',
+      'server/api/authors.ts',
+      'server/api/books.ts',
+      'test/books.test.ts',
+      'pnpm-lock.yaml',
+    ])
+    expect(sectionsNow()).toEqual(['null:4', 'generated:1'])
+  })
+
+  it('shows none of them till their areas are read', async () => {
+    const gate = held()
+    github.hold = gate.promise
+    await opened()
+    expect(awaitingAreas.value).toBe(true)
+    expect(paths()).toEqual([])
+    gate.open()
+    await flushPromises()
+    expect(awaitingAreas.value).toBe(false)
+    expect(paths()[0]).toBe('server/api/authors.ts')
+  })
+
+  it('shows them by folder once their areas take too long, and so until the reader picks an order', async () => {
+    vi.useFakeTimers()
+    try {
+      const gate = held()
+      github.hold = gate.promise
+      await opened()
+      vi.advanceTimersByTime(10_000)
+      expect(fileOrder.value).toBe('folders')
+      expect(paths()[0]).toBe('app/pages/index.vue')
+      gate.open()
+      await flushPromises()
+      expect(paths()[0]).toBe('app/pages/index.vue')
+      fileOrder.value = 'areas'
+      await nextTick()
+      expect(paths()[0]).toBe('server/api/authors.ts')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows one at a time the file picked while the files were still on their way', async () => {
+    settings.files = 'one'
+    const gate = held()
+    github.changesHold = gate.promise
+    await opened()
+    // As a thread's place picked in the conversation does.
+    currentFile.value = 'test/books.test.ts'
+    gate.open()
+    await flushPromises()
+    expect(currentFile.value).toBe('test/books.test.ts')
+  })
+
+  it('has a section of one area, which the page draws as none', async () => {
+    await opened()
+    showOnly('backend')
+    expect(sectionsNow()).toEqual(['backend:2'])
+    expect(sectioned.value).toBe(false)
+  })
+
+  it('leaves the generated files out of what counts as viewed', async () => {
+    await opened()
+    const made = listedFiles.value.filter((each) => each.generated)
+    setViewed(made, true)
+    expect(viewed.value).toEqual({ n: 0, of: 4 })
+    expect(filesCount()).toBe(4)
+    // The ticks are kept with the pull request, past this test.
+    setViewed(made, false)
+  })
+
+  it('reads changes of generated files alone viewed once they are, with the section that says why they’re folded', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('pnpm-lock.yaml', 900)], capped: false })
+    await opened()
+    expect(sectionsNow()).toEqual(['generated:1'])
+    expect(headed('generated')).toBe(true)
+    expect(filesCount()).toBeNull()
+    expect(viewedWhole.value.all).toBe(false)
+    setViewed(listedFiles.value, true)
+    expect(viewedWhole.value.all).toBe(true)
+    setViewed(listedFiles.value, false)
+  })
+
+  it('knows the file each test is named for, of its code', async () => {
+    // Docs named as the code is don't count: the test would name neither.
+    github.changes.set('h1', { mergeBase: 'base', files: [...FILES, file('docs/books.md')], capped: false })
+    await opened()
+    expect(subjects.value.get('test/books.test.ts')).toBe('server/api/books.ts')
+  })
 })
 
 describe('the areas of a pull request’s files', () => {
@@ -394,7 +527,7 @@ describe('narrowing the files to an area', () => {
     expect(shownFiles.value.map((each) => each.path)).toEqual(['server/api/authors.ts', 'server/api/books.ts'])
     showOnly('backend')
     expect(onlyArea.value).toBeNull()
-    expect(shownFiles.value).toHaveLength(4)
+    expect(shownFiles.value).toHaveLength(5)
   })
 
   it('shows every area again for a file asked for outside it', async () => {
@@ -425,7 +558,7 @@ describe('narrowing the files to an area', () => {
     box.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
     section.getBoundingClientRect = () => ({ top: -top, height: 2000 }) as DOMRect
     scroller.value = box
-    expect(currentFile.value).toBe('app/pages/index.vue')
+    currentFile.value = 'app/pages/index.vue'
     // Narrowed to the frontend, the page stays where it was read.
     showOnly('frontend')
     await nextTick()

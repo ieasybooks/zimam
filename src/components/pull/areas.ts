@@ -2,11 +2,17 @@
 import { patternName, type Placed, type Side } from '@/lib/areas'
 import { formatPath, i18n } from '@/locale'
 import { areaCard, toggleAreaCard } from '@/stores/areas'
+import type { Section } from '@/stores/pull'
 import type { Area } from '@/types'
 
 const { t } = i18n.global
 
 export const areaName = (area: Area) => t(`areas.names.${area}`)
+
+/** What a section of the diff is called: its area, or what its files left out of the areas are. */
+export const sectionName = (section: Section) =>
+  section === 'generated' || section === 'vendored' ? t(`areas.leftOut.${section}`) : areaName(section)
+export const areaOf = (section: Section | null) => (section === 'generated' || section === 'vendored' ? null : section)
 
 /** What a file's area is called, or what it is when it's in none, as its tag says. */
 export const placeName = ({ area, why }: Placed) =>

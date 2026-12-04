@@ -18,7 +18,7 @@ vi.mock('@/stores/pull', () => ({
 }))
 vi.mock('@/stores/view', () => ({ openSubjectKey: computed(() => `o/r#${pull.value}`) }))
 
-const { canFoldDiffs, foldDiff, foldDiffs, isDiffFolded } = await import('@/components/pull/folds')
+const { canFoldDiffs, foldDiff, foldDiffs, isDiffFolded, openPicked } = await import('@/components/pull/folds')
 
 const file = (path: string) => ({ path }) as PullFile
 const [a, b, c] = ['a.ts', 'b.ts', 'c.ts'].map(file)
@@ -39,6 +39,28 @@ beforeEach(async () => {
 })
 
 describe('the diffs’ folds', () => {
+  it('opens a generated file’s diff picked to read, but not one folded as viewed or by hand', async () => {
+    const [lock, schema, types] = ['lock.yaml', 'schema.d.ts', 'types.d.ts'].map(
+      (path) => ({ path, generated: true }) as PullFile,
+    )
+    shown.value = [lock, schema, types]
+    await mark('schema.d.ts')
+    foldDiff(types, true)
+    for (const each of [lock, schema, types]) openPicked(each)
+    expect(folds()).toEqual([false, true, true])
+    openPicked(a)
+    expect(isDiffFolded(a)).toBe(false)
+  })
+
+  it('folds a generated file’s diff from the start, until it’s opened', async () => {
+    const made = { path: 'pnpm-lock.yaml', generated: true } as PullFile
+    shown.value = [a, made]
+    await nextTick()
+    expect(folds()).toEqual([false, true])
+    foldDiff(made, false)
+    expect(folds()).toEqual([false, false])
+  })
+
   it('folds a viewed file’s diff, and one folded or opened by hand stays so until its viewed mark changes', async () => {
     await mark('a.ts')
     expect(folds()).toEqual([true, false, false])

@@ -201,13 +201,17 @@ const INFRA = rx(
   String.raw`(^|/)([^/]*\.)?[Dd]ockerfile(\.[^/]*)?$`,
   String.raw`(^|/)(\.dockerignore|(docker-)?compose[^/]*\.ya?ml)$`,
   String.raw`\.(tf|tfvars|hcl|tofu|service)$`,
-  String.raw`(^|/)(k8s|kubernetes|helm|charts|kustomize|deploy|deployment|infra|infrastructure|terraform|ansible|playbooks|nginx|\.kamal)/`,
   String.raw`(^|/)(Chart\.yaml|kustomization\.ya?ml|Procfile[^/]*|fly\.toml|wrangler\.(toml|jsonc?)|vercel\.json|netlify\.toml|render\.ya?ml|app\.ya?ml|serverless\.ya?ml|Pulumi[^/]*\.ya?ml|cdk\.json|Caddyfile|Vagrantfile|nixpacks\.toml|railway\.json)$`,
   String.raw`(^|/)config/deploy[^/]*\.ya?ml$`,
   String.raw`(^|/)nginx[^/]*\.conf$`,
   // What a host serves as it is: its headers, redirects and the files that tie apps and domains to the site.
   String.raw`(^|/)(_headers|_redirects|apple-app-site-association|assetlinks\.json|CNAME|\.htaccess)$`,
 )
+const DEPLOYING = String.raw`(k8s|kubernetes|helm|charts|kustomize|deploy|deployment|infra|infrastructure|terraform|ansible|playbooks|nginx|\.kamal)/`
+const INFRA_FOLDERS = new RegExp(String.raw`(^|/)${DEPLOYING}`)
+// An app's own code below its source folder can have such a folder too: a clean architecture's `infrastructure/`
+// layer, as in a Flutter app's `lib/`, or a frontend's `charts/`.
+const APP_LAYERS = new RegExp(String.raw`(^|/)(src|lib|app)/(.*/)?${DEPLOYING}`)
 const API_SPECS = /(^|\/)(swagger|openapi)([^/]*\.(ya?ml|json)$|\/)/
 const ASSETS = rx(
   String.raw`\.(png|jpe?g|gif|webp|avif|svg|ico|icns|bmp|tiff?|heic|psd|ai|sketch|fig|woff2?|ttf|otf|eot)$`,
@@ -568,7 +572,8 @@ function byPath(path: string, rspec: boolean, docs: boolean): Placed | 'code' | 
     return as('data', { by: 'content', folder: `${content}/` })
   if (docs && DOCS.test(path) && (!code || SHOWN_CODE.test(path))) return as('docs', { by: 'docs' })
   if (TRANSLATIONS.test(path)) return as('translations', { by: 'translations' })
-  if (INFRA.test(path)) return as('infra', { by: 'infra' })
+  if (INFRA.test(path) || (INFRA_FOLDERS.test(path) && !(code && APP_LAYERS.test(path))))
+    return as('infra', { by: 'infra' })
   if (API_SPECS.test(path)) return as('backend', { by: 'apiSpec' })
   if (ASSETS.test(path)) return as('assets', { by: 'assets' })
   if (DATA_FILES.test(path)) return as('data', { by: 'data' })

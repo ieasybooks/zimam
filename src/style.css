@@ -578,8 +578,15 @@ body {
   color: var(--shiki-foreground);
   tab-size: 4;
 }
+/* A split view's sides share the width its line numbers leave: the old side `--split` of it, the new side the rest. Set
+   on each grid rather than inherited, as a drag sets it again and again, and each time every line would restyle. */
+@property --split {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.5;
+}
 .diff-split {
-  grid-template-columns: var(--num-w) minmax(0, 1fr) var(--num-w) minmax(0, 1fr);
+  grid-template-columns: var(--num-w) calc((100% - 2 * var(--num-w)) * var(--split)) var(--num-w) minmax(0, 1fr);
 }
 .diff-unified {
   grid-template-columns: var(--num-w) var(--num-w) minmax(0, 1fr);
@@ -587,9 +594,17 @@ body {
 .diff-one-sided {
   grid-template-columns: var(--num-w) minmax(0, 1fr);
 }
-/* A file's height before it's drawn, so the scroll doesn't jump much once it is. */
+/* A file's lines, under its header. Away from the screen they aren't laid out: a long pull request read through holds
+   thousands, and resizing the side column or the split view's sides would lay out every one of them each frame. Their
+   height before they're first drawn or laid out is a guess at how many show, so the scroll doesn't jump much once
+   they are. */
+.diff-body {
+  --unread: min(4000px, calc(var(--lines) * var(--diff-line)));
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--unread);
+}
 .diff-unread {
-  height: min(4000px, calc(var(--lines) * var(--diff-line)));
+  height: var(--unread);
 }
 /* A split view's scroll bar spans its side's longest line. */
 .diff-span {

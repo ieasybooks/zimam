@@ -43,6 +43,16 @@ describe('a file’s area', () => {
     expect(place('openapi.yaml')).toEqual({ area: 'backend', why: { by: 'apiSpec' } })
   })
 
+  it('keeps an app’s own code under its source folder out of infra, as a clean architecture’s layer or a chart', () => {
+    const place = reader()
+    expect(place('infrastructure/lib/stack.ts').area).toBe('infra')
+    expect(place('deploy/k8s/app.yaml').area).toBe('infra')
+    expect(place('src/charts/values.yaml').area).toBe('infra')
+    expect(place('mobile/lib/infrastructure/album.repository.dart').area).not.toBe('infra')
+    expect(place('frontend/src/app/components/charts/series-chart.ts').area).not.toBe('infra')
+    expect(place('app/lib/infrastructure/http_client.rb').area).not.toBe('infra')
+  })
+
   it('keeps production code under src/main/ out of the tests, and code in docs/ out unless it’s named as a test', () => {
     const place = reader()
     expect(place('src/main/java/test/Runner.java').area).not.toBe('tests')

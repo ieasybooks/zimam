@@ -11,6 +11,7 @@ import { useWholeText } from '@/components/cut'
 import { kbds, useKeys, useMain } from '@/components/keys'
 import { shown } from '@/components/pressed'
 import AreaChip from '@/components/pull/AreaChip.vue'
+import DiffSection from '@/components/pull/DiffSection.vue'
 import FileDiff from '@/components/pull/FileDiff.vue'
 import {
   activeFile,
@@ -21,24 +22,28 @@ import {
   onBring,
   reveal,
   scroller as diffScroller,
-  sectionOf,
+  fileElement,
   showFile,
 } from '@/components/pull/navigation'
 import { showPart } from '@/components/pull/parts'
 import ScopeCard from '@/components/pull/ScopeCard.vue'
 import SinceVisit from '@/components/pull/SinceVisit.vue'
+import { changeTo } from '@/components/pull/steps'
 import { formatNumber } from '@/locale'
 import {
+  awaitingAreas,
   canTick,
   commitSteps,
   fileMode,
   filesCapped,
   filesState,
   freshFile,
-  onlyArea,
   pull,
   subject,
   scope,
+  fileOrder,
+  headed,
+  sections,
   setFileMode,
   shownFiles,
   setViewed,
@@ -122,11 +127,22 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(growing))
 
-// Narrowed to an area, or back to all of them, the diff keeps the file being read where it was, and the files after it
-// mount a batch at a time again. Asked before the diff is drawn anew, while the file is still where the reader left it.
+const sectionStarts = computed(
+  () =>
+    new Map(
+      sections.value?.flatMap(({ section, files }) =>
+        section && headed(section) ? [[files[0].path, { section, files }] as const] : [],
+      ),
+    ),
+)
+
+// The files shown come in another order, or some come or go: the diff keeps the file being read where it was, and the
+// files after it mount a batch at a time again. Asked before the diff is drawn anew, while the file is still where the
+// reader left it. Other commits start at the top.
 watch(
-  onlyArea,
-  () => {
+  [() => shownFiles.value.map((file) => file.path).join('\n'), () => scope.value?.key],
+  ([, run], [, before]) => {
+    if (run !== before) return
     const back = notePlace()
     const at = shownFiles.value.findIndex((file) => file.path === activeFile.value)
     mounted.value = Math.max(FIRST, at + 1 + BATCH)
@@ -147,7 +163,7 @@ watch(asked, (thread) => thread && void mountTo(thread.path))
 // A file asked for comes to the top of the scroll, or shows alone.
 onBring(async (path) => {
   if (!one.value) await mountTo(path)
-  const target = one.value ? scroller.value?.firstElementChild : sectionOf(path)
+  const target = one.value ? scroller.value?.firstElementChild : fileElement(path)
   if (target) reveal(target, 'start')
 })
 
@@ -178,24 +194,40 @@ watch(
 )
 const diffKey = (path: string) => `${scope.value?.key ?? ''}:${path}`
 
-// A change this close to where the lines start is the one being read.
-const HERE = 4
+// The change the keys last went to.
+let lastChange: Element | null = null
 function changeStep(by: -1 | 1) {
   const box = scroller.value
   if (!box) return
   const top = readingTop(box)
-  const marks = [...box.querySelectorAll('[data-change]')]
-  const positions = marks.map((mark) => mark.getBoundingClientRect().top - top)
-  const target =
-    by === 1 ? marks[positions.findIndex((y) => y > HERE)] : marks[positions.findLastIndex((y) => y < -HERE)]
-  if (target) reveal(target, 'center')
+  const bottom = box.getBoundingClientRect().bottom
+  const inSight = (mark: Element) => {
+    if (!mark.checkVisibility({ contentVisibilityAuto: true })) return false
+    const place = mark.getBoundingClientRect()
+    return place.bottom > top && place.top < bottom
+  }
+  const files = [...box.querySelectorAll<HTMLElement>('[data-path]')]
+  const here = Math.max(
+    0,
+    files.findLastIndex((file) => file.getBoundingClientRect().top <= top),
+  )
+  const marks = files.flatMap((file, at) => [...file.querySelectorAll('[data-change]')].map((mark) => ({ mark, at })))
+  const changes = marks.map(({ mark, at }) => ({
+    file: at,
+    y: at === here ? mark.getBoundingClientRect().top - top : null,
+  }))
+  const last = marks.findIndex(({ mark }) => mark === lastChange)
+  const next = changeTo(by, changes, here, last >= 0 && inSight(marks[last].mark) ? last : null)
+  if (next === null) return
+  lastChange = marks[next].mark
+  reveal(lastChange, 'center')
 }
 
 /** Goes to the first new line of the first file changed since the last visit, or to the file while it isn't drawn. */
 function firstNew() {
   const first = shownFiles.value.find(freshFile)
   if (!first) return
-  const mark = one.value ? null : sectionOf(first.path)?.querySelector('[data-fresh]')
+  const mark = one.value ? null : fileElement(first.path)?.querySelector('[data-fresh]')
   if (mark) reveal(mark, 'center')
   else void showFile(first.path)
 }
@@ -303,6 +335,28 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
           />
         </UTooltip>
       </UFieldGroup>
+      <UFieldGroup v-if="!phone" size="sm" role="group" :aria-label="t('pull.fileOrder')">
+        <UTooltip :text="t('pull.orders.areas')">
+          <UButton
+            v-bind="shown(fileOrder === 'areas')"
+            size="sm"
+            :aria-pressed="fileOrder === 'areas'"
+            icon="i-octicon-stack-16"
+            :aria-label="t('pull.orders.areas')"
+            @click="fileOrder = 'areas'"
+          />
+        </UTooltip>
+        <UTooltip :text="t('pull.orders.folders')">
+          <UButton
+            v-bind="shown(fileOrder === 'folders')"
+            size="sm"
+            :aria-pressed="fileOrder === 'folders'"
+            icon="i-octicon-file-directory-16"
+            :aria-label="t('pull.orders.folders')"
+            @click="fileOrder = 'folders'"
+          />
+        </UTooltip>
+      </UFieldGroup>
       <UTooltip :text="t('pull.whitespaceHelp')">
         <UButton
           v-bind="shown(settings.ignoreSpace)"
@@ -343,7 +397,7 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
         {{ cappedNote }}
       </p>
       <div v-if="filesState === 'failed'" class="px-6 py-16 text-center text-toned">{{ t('pull.changesFailed') }}</div>
-      <div v-else-if="filesState === 'loading'" class="space-y-3 px-6 py-8" aria-busy="true">
+      <div v-else-if="filesState === 'loading' || awaitingAreas" class="space-y-3 px-6 py-8" aria-busy="true">
         <USkeleton v-for="n in 4" :key="n" class="h-10" />
       </div>
       <p v-else-if="!shownFiles.length" class="px-6 py-16 text-center text-[13px] text-muted">
@@ -351,7 +405,10 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
       </p>
 
       <template v-else-if="!one">
-        <FileDiff v-for="file in mountedFiles" :key="diffKey(file.path)" :file="file" />
+        <template v-for="file in mountedFiles" :key="diffKey(file.path)">
+          <DiffSection v-if="sectionStarts.has(file.path)" v-bind="sectionStarts.get(file.path)!" />
+          <FileDiff :file="file" />
+        </template>
         <p v-if="mountedFiles.length === shownFiles.length" class="px-6 py-10 text-center text-[13px] text-muted">
           {{ filesCapped ? t('pull.cappedEnd') : t('pull.end') }}
         </p>

@@ -33,11 +33,12 @@ const hidden = computed(() => props.gap.to - props.gap.from)
 </script>
 
 <template>
+  <!-- Over a split view's divider, so a click on the gap's buttons doesn't start a drag. -->
   <div
     ref="root"
     v-bind="arming"
-    class="col-span-full flex h-8 items-center gap-1 bg-muted text-[12px] text-muted"
-    :class="sticky && 'sticky start-0 w-[100cqw]'"
+    class="z-3 col-span-full flex h-8 items-center gap-1 bg-muted text-[12px] text-muted"
+    :class="sticky ? 'sticky start-0 w-[100cqw]' : 'relative'"
   >
     <component :is="tip" v-for="arrow in arrowsOf(gap)" :key="arrow" :text="textOf(arrow)">
       <UButton
@@ -51,7 +52,7 @@ const hidden = computed(() => props.gap.to - props.gap.from)
     </component>
     <button
       type="button"
-      class="inline-flex items-center gap-1.5 px-2 transition-colors hover:text-highlighted"
+      class="inline-flex shrink-0 items-center gap-1.5 px-2 whitespace-nowrap transition-colors hover:text-highlighted"
       @click="emit('expand', 'all')"
     >
       <UIcon name="i-octicon-unfold-16" class="size-4" />
