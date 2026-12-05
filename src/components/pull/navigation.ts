@@ -1,8 +1,10 @@
-// Moving about the diff: the file it's on, and showing a file or a thread's line when the tree, the conversation or the
-// keys ask. The files view lends its scroller and brings files into view; each file on screen opens its threads.
+// Moving about the diff: the file it's on, and showing a file, a thread's line or a move's other end when the tree, the
+// conversation, a move's label or the keys ask. The files view lends its scroller and brings files into view; each file
+// on screen opens its threads.
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { sheetOpen } from '@/components/pull/parts'
+import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 import { fileMode, revealFile, shownFiles, showThreadsFile } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
@@ -78,25 +80,75 @@ export async function keepPlace(change: () => void) {
   await back()
 }
 
-/** A thread asked for, until the file it's on, once on screen, shows its line. */
-export const asked = shallowRef<ReviewThread | null>(null)
+/**
+ * Lines asked for, until their file, once on screen, shows them: a thread's, from the conversation, or a move's other
+ * end, from the label on the end the reader is at.
+ */
+export const asked = shallowRef<ReviewThread | MoveEnd | null>(null)
 watch(openSubjectKey, () => (asked.value = null))
 
 /** Shows a thread's line in the diff. */
 export function showThread(thread: ReviewThread) {
-  toDiff()
   showThreadsFile(thread)
-  currentFile.value = thread.path
-  asked.value = thread
+  ask(thread)
+}
+
+/** Shows a move's other end in the diff. */
+export function showEnd(end: MoveEnd) {
+  revealFile(end.path)
+  ask(end)
+}
+
+function ask(place: ReviewThread | MoveEnd) {
+  toDiff()
+  currentFile.value = place.path
+  asked.value = place
 }
 
 // Where reveal() last left the diff, until the reader scrolls it: the header tells the reader's scrolling by it.
 let revealedAt: number | null = null
-/** Brings part of the diff into view on the diff's own account: a file, a change, or a thread's line. */
+/** Brings part of the diff into view on the diff's own account: a file, a change, or lines asked for. */
 export function reveal(element: Element, block: ScrollLogicalPosition) {
+  letGo?.()
+  // Lines off screen aren't laid out (content-visibility), and Safari scrolls to where it guessed they'd be, and stops
+  // what they animate: they're laid out while they're held in view.
+  let lazy = element.parentElement
+  while (lazy && getComputedStyle(lazy).contentVisibility !== 'auto') lazy = lazy.parentElement
+  lazy?.style.setProperty('content-visibility', 'visible')
   element.scrollIntoView({ block })
   revealedAt = scroller.value?.scrollTop ?? null
+  hold(element, block, () => lazy?.style.removeProperty('content-visibility'))
 }
+
+// What reveal() brought into view stays there while the files around it grow, till the reader scrolls or does anything
+// else: files are drawn once near the screen, and Safari doesn't keep what's on it in place as they grow.
+let letGo: (() => void) | null = null
+watch(scroller, () => letGo?.())
+function hold(element: Element, block: ScrollLogicalPosition, done: () => void) {
+  const box = scroller.value
+  if (!box) return done()
+  // Scrolled the frame after a file grew: scrolling while sizes are told would size them again in the same frame.
+  const observer = new ResizeObserver(() =>
+    requestAnimationFrame(() => {
+      if (letGo !== stop) return
+      if (!element.isConnected || !scrolledBySelf()) return stop()
+      element.scrollIntoView({ block })
+      revealedAt = box.scrollTop
+    }),
+  )
+  const input = new AbortController()
+  const stop = () => {
+    observer.disconnect()
+    input.abort()
+    done()
+    if (letGo === stop) letGo = null
+  }
+  letGo = stop
+  for (const child of box.children) observer.observe(child)
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+    addEventListener(type, stop, { capture: true, passive: true, signal: input.signal })
+}
+
 /** Whether the diff is still where reveal() last put it, and the reader hasn't scrolled it since. */
 export function scrolledBySelf() {
   const self = revealedAt !== null && scroller.value?.scrollTop === revealedAt
