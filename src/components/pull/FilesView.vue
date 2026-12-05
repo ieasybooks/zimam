@@ -158,7 +158,7 @@ async function mountTo(path: string) {
   mounted.value = at + 1 + BATCH
   await nextTick()
 }
-watch(asked, (thread) => thread && void mountTo(thread.path))
+watch(asked, (place) => place && void mountTo(place.path))
 
 // A file asked for comes to the top of the scroll, or shows alone.
 onBring(async (path) => {

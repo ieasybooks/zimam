@@ -1,8 +1,10 @@
-// Moving about the diff: the file it's on, and showing a file or a thread's line when the tree, the conversation or the
-// keys ask. The files view lends its scroller and brings files into view; each file on screen opens its threads.
+// Moving about the diff: the file it's on, and showing a file, a thread's line or a move's other end when the tree, the
+// conversation, a move's label or the keys ask. The files view lends its scroller and brings files into view; each file
+// on screen opens its threads.
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { sheetOpen } from '@/components/pull/parts'
+import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 import { fileMode, revealFile, shownFiles, showThreadsFile } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
@@ -78,21 +80,34 @@ export async function keepPlace(change: () => void) {
   await back()
 }
 
-/** A thread asked for, until the file it's on, once on screen, shows its line. */
-export const asked = shallowRef<ReviewThread | null>(null)
+/**
+ * Lines asked for, until their file, once on screen, shows them: a thread's, from the conversation, or a move's other
+ * end, from the label on the end the reader is at.
+ */
+export const asked = shallowRef<ReviewThread | MoveEnd | null>(null)
 watch(openSubjectKey, () => (asked.value = null))
 
 /** Shows a thread's line in the diff. */
 export function showThread(thread: ReviewThread) {
-  toDiff()
   showThreadsFile(thread)
-  currentFile.value = thread.path
-  asked.value = thread
+  ask(thread)
+}
+
+/** Shows a move's other end in the diff. */
+export function showEnd(end: MoveEnd) {
+  revealFile(end.path)
+  ask(end)
+}
+
+function ask(place: ReviewThread | MoveEnd) {
+  toDiff()
+  currentFile.value = place.path
+  asked.value = place
 }
 
 // Where reveal() last left the diff, until the reader scrolls it: the header tells the reader's scrolling by it.
 let revealedAt: number | null = null
-/** Brings part of the diff into view on the diff's own account: a file, a change, or a thread's line. */
+/** Brings part of the diff into view on the diff's own account: a file, a change, or lines asked for. */
 export function reveal(element: Element, block: ScrollLogicalPosition) {
   letGo?.()
   // Lines off screen aren't laid out (content-visibility), and Safari scrolls to where it guessed they'd be, and stops

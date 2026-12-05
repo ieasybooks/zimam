@@ -13,18 +13,29 @@ import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
-import { asked, reveal, scroller, showFile } from '@/components/pull/navigation'
+import { asked, reveal, scroller, showEnd, showFile } from '@/components/pull/navigation'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
-import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Line, type Reveal } from '@/lib/diff'
+import {
+  revealed,
+  splitRows,
+  visibleBlocks,
+  type FileDiff,
+  type Gap,
+  type Line,
+  type Reveal,
+  type SplitRow,
+} from '@/lib/diff'
 import { headingsOf } from '@/lib/headings'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
+import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
 import { formatNumber, rtl } from '@/locale'
+import { movesOf } from '@/stores/moves'
 import {
   canTick,
   contentOf,
@@ -170,11 +181,34 @@ function expand(gap: Gap, which: Reveal) {
 const path = computed(() => props.file.path)
 const headings = computed(() => (ready.value ? headingsOf(path.value, ready.value) : () => ''))
 
+// --- Moved lines: once every file is diffed, the moves this file takes part in ---
+const fileMoves = computed(() => movesOf(props.file.path, ready.value))
+// Its lines as drawn: a moved line's word marks are against its twin.
+const shownLines = computed(() => fileMoves.value?.lines ?? ready.value?.lines ?? [])
+const markOf = (at: number | null) => (at === null ? undefined : fileMoves.value?.marks.get(at))
+const movedCss = (at: number | null) => (markOf(at) ? ' diff-moved' : '')
+/**
+ * A label row over a move's first line, from the line's own row: its numbers left blank where they are, and its text
+ * replaced by the label on the move's side.
+ */
+function labelRow(at: number, cells: Cell[]): Row[] {
+  const mark = markOf(at)
+  if (!mark?.first) return []
+  // In a split view the other side has no line here, as beside the moved lines under it.
+  const own = (cell: Cell) => (cell.side ?? mark.here.side) === mark.here.side
+  const label = cells.map((cell): Cell =>
+    cell.kind === 'num'
+      ? { ...cell, text: '', css: own(cell) ? pinned(cell.key) : ['diff-empty'], change: false, fresh: false }
+      : { kind: 'move', key: cell.key, side: cell.side, mark: own(cell) ? mark : null },
+  )
+  return [{ kind: 'line', key: `m${at}`, at, cells: label, threads: [] }]
+}
+
 // --- Rows: DiffRows draws them ---
 
 const changeStarts = computed(() => new Set(ready.value?.changes ?? []))
 
-function splitCells(left: Line | null, right: Line | null, at: number, here: ReviewThread[]): Cell[] {
+function splitCells({ left, right, leftAt, rightAt, start }: SplitRow, here: ReviewThread[]): Cell[] {
   return [
     {
       kind: 'num',
@@ -182,7 +216,7 @@ function splitCells(left: Line | null, right: Line | null, at: number, here: Rev
       side: 'old',
       text: left?.old ?? '',
       css: [tone(left), freshBar(left) && 'diff-fresh'],
-      change: changeStarts.value.has(at),
+      change: start,
       fresh: freshBar(left),
     },
     {
@@ -190,7 +224,7 @@ function splitCells(left: Line | null, right: Line | null, at: number, here: Rev
       key: 'b',
       line: left,
       side: 'old',
-      css: tone(left),
+      css: tone(left) + movedCss(leftAt),
       threads: here.filter((thread) => thread.side === 'old'),
     },
     {
@@ -207,24 +241,24 @@ function splitCells(left: Line | null, right: Line | null, at: number, here: Rev
       key: 'd',
       line: right,
       side: 'new',
-      css: tone(right),
+      css: tone(right) + movedCss(rightAt),
       threads: here.filter((thread) => thread.side === 'new'),
     },
   ]
 }
-// Long lines that scroll keep the numbers in place, so they stick at the start.
+// Long lines that scroll keep a unified view's numbers in place, so they stick at the start: the old number, then the
+// new one, or a one-sided file's only one.
+function pinned(key: string): string[] {
+  if (wrap.value || mode.value === 'split') return []
+  return key === 'a' ? ['sticky start-0 z-1'] : ['sticky z-1', oneSided.value ? 'start-0' : 'start-(--num-w)']
+}
 function unifiedCells(line: Line, at: number, here: ReviewThread[]): Cell[] {
-  const stick = !wrap.value
   const own: Cell = {
     kind: 'num',
     key: 'b',
     text: (props.file.newAt ? line.new : line.old) ?? '',
-    css: [
-      tone(line),
-      freshBar(line) && 'diff-fresh',
-      stick && 'sticky z-1',
-      stick && (oneSided.value ? 'start-0' : 'start-(--num-w)'),
-    ],
+    // The rail beside the code: on the number, which stays in place as long lines scroll sideways.
+    css: [tone(line), freshBar(line) && 'diff-fresh', !!markOf(at) && 'diff-moved', ...pinned('b')],
     change: oneSided.value && changeStarts.value.has(at),
     fresh: freshBar(line),
   }
@@ -234,7 +268,7 @@ function unifiedCells(line: Line, at: number, here: ReviewThread[]): Cell[] {
     kind: 'num',
     key: 'a',
     text: line.old ?? '',
-    css: [tone(line), stick && 'sticky start-0 z-1'],
+    css: [tone(line), ...pinned('a')],
     change: changeStarts.value.has(at),
     fresh: false,
   }
@@ -242,8 +276,7 @@ function unifiedCells(line: Line, at: number, here: ReviewThread[]): Cell[] {
 }
 
 const rows = computed<Row[]>(() => {
-  const value = ready.value
-  if (!value) return []
+  if (!ready.value) return []
   const out: Row[] = []
   const list = blocks.value
   list.forEach((block, position) => {
@@ -260,27 +293,19 @@ const rows = computed<Row[]>(() => {
       return
     }
     if (mode.value === 'split') {
-      for (const row of splitRows(value.lines, block.from, block.to)) {
+      // Moved lines take rows of their own, and the rest of their changes pair without them: a row's moved line is its
+      // only one.
+      for (const row of splitRows(shownLines.value, block.from, block.to, fileMoves.value?.marks)) {
         const indexes = new Set([row.leftAt, row.rightAt])
         const here = [...indexes].flatMap((index) => (index === null ? [] : (threadsAt.value.get(index) ?? [])))
-        out.push({
-          kind: 'line',
-          key: `l${row.at}`,
-          at: row.at,
-          cells: splitCells(row.left, row.right, row.at, here),
-          threads: here,
-        })
+        const cells = splitCells(row, here)
+        out.push(...labelRow(row.at, cells), { kind: 'line', key: `l${row.at}`, at: row.at, cells, threads: here })
       }
     } else {
       for (let index = block.from; index < block.to; index++) {
         const here = threadsAt.value.get(index) ?? []
-        out.push({
-          kind: 'line',
-          key: `l${index}`,
-          at: index,
-          cells: unifiedCells(value.lines[index], index, here),
-          threads: here,
-        })
+        const cells = unifiedCells(shownLines.value[index], index, here)
+        out.push(...labelRow(index, cells), { kind: 'line', key: `l${index}`, at: index, cells, threads: here })
       }
     }
   })
@@ -336,36 +361,55 @@ function onWheel(event: WheelEvent) {
 const rowOf = (thread: ReviewThread) =>
   rows.value.find((row): row is Extract<Row, { kind: 'line' }> => row.kind === 'line' && row.threads.includes(thread))
 
-/** Lights up a row once, as the line a thread was asked for. */
-function hot(at: number) {
-  for (const element of grid.value?.querySelectorAll<HTMLElement>(`[data-row="${at}"]`) ?? []) {
-    // Off, a layout, and on again: a row lit a moment ago lights up from the start.
-    element.classList.remove('diff-hot')
-    void element.offsetWidth
-    element.classList.add('diff-hot')
-    element.addEventListener('animationend', () => element.classList.remove('diff-hot'), { once: true })
+/** Lights up rows once, as lines asked for. */
+function hot(indexes: number[]) {
+  const lit = new Set(indexes.map(String))
+  const cells = [...(grid.value?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].filter((cell) =>
+    lit.has(cell.dataset.row!),
+  )
+  // Off, a layout, and on again: rows lit a moment ago light up from the start.
+  for (const cell of cells) cell.classList.remove('diff-hot')
+  void grid.value?.offsetWidth
+  for (const cell of cells) {
+    cell.classList.add('diff-hot')
+    cell.addEventListener('animationend', () => cell.classList.remove('diff-hot'), { once: true })
   }
 }
 
-// Asked for from the conversation: open the file and the thread, and once the line is drawn, bring it into view.
+function endRows(end: MoveEnd): number[] {
+  const at: number[] = []
+  ready.value?.lines.forEach((line, index) => {
+    const number = end.side === 'old' ? line.kind === 'del' && line.old : line.kind === 'add' && line.new
+    if (number && number >= end.from && number <= end.to) at.push(index)
+  })
+  return at
+}
+
+// Lines asked for from elsewhere, a thread's or a move's end: open the file, and once the lines are drawn, bring them
+// into view and light them up. A thread off its lines shows on its own, under the file.
 watch(
   [asked, rows, diff],
-  async ([thread]) => {
-    if (!thread || thread.path !== props.file.path) return
+  async ([place]) => {
+    if (!place || place.path !== props.file.path) return
     if (folded.value) folded.value = false
     near.value = drawn.value = true
-    if (loose.value.includes(thread)) showLoose.value = true
+    const thread = 'id' in place ? place : null
+    if (thread && loose.value.includes(thread)) showLoose.value = true
     // The texts are still on their way: this runs again once they're in.
     if (diff.value === null) return
     await nextTick()
-    const row = rowOf(thread)
-    const target = row
-      ? grid.value?.querySelector(`[data-row="${row.at}"]`)
-      : (root.value?.querySelector(`[data-loose="${thread.id}"]`) ?? root.value)
-    if (!target || asked.value !== thread) return
+    const row = thread && rowOf(thread)
+    const lit = 'id' in place ? (row ? [row.at] : []) : endRows(place)
+    const target = lit.length
+      ? grid.value?.querySelector(`[data-row="${lit[0]}"]`)
+      : (thread && root.value?.querySelector(`[data-loose="${thread.id}"]`)) || root.value
+    if (!target || asked.value !== place) return
     asked.value = null
     reveal(target, 'center')
-    if (row) hot(row.at)
+    hot(lit)
+    // A move's end has a label that leads back: the keys go on from there.
+    if (!thread)
+      grid.value?.querySelector<HTMLElement>(`[data-row="${lit[0]}"] .diff-move-link`)?.focus({ preventScroll: true })
   },
   { immediate: true, flush: 'post' },
 )
@@ -531,7 +575,15 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
           :style="digits"
         >
           <SplitDivider v-if="mode === 'split'" />
-          <DiffRows :rows="rows" :mode="mode" :wrap="wrap" :old="oldTokens" :new="newTokens" @expand="expand" />
+          <DiffRows
+            :rows="rows"
+            :mode="mode"
+            :wrap="wrap"
+            :old="oldTokens"
+            :new="newTokens"
+            @expand="expand"
+            @jump="showEnd"
+          />
         </div>
 
         <div

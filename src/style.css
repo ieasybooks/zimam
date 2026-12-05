@@ -672,7 +672,8 @@ body {
   color: var(--ui-text-toned);
 }
 .diff-fresh {
-  box-shadow: inset 3px 0 0 var(--ui-primary);
+  --fresh-bar: inset 3px 0 0 var(--ui-primary);
+  box-shadow: var(--fresh-bar);
 }
 .diff-empty {
   background: repeating-linear-gradient(
@@ -699,4 +700,61 @@ body {
 }
 .diff-bars > div {
   scrollbar-width: thin;
+}
+
+/* Moved lines keep their colors, with a rail along them and a label over their first line that leads to the other end.
+   The label isn't code: a selection of the lines around it copies none of it. */
+.diff-moved {
+  box-shadow: inset 2px 0 0 var(--ui-text-muted);
+}
+/* In a unified view the rail is on the number beside the code, with the bar of lines new since the last visit. */
+.diff-num.diff-moved {
+  box-shadow:
+    var(--fresh-bar, 0 0 transparent),
+    inset -2px 0 0 var(--ui-text-muted);
+}
+.diff-move {
+  overflow: hidden;
+  user-select: none;
+}
+.diff-move.diff-moved {
+  background: var(--ui-bg-muted);
+}
+.diff-move-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  /* The cell reads left to right, as code does, whatever the label's own direction: the label sits by the rail, on its
+     left. */
+  padding-left: 0.5rem;
+  padding-right: 1rem;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+.diff-move-label[dir='rtl'] {
+  justify-content: flex-end;
+}
+/* In a unified view whose long lines scroll, the label keeps to the width on screen past the numbers, as a thread
+   does: it doesn't widen the file, and stays in view as the lines scroll sideways. */
+.diff-unified.diff-scroll .diff-move,
+.diff-one-sided.diff-scroll .diff-move {
+  position: sticky;
+  inset-inline-start: var(--nums-w);
+  width: calc(100cqw - var(--nums-w));
+}
+.diff-unified {
+  --nums-w: calc(2 * var(--num-w));
+}
+.diff-one-sided {
+  --nums-w: var(--num-w);
+}
+.diff-move-link {
+  color: var(--ui-text-highlighted);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-accented);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.diff-move-link:hover {
+  text-decoration-color: currentColor;
 }
