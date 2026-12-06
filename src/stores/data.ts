@@ -254,7 +254,8 @@ export async function reloadWorkspace() {
   if (!ws) return
   syncer?.stop()
   await deleteCache(ws.id)
-  await open(ws)
+  // The reader may have opened another workspace meanwhile, which stays open.
+  if (activeWorkspace.value?.id === ws.id) await open(ws)
 }
 
 export async function deleteWorkspace() {

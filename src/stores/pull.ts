@@ -296,8 +296,9 @@ function comparedAs(pull: Pull) {
 /**
  * What the reader saw of a pull request, with what they saw of its branches compared before it was opened: the
  * ticks, and on its first visit that visit too, which its marks then count from, and the file mode. A tick on all the
- * changes starts at the base, so only the comparison with the pull request's own base gives its ticks. That record
- * goes, so they aren't taken again after the reader unticks them here.
+ * changes starts at the base, so only the comparison with the pull request's own base gives its ticks. They go from
+ * its record, so they aren't taken again after the reader unticks them here. The record stays: a tab yet to hear that
+ * it went would bring it back with them, but not ticks taken off one by one.
  */
 function adoptComparison(pull: Pull): Seen | undefined {
   const key = refKey(pull.ref)
@@ -312,7 +313,7 @@ function adoptComparison(pull: Pull): Seen | undefined {
         unticked: { ...compared.unticked, ...own.unticked },
       }
     : compared
-  delete seenAll[from]
+  seenAll[from] = { ...compared, ticked: {}, unticked: {} }
   return seenAll[key]
 }
 
@@ -404,6 +405,8 @@ async function readAgain(s: Session): Promise<boolean> {
       if (inSight()) recordVisit(s, next)
       // Branches that drew apart have a diff now, read whole.
       const diffNow = hasDiff(next) && !hasDiff(before)
+      // Texts GitHub couldn't give are asked for again as the files come in with the new answer.
+      for (const [at, content] of s.texts) if ('failed' in content) s.asked.delete(at)
       s.subject = next
       pullFound(next)
       if (isPull(next)) s.listed = listedAfter(listed, s.listed, next)
@@ -414,8 +417,8 @@ async function readAgain(s: Session): Promise<boolean> {
       if (s.foldersFailed && wantedFolders.value) void readFolders(s, wantedFolders.value, true)
       const run = scope.value
       if (run && s.changes.get(run.key) === 'failed') void runChanges(s, run)
-      // New commits need their changes read for the commits list's ticks too.
-      if (heads.moved && ticksCommits(s)) {
+      // New commits need their changes read for the commits list's ticks too, as do those GitHub couldn't give.
+      if ((heads.moved || !s.commitsRead) && ticksCommits(s)) {
         s.commitsRead = false
         void readCommits(s, next)
       }
@@ -531,6 +534,10 @@ async function readTextsInto(s: Session, wanted: { at: string | null; side?: New
       )
       read.forEach(({ at }, index) => {
         const { content, version } = answers[index]
+        // A read that failed leaves a text a later read found, as a Refresh asks again while it's on its way: a
+        // commit's text doesn't change.
+        const had = s.texts.get(at)
+        if ('failed' in content && had && !('failed' in had)) return
         s.texts.set(at, content)
         if (version !== undefined) s.versions.set(at, version)
         markGenerated(s, at)
@@ -548,22 +555,26 @@ function markGenerated(s: Session, at: string) {
 
 /**
  * What each commit changed and its files' first versions, for the commits list's ticks: once a session, a commit at a
- * time, then the versions without their texts. Commits GitHub listed only some files of never read viewed whole. Stops
- * once another pull request opens.
+ * time, then the versions without their texts, or again on a refresh after GitHub couldn't give some. Commits GitHub
+ * listed only some files of never read viewed whole. Stops once another pull request opens.
  */
 async function readCommits(s: Session, subject: Subject) {
   if (s.commitsRead) return
   s.commitsRead = true
+  let failed = false
   const firsts: string[] = []
   const coming = (at: string) => s.asked.has(at) && !s.texts.has(at)
   for (const run of subject.commits.flatMap((_, index) => runOf(subject.commits, index, index) ?? [])) {
     if (session.value !== s) return
     const found = await runChanges(s, run)
+    failed ||= !found
     for (const file of found && !found.capped ? toFiles(s, found, run.head) : [])
       if (file.oldAt && !s.versions.has(file.oldAt) && !coming(file.oldAt)) firsts.push(file.oldAt)
   }
   if (session.value !== s) return
-  for (const [at, version] of await readVersions(s.gh, s.ref.repo, firsts)) s.versions.set(at, version)
+  const versions = await readVersions(s.gh, s.ref.repo, firsts)
+  for (const [at, version] of versions) s.versions.set(at, version)
+  if (failed || firsts.some((at) => !versions.has(at))) s.commitsRead = false
 }
 
 /** The expressions not read yet, or not to be had, of those asked for. */

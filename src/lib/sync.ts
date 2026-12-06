@@ -236,7 +236,12 @@ export class Syncer {
   private async readClosed() {
     const all = await readCache(this.ws.id)
     this.status.reading = false
-    if (this.stopped || !all) return
+    if (this.stopped) return
+    // Without them, the closed items are read from GitHub again: a save would leave out those it didn't have.
+    if (!all) {
+      this.cache.history = {}
+      return
+    }
     this.cache = all
     this.fit()
     this.show(all)
@@ -338,9 +343,10 @@ export class Syncer {
   private async takeStored(): Promise<boolean> {
     const told = savedMarker(this.ws.id)
     if (!told || told === this.toldRevision) return false
-    this.toldRevision = told
     const saves = this.saves
     const stored = await readCache(this.ws.id)
+    // A save that couldn't be read is read again the next time.
+    if (stored) this.toldRevision = told
     if (this.stopped || this.unsaved || saves !== this.saves) return false
     if (!stored?.revision || stored.revision === this.cache.revision) return false
     this.cache = stored

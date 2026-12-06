@@ -9,13 +9,18 @@ import type { Workspace } from '@/types'
 // Two tabs of one workspace share what the browser keeps: IndexedDB, which jsdom lacks, and localStorage.
 Object.assign(globalThis, { indexedDB, IDBKeyRange })
 
-// A read of the cache can be held once it has read, as a big cache takes a while to come back.
-const reads = vi.hoisted(() => ({ hold: null as Promise<void> | null, reached: null as (() => void) | null }))
+// A read of the cache can be held once it has read, as a big cache takes a while to come back, or fail, as IndexedDB's
+// reads can: `fails` reads of the whole cache from the next.
+const reads = vi.hoisted(() => ({ hold: null as Promise<void> | null, reached: null as (() => void) | null, fails: 0 }))
 vi.mock('@/lib/cache', async (original) => {
   const cache = await original<typeof import('@/lib/cache')>()
   return {
     ...cache,
     readCache: async (...args: Parameters<typeof cache.readCache>) => {
+      if (reads.fails > 0 && args[1] !== false) {
+        reads.fails--
+        return null
+      }
       const read = await cache.readCache(...args)
       const hold = reads.hold
       if (hold && args[1] !== false) {
@@ -146,6 +151,7 @@ const changedNow = (id: string) => ({ ...issue(id, 'OPEN'), updatedAt: new Date(
 const syncers: Syncer[] = []
 afterEach(() => {
   for (const syncer of syncers.splice(0)) syncer.stop()
+  reads.fails = 0
   vi.restoreAllMocks()
 })
 
@@ -237,5 +243,40 @@ describe('two tabs of a workspace', () => {
     await synced
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect([...store.items.keys()].toSorted()).toEqual(['I1', 'I2', 'I3', 'I4', 'I8', 'I9'])
+  })
+
+  it("reads the closed history from GitHub again when the cache couldn't give it", async () => {
+    const other = { ...ws, id: 'tabs-closed-unread' }
+    const first = await Syncer.open(other, world([]), storeOf(), idleStatus())
+    syncers.push(first)
+    await first.start()
+    first.stop()
+    // The next time the workspace opens, its closed items can't be read.
+    reads.fails = 1
+    const store = storeOf()
+    const again = await Syncer.open(other, world([]), store, idleStatus())
+    syncers.push(again)
+    await again.start()
+    expect([...store.items.keys()].toSorted()).toEqual(['I1', 'I2', 'I3', 'I4'])
+  })
+
+  it("takes in a save another tab told of once it can read it, though it couldn't when told", async () => {
+    const other = { ...ws, id: 'tabs-told-unread' }
+    const firstFinds: RawItem[] = []
+    const first = await Syncer.open(other, world(firstFinds), storeOf(), idleStatus())
+    syncers.push(first)
+    await first.start()
+    const store = storeOf()
+    const second = await Syncer.open(other, waiting, store, idleStatus())
+    syncers.push(second)
+    await second.start()
+    // The first tab finds I8 and tells the second, which can't read that save just then.
+    reads.fails = 1
+    firstFinds.push(changedNow('I8'))
+    await first.sync(true)
+    await vi.waitFor(() => expect(reads.fails).toBe(0))
+    expect(store.items.has('I8')).toBe(false)
+    sight('visible')
+    await vi.waitFor(() => expect(store.items.has('I8')).toBe(true))
   })
 })

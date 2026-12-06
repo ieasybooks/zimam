@@ -71,7 +71,8 @@ const byTime = ([a, [x]]: [string, [Stamp, unknown]], [b, [y]]: [string, [Stamp,
  * A record kept in the browser's storage under `key`, which may change, as with the workspace open. Each tab writes the
  * fields it changed over what the others wrote meanwhile, so one tab doesn't undo another's work, even in the same
  * entry, and shows what the others change. Of two changes to a field, the later one stays, wherever the tabs' writes
- * cross. `fit` picks the entries to keep when there are too many for the room the record has.
+ * cross. `fit` picks the entries to keep when there are too many for the room the record has. An entry taken away can
+ * come back from a tab yet to hear of it: one whose fields are emptied instead can't.
  */
 export function sharedRecord<T extends object>(
   key: () => string,

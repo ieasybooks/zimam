@@ -65,6 +65,8 @@ vi.mock('@nuxt/ui/components/DropdownMenu.vue', stand('span'))
 const github = vi.hoisted(() => ({
   accounts: new Map<string, string>(),
   held: new Map<string, () => void>(),
+  // The repository the reader adds by name, once found: when the test lets it be.
+  found: null as (() => void) | null,
 }))
 // The workspace a test opens starts syncing, which this GitHub turns down.
 vi.mock('@/lib/github', async (original) => {
@@ -90,6 +92,10 @@ vi.mock('@/lib/sources', async (original) => ({
     const login = github.accounts.get(token)
     if (!login) throw new Error('Bad credentials')
     return { login, name: null, avatarUrl: '', organizations: [{ login: 'acme', name: null, avatarUrl: '' }] }
+  },
+  findSource: async (_gh: unknown, name: string) => {
+    await new Promise<void>((resolve) => (github.found = resolve))
+    return { source: { kind: 'repo' as const, name }, label: name }
   },
 }))
 
@@ -172,5 +178,22 @@ describe('the token step', () => {
     expect(wrapper!.text()).toContain('sara')
     await openButton().trigger('click')
     expect(settings.workspaces.map((ws) => ws.token)).toEqual(['token-b'])
+  })
+})
+
+describe('adding a source by name', () => {
+  it("doesn't save the workspace while it looks the source up, which would then change it unsaved", async () => {
+    setUp()
+    await typed('token-a')
+    await checkToken()
+    expect(openButton().attributes('disabled')).toBeUndefined()
+    await wrapper!.find('#another').setValue('other/late')
+    await wrapper!.findAll('form').at(-1)!.trigger('submit')
+    await flushPromises()
+    expect(openButton().attributes('disabled')).toBeDefined()
+    github.found?.()
+    await flushPromises()
+    await openButton().trigger('click')
+    expect(settings.workspaces[0]?.sources.map((source) => source.name)).toContain('other/late')
   })
 })

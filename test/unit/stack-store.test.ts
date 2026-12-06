@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, watch } from 'vue'
 
@@ -14,6 +15,8 @@ const fake = vi.hoisted(() => ({
   attributes: new Map<string, string>(),
   versions: new Map<string, string>(),
   versionReads: [] as string[][],
+  // A read of versions held until let go, which answers as GitHub had them when asked.
+  versionHold: null as Promise<void> | null,
   // A read of a layer's files held until let go.
   hold: null as Promise<void> | null,
   opened: [] as { number: number; part: string }[],
@@ -42,7 +45,9 @@ vi.mock('@/lib/changes', async (original) => ({
     }),
   readVersions: async (_gh: unknown, _repo: string, at: string[]) => {
     fake.versionReads.push(at)
-    return new Map(at.flatMap((each) => (fake.versions.has(each) ? [[each, fake.versions.get(each)!]] : [])))
+    const found = new Map(at.flatMap((each) => (fake.versions.has(each) ? [[each, fake.versions.get(each)!]] : [])))
+    await fake.versionHold
+    return found
   },
 }))
 vi.mock('@/stores/data', async () => {
@@ -163,6 +168,7 @@ beforeEach(async () => {
   fake.attributes.clear()
   fake.versions.clear()
   fake.versionReads = []
+  fake.versionHold = null
   fake.opened = []
   fake.hold = null
   store.items.value = new Map()
@@ -336,6 +342,36 @@ describe("a stack's progress", () => {
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
     stop()
     expect(shown).not.toContain('reading')
+  })
+
+  it("asks again for the versions GitHub couldn't give as the reader asks for GitHub's news", async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it('keeps the versions a read again found, though an earlier one fails after', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
+    // The reader asks again: GitHub fails it again, but slowly, and the reader asks once more, which finds them.
+    const slow = { resolve: () => {} }
+    fake.versionHold = new Promise<void>((resolve) => (slow.resolve = resolve))
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(fake.versionReads).toHaveLength(2))
+    fake.versionHold = null
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+    slow.resolve()
+    await flushPromises()
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
   })
 
   it("reads the other layers' ticks again as the reader asks for GitHub's news, keeping the old ones meanwhile", async () => {

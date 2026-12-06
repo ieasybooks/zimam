@@ -35,6 +35,8 @@ interface RestFile {
   additions: number
   deletions: number
   sha: string
+  /** Where to read the file, at the commit listed: a pull request's head as it is now, but for a removed file. */
+  contents_url: string
 }
 
 const toFile = (raw: RestFile): FileChange => ({
@@ -61,6 +63,8 @@ export async function readRange(gh: GitHub, repo: string, base: string, head: st
   return { mergeBase: answer.merge_base_commit.sha, files, capped: files.length >= COMPARED }
 }
 
+const listedAt = (raw: RestFile) => new URL(raw.contents_url).searchParams.get('ref')
+
 // A pull request lists its files 100 a page, up to 3,000.
 const PAGE = 100
 const PAGES = 30
@@ -79,7 +83,7 @@ export interface Heads {
 /**
  * The merge base and the changed files, with the repository's .gitattributes at the head, its own word on which files
  * are generated: one REST request for up to 300 files, then, for a pull request, one per 100 more, beside one for the
- * attributes.
+ * attributes. Fails when either can't be read.
  */
 export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: Changes; attributes: string | null }> {
   const { repo, pull } = heads
@@ -91,6 +95,9 @@ export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: 
     const files: FileChange[] = []
     for (let page = 1; page <= PAGES; page++) {
       const batch = await gh.rest<RestFile[]>(`/repos/${repo}/pulls/${pull.number}/files?per_page=${PAGE}&page=${page}`)
+      // A push since the comparison lists another head's files: ticking this head's text would mark theirs viewed.
+      if (batch.some((raw) => raw.status !== 'removed' && listedAt(raw) !== heads.headOid))
+        throw new Error('The pull request moved on while its files were read')
       files.push(...batch.map(toFile))
       if (batch.length < PAGE) break
     }
@@ -99,6 +106,8 @@ export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: 
     changes = { mergeBase: compared.mergeBase, files, capped: files.length >= PAGE * PAGES }
   }
   const [{ content }] = await attributes
+  // Without the repository's word, its own generated files would count and those it says aren't would be left out.
+  if ('failed' in content) throw new Error("GitHub couldn't give the .gitattributes")
   return { changes, attributes: 'text' in content ? content.text : null }
 }
 

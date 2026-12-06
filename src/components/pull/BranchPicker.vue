@@ -28,20 +28,23 @@ const picked = computed(() => openCompare.value?.[props.which] ?? null)
 const known = computed(() => (branches.value && branches.value !== 'failed' ? branches.value : null))
 
 // In a repository with more branches than the first list, GitHub finds the rest by the name typed, a moment after
-// typing stops: what it found, or that it's looking or couldn't.
+// typing stops: what it found, or that it's looking or couldn't. Only the last search answers, though the same name was
+// typed before it.
 const PAUSE_MS = 250
-const found = shallowRef<{ text: string; list: Branch[] | 'searching' | 'failed' } | null>(null)
+type Found = { list: Branch[] | 'searching' | 'failed' }
+const found = shallowRef<Found | null>(null)
 watch([search, known], ([text, list]) => {
   found.value = null
   if (!list || list.complete || !text.trim()) return
-  found.value = { text, list: 'searching' }
+  const mine: Found = { list: 'searching' }
+  found.value = mine
   setTimeout(() => {
-    if (found.value?.text !== text) return
+    if (found.value !== mine) return
     Promise.resolve()
       .then(() => searchBranches(gitHub(), list.repo, text.trim()))
       .then(
-        (names) => found.value?.text === text && (found.value = { text, list: names }),
-        () => found.value?.text === text && (found.value = { text, list: 'failed' }),
+        (names) => found.value === mine && (found.value = { list: names }),
+        () => found.value === mine && (found.value = { list: 'failed' }),
       )
   }, PAUSE_MS)
 })

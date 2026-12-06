@@ -120,12 +120,13 @@ function readLayers() {
 }
 
 /**
- * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: once the page's own
- * read, `page`, is back, with the heads it brings, while the stack is on screen, or once it comes on screen. What they
- * showed stays until the answers come.
+ * Reads the other layers' files again, with GitHub's ticks, and the versions GitHub couldn't give, as the reader asks
+ * for GitHub's news: once the page's own read, `page`, is back, with the heads it brings, while the stack is on screen,
+ * or once it comes on screen. What they showed stays until the answers come.
  */
 export function readLayersAgain(page: Promise<unknown>) {
   filesAsked.clear()
+  for (const [at, version] of versions) if (version === null) versionsAsked.delete(at)
   void page.then(readOnScreen, readOnScreen)
 }
 
@@ -157,7 +158,7 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       filesReads.set(key, asked)
       let read: LayerFiles | 'failed'
       try {
-        const { files, whole } = await readFileSummaries(gh, layer.id)
+        const { files, whole } = await readFileSummaries(gh, layer.id, layer.headOid)
         const found = (await attributes)[index]
         if (found === undefined) throw new Error('No .gitattributes')
         read = { files, whole, attributes: found }
@@ -185,14 +186,17 @@ watch(versionsWanted, (wanted) => {
   if (client.value) void readVersionsOf(client.value, wanted)
 })
 
-/** Reads the versions not asked for yet. One GitHub couldn't give is null until readFailedAgain() asks again. */
+/**
+ * Reads the versions not asked for yet. One GitHub couldn't give is null until it's asked for again, and a read that
+ * failed leaves one a later read found: a commit's version doesn't change.
+ */
 async function readVersionsOf(gh: GitHub, wanted: string[]) {
   const repo = pull.value?.ref.repo
   const fresh = wanted.filter((at) => !versionsAsked.has(at))
   if (!repo || !fresh.length) return
   for (const at of fresh) versionsAsked.add(at)
   const found = await readVersions(gh, repo, fresh)
-  if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? null)
+  if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? versions.get(at) ?? null)
 }
 
 function hasOwnTicks(key: string, path: string) {

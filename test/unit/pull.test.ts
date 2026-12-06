@@ -96,11 +96,18 @@ describe('reading a pull request', () => {
   })
 })
 
-const changedFile = (n: number) => ({ filename: `f${n}.ts`, status: 'added', additions: 1, deletions: 0, sha: `s${n}` })
+const changedFile = (n: number, at = 'head', status = 'added') => ({
+  filename: `f${n}.ts`,
+  status,
+  additions: 1,
+  deletions: 0,
+  sha: `s${n}`,
+  contents_url: `https://api.github.com/repos/${REF.repo}/contents/f${n}.ts?ref=${at}`,
+})
 
 // A pull request changing `total` files, which GitHub lists up to 3,000 of, as a comparison does up to 300. Two
-// branches compared alone have only the comparison's.
-function changing(total: number, listed = Math.min(total, 3000), compared = false) {
+// branches compared alone have only the comparison's. Its list is at `listedAt`, the head, unless a push moved it on.
+function changing(total: number, listed = Math.min(total, 3000), compared = false, listedAt = 'head', rules = true) {
   const asked: string[] = []
   const gh = {
     rest: async (path: string) => {
@@ -112,32 +119,49 @@ function changing(total: number, listed = Math.min(total, 3000), compared = fals
         }
       const page = Number(/[?&]page=(\d+)/.exec(path)![1])
       const from = (page - 1) * 100
-      return Array.from({ length: Math.max(0, Math.min(100, listed - from)) }, (_, n) => changedFile(from + n))
+      return Array.from({ length: Math.max(0, Math.min(100, listed - from)) }, (_, n) =>
+        // A removed file is at the base, wherever the head is.
+        n === 0 ? changedFile(from, 'base', 'removed') : changedFile(from + n, listedAt),
+      )
     },
-    request: async () => ({ data: { repository: { f0: null } }, errors: [] }),
+    // The .gitattributes, which the repository has none of, or which GitHub couldn't give.
+    request: async () => {
+      if (!rules) throw new Error('rate limited')
+      return { data: { repository: { f0: null } }, errors: [] }
+    },
   } as unknown as GitHub
   const heads = { repo: REF.repo, baseOid: 'base', headOid: 'head' }
   const pull = { number: REF.number, changedFiles: total }
   return readChanges(gh, compared ? heads : { ...heads, pull }).then((read) => ({ ...read, asked }))
 }
 
-// A pull request of `pages` pages of 100 changed files, as its files alone are read.
-function filesIn(pages: number) {
+// A pull request of `pages` pages of 100 changed files, as its files alone are read: at h1, until a push to h2 after
+// `pushedAfter` of them are read.
+function filesIn(pages: number, pushedAfter = pages) {
   let asked = 0
   const page = () => {
+    const head = asked < pushedAfter ? 'h1' : 'h2'
     asked++
     const nodes = Array.from({ length: 100 }, (_, n) => ({ path: `f${asked}-${n}`, viewerViewedState: 'VIEWED' }))
-    return { node: { files: pageOf(nodes, asked < pages) } }
+    return { node: { headRefOid: head, files: pageOf(nodes, asked < pages) } }
   }
   return { query: async () => page() } as unknown as GitHub
 }
 
 describe("reading a pull request's files alone", () => {
   it('says whether it read them all, as far as its page reads them', async () => {
-    expect(await readFileSummaries(filesIn(10), 'P1')).toMatchObject({ whole: true })
-    const cut = await readFileSummaries(filesIn(11), 'P1')
+    expect(await readFileSummaries(filesIn(10), 'P1', 'h1')).toMatchObject({ whole: true })
+    const cut = await readFileSummaries(filesIn(11), 'P1', 'h1')
     expect(cut.files).toHaveLength(1000)
     expect(cut.whole).toBe(false)
+  })
+
+  it('fails once a push moved the head on, as GitHub lists the newest head’s files', async () => {
+    await expect(readFileSummaries(filesIn(1), 'P1', 'h0')).rejects.toThrow()
+  })
+
+  it('fails when a push comes between its pages, whose rest would be the new head’s', async () => {
+    await expect(readFileSummaries(filesIn(3, 1), 'P1', 'h1')).rejects.toThrow()
   })
 })
 
@@ -153,6 +177,16 @@ describe('reading what a pull request changed', () => {
     expect((await changing(2990, 3000)).changes.capped).toBe(true)
     // A push between them took files out: the list is short, but not cut.
     expect((await changing(400, 350)).changes.capped).toBe(false)
+  })
+
+  it('fails when a push since the comparison lists another head’s files, whose versions the page doesn’t show', async () => {
+    await expect(changing(400, 400, false, 'newer')).rejects.toThrow()
+    expect((await changing(400)).changes.files).toHaveLength(400)
+  })
+
+  it('fails when the .gitattributes can’t be read, rather than read as there being none', async () => {
+    expect((await changing(2)).attributes).toBeNull()
+    await expect(changing(2, 2, false, 'head', false)).rejects.toThrow()
   })
 
   it('reads two branches compared from the comparison alone, which lists their first 300 files', async () => {

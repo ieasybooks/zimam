@@ -172,9 +172,55 @@ export const postShown = (author: { bot: boolean } | null | undefined) => postLo
 // different workspaces open.
 let known = stored
 
+function storedNow() {
+  try {
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return known
+  }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** `mine`, with each field another tab changed from `before` that this tab didn't. */
+function withTheirs<T extends object>(mine: T, before: T, theirs: T): T {
+  const next = { ...mine }
+  for (const key of Object.keys(theirs) as (keyof T)[]) if (same(mine[key], before[key])) next[key] = theirs[key]
+  return next
+}
+
+/**
+ * The workspaces, with what another tab changed from `before` that this tab didn't, field by field: a view saved there
+ * stays with a repository pinned here. One either tab added stays, and one either tab removed stays removed.
+ */
+function workspacesWith(mine: Workspace[], before: Workspace[], theirs: Workspace[]): Workspace[] {
+  const own = new Map(mine.map((ws) => [ws.id, ws]))
+  const was = new Map(before.map((ws) => [ws.id, ws]))
+  const listed = new Set(theirs.map((ws) => ws.id))
+  return [
+    ...theirs.flatMap((ws) => {
+      const here = own.get(ws.id)
+      const then = was.get(ws.id)
+      if (!then) return [ws]
+      return here ? [withTheirs(here, then, ws)] : []
+    }),
+    ...mine.filter((ws) => !was.has(ws.id) && !listed.has(ws.id)),
+  ]
+}
+
 function save() {
+  if (JSON.stringify(settings) === known) return
+  // Another tab saved before this one heard of it: what it changed that this tab didn't stays, setting by setting, and
+  // in each workspace field by field. The workspace this tab has open is its own.
+  const now = storedNow()
+  const theirs = now === known ? null : read(now)
+  const before = read(known)
+  if (theirs && before)
+    Object.assign(settings, withTheirs(settings, before, theirs), {
+      workspaces: workspacesWith(settings.workspaces, before.workspaces, theirs.workspaces),
+      activeWorkspaceId: settings.activeWorkspaceId,
+    })
   const json = JSON.stringify(settings)
-  if (json === known) return
   known = json
   try {
     localStorage.setItem(STORAGE_KEY, json)
@@ -198,10 +244,11 @@ if (picked) settings.activeWorkspaceId = picked.id
 
 watch(settings, save, { deep: true })
 
-// Another tab saved its settings: take them, but keep the workspace this tab has open.
+// Another tab saved its settings: take them, but keep the workspace this tab has open. They're read as stored now: the
+// event's may be older than what this tab wrote since.
 globalThis.addEventListener?.('storage', (event) => {
   if (event.key !== STORAGE_KEY) return
-  const next = read(event.newValue)
+  const next = read(storedNow())
   if (!next) return
   Object.assign(settings, { ...next, activeWorkspaceId: settings.activeWorkspaceId })
   known = JSON.stringify(settings)
