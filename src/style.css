@@ -588,7 +588,7 @@ body {
   --diff-end: 1rem;
 }
 .diff-code,
-.diff-bars {
+.diff-bar {
   --num-w: calc(var(--digits) * 1ch + 1.25rem);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -626,9 +626,20 @@ body {
 .diff-unread {
   height: var(--unread);
 }
-/* A split view's scroll bar spans its side's longest line. */
+/* A split view's sides scroll as one, through a bar as wide as the file: it goes as far as the side whose longest line
+   runs furthest past the side's width, `--longest-old` and `--longest-new` characters with their sign and end. */
 .diff-span {
-  width: calc(var(--longest) * 1ch + var(--diff-sign) + var(--diff-end));
+  --old-w: calc((100% - 2 * var(--num-w)) * var(--split));
+  --new-w: calc(100% - 2 * var(--num-w) - var(--old-w));
+  --line: calc(var(--diff-sign) + var(--diff-end));
+  width: calc(
+    100% +
+      max(
+        0px,
+        var(--longest-old) * 1ch + var(--line) - var(--old-w),
+        var(--longest-new) * 1ch + var(--line) - var(--new-w)
+      )
+  );
 }
 .diff-num {
   --diff-hot-under: var(--ui-bg);
@@ -730,7 +741,7 @@ body {
   font-size: 14px;
   line-height: 1.5;
 }
-.diff-bars > div {
+.diff-bar {
   scrollbar-width: thin;
 }
 
