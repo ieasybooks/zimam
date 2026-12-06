@@ -10,11 +10,11 @@ vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
   readCheckRuns: async (_gh: unknown, item: { id: string }) => {
     read.push(`pull ${item.id}`)
-    return { runs: [], total: 0 }
+    return { runs: [], unread: 0 }
   },
   readCommitRuns: async (_gh: unknown, repo: string, oid: string) => {
     read.push(`commit ${repo}@${oid}`)
-    return { runs: [], total: 0 }
+    return { runs: [], unread: 0 }
   },
 }))
 

@@ -84,7 +84,7 @@ vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
   readCheckRuns: async (_gh: unknown, read: Pull) => {
     await github.runHolds.get(read.headOid)
-    return { total: 1, runs: [{ name: read.headOid, detail: null, state: 'success', url: null }] }
+    return { unread: 0, runs: [{ name: read.headOid, detail: null, state: 'success', url: null }] }
   },
 }))
 

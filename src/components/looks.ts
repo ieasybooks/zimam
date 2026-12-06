@@ -6,6 +6,7 @@ import type { IssueState, PullState, Review, ReviewStanding } from '@/types'
 export const CHECK_LOOKS: Record<RunState, { icon: string; color: string }> = {
   failure: { icon: 'i-octicon-x-16', color: 'text-error' },
   pending: { icon: 'i-octicon-dot-fill-16', color: 'text-warning' },
+  cancelled: { icon: 'i-octicon-stop-16', color: 'text-muted' },
   success: { icon: 'i-octicon-check-16', color: 'text-muted' },
   skipped: { icon: 'i-octicon-skip-16', color: 'text-muted' },
 }

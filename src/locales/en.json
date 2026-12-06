@@ -268,16 +268,18 @@
     "behind": "Couldn't load them again: they may be out of date",
     "none": "No checks on the last commit",
     "onGitHub": "Open on GitHub",
-    "more": "No more | 1 more on GitHub | {n} more on GitHub",
+    "more": "No more | Up to 1 more on GitHub | Up to {n} more on GitHub",
     "count": {
       "failure": "{n} failing",
       "pending": "{n} running",
+      "cancelled": "{n} cancelled",
       "success": "{n} passing",
       "skipped": "{n} skipped"
     },
     "states": {
       "failure": "Failing",
       "pending": "Running",
+      "cancelled": "Cancelled",
       "success": "Passing",
       "skipped": "Skipped"
     }

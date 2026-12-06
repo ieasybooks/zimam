@@ -11,7 +11,7 @@ import { formatNumber } from '@/locale'
 import { runs, runsState, subject } from '@/stores/pull'
 
 const { t } = useI18n()
-const more = computed(() => (runs.value ? runs.value.total - runs.value.runs.length : 0))
+const more = computed(() => runs.value?.unread ?? 0)
 </script>
 
 <template>

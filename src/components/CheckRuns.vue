@@ -58,7 +58,7 @@ watch(
 
 const summary = computed(() => runsSummary(answer.value?.runs ?? []))
 
-const more = computed(() => (answer.value ? answer.value.total - answer.value.runs.length : 0))
+const more = computed(() => answer.value?.unread ?? 0)
 const onGitHub = computed(() => checksPage(props.item))
 </script>
 
