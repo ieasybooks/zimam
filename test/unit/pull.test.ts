@@ -135,15 +135,17 @@ function changing(total: number, listed = Math.min(total, 3000), compared = fals
   return readChanges(gh, compared ? heads : { ...heads, pull }).then((read) => ({ ...read, asked }))
 }
 
-// A pull request of `pages` pages of 100 changed files, as its files alone are read.
-function filesIn(pages: number) {
+// A pull request of `pages` pages of 100 changed files, as its files alone are read: at h1, until a push to h2 after
+// `pushedAfter` of them are read.
+function filesIn(pages: number, pushedAfter = pages) {
   let asked = 0
   const page = () => {
+    const head = asked < pushedAfter ? 'h1' : 'h2'
     asked++
     const nodes = Array.from({ length: 100 }, (_, n) => ({ path: `f${asked}-${n}`, viewerViewedState: 'VIEWED' }))
-    return { node: { files: pageOf(nodes, asked < pages) } }
+    return { node: { headRefOid: head, files: pageOf(nodes, asked < pages) } }
   }
-  return { query: async () => ({ node: { headRefOid: 'h1', ...page().node } }) } as unknown as GitHub
+  return { query: async () => page() } as unknown as GitHub
 }
 
 describe("reading a pull request's files alone", () => {
@@ -156,6 +158,10 @@ describe("reading a pull request's files alone", () => {
 
   it('fails once a push moved the head on, as GitHub lists the newest head’s files', async () => {
     await expect(readFileSummaries(filesIn(1), 'P1', 'h0')).rejects.toThrow()
+  })
+
+  it('fails when a push comes between its pages, whose rest would be the new head’s', async () => {
+    await expect(readFileSummaries(filesIn(3, 1), 'P1', 'h1')).rejects.toThrow()
   })
 })
 

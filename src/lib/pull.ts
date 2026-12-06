@@ -127,13 +127,26 @@ const PULL = `
     }
   }`
 
-/** The rest of one of the pull request's lists, a page at a time, as far as its limit, and whether that was all. */
-async function restOf(gh: GitHub, id: string, list: List, first: Raw): Promise<{ nodes: Raw[]; all: boolean }> {
-  const query = `query($id: ID!, $after: String!) { node(id: $id) { ... on PullRequest { ${page(list, true)} } } }`
+/**
+ * The rest of one of the pull request's lists, a page at a time, as far as its limit, and whether that was all. Given
+ * the head the first page was at, fails once a push moves it on: the next pages would list the new head's.
+ */
+async function restOf(
+  gh: GitHub,
+  id: string,
+  list: List,
+  first: Raw,
+  head?: string,
+): Promise<{ nodes: Raw[]; all: boolean }> {
+  const query = `query($id: ID!, $after: String!) {
+    node(id: $id) { ... on PullRequest { ${head ? 'headRefOid' : ''} ${page(list, true)} } }
+  }`
   const nodes: Raw[] = [...first.nodes]
   let at = first.pageInfo
   for (let more = 0; at.hasNextPage && more < LISTS[list].more; more++) {
-    const next = (await gh.query<Raw>(query, { id, after: at.endCursor })).node[list]
+    const { node } = await gh.query<Raw>(query, { id, after: at.endCursor })
+    if (head && node.headRefOid !== head) throw new Error('The pull request moved on')
+    const next = node[list]
     nodes.push(...next.nodes)
     at = next.pageInfo
   }
@@ -220,7 +233,7 @@ export async function readFileSummaries(
   const query = `query($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid ${page('files', false)} } } }`
   const { node } = await gh.query<Raw>(query, { id })
   if (node.headRefOid !== headOid) throw new Error('The pull request moved on')
-  const { nodes, all } = await restOf(gh, id, 'files', node.files)
+  const { nodes, all } = await restOf(gh, id, 'files', node.files, headOid)
   return { files: nodes.map(toFileSummary), whole: all }
 }
 
