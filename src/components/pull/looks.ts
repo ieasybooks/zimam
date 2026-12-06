@@ -2,9 +2,16 @@
 // timeline's events, and its areas' colors and names.
 import { PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
 import type { FileStatus } from '@/lib/changes'
+import type { Piece } from '@/lib/paint'
 import type { Entry, MergeStanding, Verdict } from '@/lib/pull'
 import { i18n } from '@/locale'
 import type { Area } from '@/types'
+
+/** How a piece of code looks in its syntax colors, in a diff or a code theme's sample. */
+export const pieceLook = ({ color, italic, bold }: Piece) => ({
+  class: [italic && 'italic', bold && 'font-medium'],
+  style: color ? { color } : undefined,
+})
 
 /** How a changed file's status looks, in the tree and over its diff. Only a whole file coming or going gets color. */
 export const FILE_LOOKS: Record<FileStatus, { icon: string; color: string }> = {

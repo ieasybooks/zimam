@@ -79,16 +79,28 @@ let observer: IntersectionObserver | null = null
 function lookOut() {
   observer?.disconnect()
   if (drawn.value || (folded.value && near.value) || !root.value) return
-  observer = new IntersectionObserver(
-    ([entry]) => {
-      if (!entry?.isIntersecting) return
-      near.value = true
-      drawn.value = !folded.value
-      observer?.disconnect()
+  observer = onceNear(root.value, () => {
+    near.value = true
+    drawn.value = !folded.value
+  })
+}
+/** Calls back once the file comes near, and stops looking. */
+function onceNear(own: HTMLElement, then: () => void) {
+  const looking = new IntersectionObserver(
+    (entries) => {
+      if (!entries.at(-1)?.isIntersecting) return
+      looking.disconnect()
+      then()
     },
     { root: scroller.value, rootMargin: `${MARGIN}px 0px` },
   )
-  observer.observe(root.value)
+  looking.observe(own)
+  return looking
+}
+const isNear = () => {
+  const own = root.value?.getBoundingClientRect()
+  const box = scroller.value?.getBoundingClientRect()
+  return !!own && !!box && own.bottom > box.top - MARGIN && own.top < box.bottom + MARGIN
 }
 onMounted(lookOut)
 watch(folded, (isFolded) => {
@@ -101,25 +113,39 @@ watch(folded, (isFolded) => {
 // being read in place: an observer tells only after that frame, which would show the diff blank.
 function drawIfNear() {
   if (folded.value || drawn.value) return
-  const own = root.value?.getBoundingClientRect()
-  const box = scroller.value?.getBoundingClientRect()
-  if (own && box && own.bottom > box.top - MARGIN && own.top < box.bottom + MARGIN) near.value = drawn.value = true
+  if (isNear()) near.value = drawn.value = true
   else lookOut()
 }
 
 const lang = computed(() => languageOf(props.file.path))
 const oldTokens = shallowRef<Token[][] | null>(null)
 const newTokens = shallowRef<Token[][] | null>(null)
+// The code theme it's colored in. Another one colors the files near the screen at once, and the others once they come
+// near: a long pull request has hundreds, and the file being read would wait for all those above it. Till the new
+// colors come, the old ones stay.
+const theme = ref(settings.codeTheme)
+let recolor: IntersectionObserver | null = null
 watch(
-  [near, ready],
-  async ([isNear, value]) => {
-    if (!isNear || !value) return
+  () => settings.codeTheme,
+  (next) => {
+    recolor?.disconnect()
+    if (!near.value || !root.value || isNear()) theme.value = next
+    else recolor = onceNear(root.value, () => (theme.value = next))
+  },
+)
+watch(
+  [near, ready, theme],
+  async ([nearNow, value, colors], _, onCleanup) => {
+    if (!nearNow || !value) return
+    let stale = false
+    onCleanup(() => (stale = true))
     const old = contentOf(props.file.oldAt)
     const next = contentOf(props.file.newAt)
     const [a, b] = await Promise.all([
-      old && 'text' in old ? tokenize(old, lang.value) : null,
-      next && 'text' in next ? tokenize(next, lang.value) : null,
+      old && 'text' in old ? tokenize(old, lang.value, colors) : null,
+      next && 'text' in next ? tokenize(next, lang.value, colors) : null,
     ])
+    if (stale) return
     oldTokens.value = a
     newTokens.value = b
   },
@@ -407,6 +433,7 @@ watch(
 
 onBeforeUnmount(() => {
   observer?.disconnect()
+  recolor?.disconnect()
 })
 
 // --- Header ---

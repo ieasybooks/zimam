@@ -561,6 +561,13 @@ body {
   --shiki-token-punctuation: #a3a3a3;
   --shiki-token-link: #9fb1ff;
 }
+/* Another tool's code colors are `light-dark()` pairs, which follow the color scheme: Zimam's theme where code is. */
+.diff-text {
+  color-scheme: light;
+}
+.dark .diff-text {
+  color-scheme: dark;
+}
 /* Moved lines have colors of their own, as in git's --color-moved, so a move and where it ends show at a glance:
    removed ones lean to magenta, added ones to cyan. */
 .diff-moved {

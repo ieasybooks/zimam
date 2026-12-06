@@ -1,7 +1,25 @@
-// Syntax colors for the diff, with Shiki. The colors are CSS variables, set in style.css for each theme.
+// Syntax colors for the diff, with Shiki. Zimam's own are CSS variables, set in style.css for each theme; another
+// tool's come as `light-dark()` pairs of its light and dark kinds.
 import type { ThemedToken } from 'shiki/core'
+import type { BundledTheme } from 'shiki/themes'
+
+import type { CodeTheme } from '@/types'
 
 export type Token = Pick<ThemedToken, 'content' | 'color' | 'fontStyle'>
+
+/** The code themes besides Zimam's own: another tool's, by name, in its light and dark kinds as Shiki calls them. */
+export const OTHER_THEMES: Record<
+  Exclude<CodeTheme, 'zimam'>,
+  { name: string; light: BundledTheme; dark: BundledTheme }
+> = {
+  github: { name: 'GitHub', light: 'github-light-default', dark: 'github-dark-default' },
+  vscode: { name: 'VS Code', light: 'light-plus', dark: 'dark-plus' },
+  one: { name: 'One', light: 'one-light', dark: 'one-dark-pro' },
+  catppuccin: { name: 'Catppuccin', light: 'catppuccin-latte', dark: 'catppuccin-mocha' },
+  solarized: { name: 'Solarized', light: 'solarized-light', dark: 'solarized-dark' },
+  'rose-pine': { name: 'Rosé Pine', light: 'rose-pine-dawn', dark: 'rose-pine' },
+  gruvbox: { name: 'Gruvbox', light: 'gruvbox-light-medium', dark: 'gruvbox-dark-medium' },
+}
 
 const BY_EXTENSION: Record<string, string> = {
   ts: 'typescript',
@@ -64,17 +82,18 @@ export function languageOf(path: string): string | null {
   return Object.hasOwn(BY_EXTENSION, extension) ? BY_EXTENSION[extension] : null
 }
 
-/** What the page asks the highlighting worker: a text, in a language. */
+/** What the page asks the highlighting worker: a text, in a language, in another tool's colors or Zimam's own. */
 export interface Asked {
   id: number
   text: string
   lang: string
+  theme?: { light: BundledTheme; dark: BundledTheme }
 }
 
 /**
  * What the worker answers: each line's tokens as three numbers each, their length, their color among `colors`, and
  * their font style. Null when the language couldn't be highlighted, and `failed` when that may pass, as when its
- * grammar didn't load: then the text is asked about again the next time.
+ * grammar or theme didn't load: then the text is asked about again the next time.
  */
 export interface Answer {
   id: number
@@ -97,14 +116,14 @@ function highlighter(): Worker {
     const asking = waiting.get(id)
     waiting.delete(id)
     if (!asking) return
-    if (failed) cache.delete(asking.content)
+    if (failed) forget(asking.content, id)
     asking.done(lines && spell(asking.content.text, colors, lines))
   })
   started.addEventListener('error', () => {
     if (worker === started) worker = null
     started.terminate()
-    for (const asking of waiting.values()) {
-      cache.delete(asking.content)
+    for (const [id, asking] of waiting) {
+      forget(asking.content, id)
       asking.done(null)
     }
     waiting.clear()
@@ -130,23 +149,32 @@ function spell(text: string, colors: string[], lines: number[][]): Token[][] {
 
 // Highlighting a long file holds up even the worker, and its answer the page, so files past this many lines stay plain.
 const MAX_LINES = 6000
-// Tokens last as long as their text does.
-const cache = new WeakMap<{ text: string }, Promise<Token[][] | null>>()
+// Tokens last as long as their text does, in the theme last asked: a long pull request's in every theme tried would
+// take a lot of memory.
+const cache = new WeakMap<{ text: string }, { theme: CodeTheme; id: number; answer: Promise<Token[][] | null> }>()
+// A text whose tokens couldn't be had is asked about again the next time, unless it's been asked about since.
+function forget(content: { text: string }, id: number) {
+  if (cache.get(content)?.id === id) cache.delete(content)
+}
 
-/** The tokens of each line of a text, or null when it isn't highlighted. */
-export function tokenize(content: { text: string }, lang: string | null): Promise<Token[][] | null> {
+/** The tokens of each line of a text in a code theme, or null when it isn't highlighted. */
+export function tokenize(content: { text: string }, lang: string | null, theme: CodeTheme): Promise<Token[][] | null> {
   if (!lang) return Promise.resolve(null)
   const cached = cache.get(content)
-  if (cached) return cached
+  if (cached?.theme === theme) return cached.answer
   const { text } = content
+  const id = ++asked
   const answer =
     text.split('\n', MAX_LINES + 1).length > MAX_LINES
       ? Promise.resolve(null)
       : new Promise<Token[][] | null>((resolve) => {
-          const id = ++asked
           waiting.set(id, { content, done: resolve })
-          highlighter().postMessage({ id, text, lang } satisfies Asked, [])
+          const other = theme === 'zimam' ? undefined : OTHER_THEMES[theme]
+          highlighter().postMessage(
+            { id, text, lang, theme: other && { light: other.light, dark: other.dark } } satisfies Asked,
+            [],
+          )
         })
-  cache.set(content, answer)
+  cache.set(content, { theme, id, answer })
   return answer
 }

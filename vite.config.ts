@@ -16,19 +16,23 @@ import { uiIcons } from './src/ui-icons.ts'
 const remoteHost = process.env.ZIMAM_DEV_HOST
 const remoteUser = process.env.ZIMAM_DEV_USER
 
-// Each syntax grammar loads only when a diff needs it. There are some 250, so they get a folder of their own, which the
-// service worker leaves out. Grammars others embed, like JavaScript in HTML's, are chunks of their own too.
+// Each syntax grammar and code theme loads only when a diff needs it. There are some 250 grammars and 65 themes, so
+// they get folders of their own, which the service worker leaves out. Grammars others embed, like JavaScript in
+// HTML's, are chunks of their own too.
 const chunkFileNames = (chunk: Rolldown.PreRenderedChunk) =>
   chunk.moduleIds.some((id) => id.includes('/@shikijs/langs/'))
     ? 'assets/grammars/[name]-[hash].js'
-    : 'assets/[name]-[hash].js'
+    : chunk.moduleIds.some((id) => id.includes('/@shikijs/themes/'))
+      ? 'assets/themes/[name]-[hash].js'
+      : 'assets/[name]-[hash].js'
 
 export default defineConfig(({ command }) => ({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { host: '127.0.0.1', port: 5190, strictPort: true, allowedHosts: remoteHost ? [remoteHost] : [] },
   preview: { host: '127.0.0.1', port: 5191, strictPort: true },
   build: { rollupOptions: { output: { chunkFileNames } } },
-  // The diff's syntax highlighting runs in a worker, which loads the grammars it needs as chunks of its own.
+  // The diff's syntax highlighting runs in a worker, which loads the grammars and themes it needs as chunks of their
+  // own.
   worker: { format: 'es', rollupOptions: { output: { chunkFileNames } } },
   plugins: [
     vue(),
@@ -121,7 +125,7 @@ export default defineConfig(({ command }) => ({
       workbox: {
         // The app itself, so it opens offline. GitHub's API is never cached: the list's own cache is IndexedDB.
         globPatterns: ['**/*.{html,js,css,woff2,svg,ico,png}'],
-        globIgnores: ['og.png', 'screenshots/**', 'assets/grammars/**'],
+        globIgnores: ['og.png', 'screenshots/**', 'assets/grammars/**', 'assets/themes/**'],
         // Cloudflare serves these, like the analytics endpoint; they aren't pages of the app.
         navigateFallbackDenylist: [/^\/cdn-cgi\//],
       },

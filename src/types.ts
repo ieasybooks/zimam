@@ -74,10 +74,21 @@ export const LONG_LINES = ['wrap', 'scroll'] as const
 export const DIFF_VIEWS = ['split', 'unified'] as const
 export const FILE_MODES = ['all', 'one'] as const
 export const FILE_ORDERS = ['areas', 'folders'] as const
+export const CODE_THEMES = [
+  'zimam',
+  'github',
+  'vscode',
+  'one',
+  'catppuccin',
+  'solarized',
+  'rose-pine',
+  'gruvbox',
+] as const
 export type BotPosts = (typeof BOT_POSTS)[number]
 export type LongLines = (typeof LONG_LINES)[number]
 export type DiffView = (typeof DIFF_VIEWS)[number]
 export type FileMode = (typeof FILE_MODES)[number]
+export type CodeTheme = (typeof CODE_THEMES)[number]
 export type FileOrder = (typeof FILE_ORDERS)[number]
 
 // What a pull request's files are about.
@@ -141,6 +152,8 @@ export interface Settings {
   fileOrder: FileOrder
   /** Hide changes in whitespace alone. */
   ignoreSpace: boolean
+  /** The colors of code in diffs: Zimam's own, or another tool's, each light or dark as Zimam is. */
+  codeTheme: CodeTheme
   /** The reader's own rules for files, over what the repositories and Zimam say of them. */
   rules: Rule[]
   locale: Locale

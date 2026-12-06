@@ -9,6 +9,7 @@ import { randomId } from '@/lib/text'
 import {
   BOT_POSTS,
   type BotPosts,
+  CODE_THEMES,
   DIFF_VIEWS,
   FILE_MODES,
   FILE_ORDERS,
@@ -48,6 +49,7 @@ function defaults(): Settings {
     files: 'all',
     fileOrder: 'areas',
     ignoreSpace: true,
+    codeTheme: 'zimam',
     rules: [],
     locale: arabic ? 'ar' : 'en',
     theme: 'system',
@@ -103,6 +105,7 @@ function parse(raw: unknown): Settings {
     files: pick(FILE_MODES, data.files, base.files),
     fileOrder: pick(FILE_ORDERS, data.fileOrder, base.fileOrder),
     ignoreSpace: typeof data.ignoreSpace === 'boolean' ? data.ignoreSpace : base.ignoreSpace,
+    codeTheme: pick(CODE_THEMES, data.codeTheme, base.codeTheme),
     rules: Array.isArray(data.rules) ? lastOfEach(data.rules.filter(isRule)) : base.rules,
     locale: pick(LOCALES, data.locale, base.locale),
     theme: pick(THEMES, data.theme, base.theme),
