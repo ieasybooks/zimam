@@ -8,6 +8,7 @@ import type { Pull } from '@/lib/pull'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
+  contentOf,
   filesState,
   generatedByText,
   generatedWhy,
@@ -43,6 +44,8 @@ const github = vi.hoisted(() => ({
   ranges: new Map<string, Changes['files']>(),
   texts: new Map<string, string>(),
   textHolds: new Map<string, Promise<void>>(),
+  // Whether GitHub fails every read of texts.
+  textsDown: false,
   // The repository's .gitattributes at each head.
   attributes: new Map<string, string>(),
 }))
@@ -76,9 +79,10 @@ vi.mock('@/lib/changes', async (original) => ({
   },
   readTexts: async (_gh: unknown, _repo: string, at: string[]) => {
     await Promise.all(at.map((each) => github.textHolds.get(each) ?? Promise.resolve()))
+    if (github.textsDown) return at.map(() => ({ content: { failed: true }, version: undefined }))
     return at.map((each) => ({ content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' }))
   },
-  readVersions: async () => [],
+  readVersions: async () => new Map(),
 }))
 vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
@@ -191,6 +195,7 @@ beforeEach(() => {
   github.ranges = new Map()
   github.texts = new Map()
   github.textHolds = new Map()
+  github.textsDown = false
   github.attributes = new Map()
   settings.rules = []
   github.pullFails = 0
@@ -385,6 +390,36 @@ describe('reading the open pull request again', () => {
     await flushPromises()
     expect(filesState.value).toBe('ready')
     expect(listedFiles.value.map((shown) => [shown.path, shown.at])).toEqual([['one.ts', 'c2']])
+  })
+
+  it("reads again the texts GitHub couldn't give, though the head stays", async () => {
+    github.textsDown = true
+    await opened(pullAt('h1'), pullAt('h1'))
+    expect(contentOf('h1:one.ts')).toEqual({ failed: true })
+    github.textsDown = false
+    await refreshPull()
+    await flushPromises()
+    expect(contentOf('h1:one.ts')).toEqual({ text: 'a\n' })
+  })
+
+  it("reads again what a commit changed for the commits list's ticks when reading it failed, and then no more", async () => {
+    // The reader ticks files a commit at a time, as another tab saved.
+    const seen = { 'acme/web#1': { at: 1, head: 'c2', ticked: { 'one.ts': ['v1>v2'] } } }
+    localStorage.setItem('zimam:seen:', JSON.stringify(seen))
+    dispatchEvent(new StorageEvent('storage', { key: 'zimam:seen:', newValue: JSON.stringify(seen) }))
+    const commits = [commit('c1', 'base'), commit('c2', 'c1')]
+    github.changes.set('c2', { mergeBase: 'base', files: [file('one.ts')], capped: false })
+    github.failing.add('c1..c2')
+    await opened(pullAt('c2', { commits, commitCount: 2 }))
+    const asked = () => github.changeReads.filter((read) => read === 'c1..c2').length
+    expect(asked()).toBe(1)
+    github.failing.delete('c1..c2')
+    await refreshPull()
+    await flushPromises()
+    expect(asked()).toBe(2)
+    await refreshPull()
+    await flushPromises()
+    expect(asked()).toBe(2)
   })
 
   it('takes the generated mark off a file a push changes, though the old text comes after', async () => {

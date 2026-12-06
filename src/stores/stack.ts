@@ -120,12 +120,13 @@ function readLayers() {
 }
 
 /**
- * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: once the page's own
- * read, `page`, is back, with the heads it brings, while the stack is on screen, or once it comes on screen. What they
- * showed stays until the answers come.
+ * Reads the other layers' files again, with GitHub's ticks, and the versions GitHub couldn't give, as the reader asks
+ * for GitHub's news: once the page's own read, `page`, is back, with the heads it brings, while the stack is on screen,
+ * or once it comes on screen. What they showed stays until the answers come.
  */
 export function readLayersAgain(page: Promise<unknown>) {
   filesAsked.clear()
+  for (const [at, version] of versions) if (version === null) versionsAsked.delete(at)
   void page.then(readOnScreen, readOnScreen)
 }
 
@@ -185,7 +186,7 @@ watch(versionsWanted, (wanted) => {
   if (client.value) void readVersionsOf(client.value, wanted)
 })
 
-/** Reads the versions not asked for yet. One GitHub couldn't give is null until readFailedAgain() asks again. */
+/** Reads the versions not asked for yet. One GitHub couldn't give is null until it's asked for again. */
 async function readVersionsOf(gh: GitHub, wanted: string[]) {
   const repo = pull.value?.ref.repo
   const fresh = wanted.filter((at) => !versionsAsked.has(at))

@@ -338,6 +338,17 @@ describe("a stack's progress", () => {
     expect(shown).not.toContain('reading')
   })
 
+  it("asks again for the versions GitHub couldn't give as the reader asks for GitHub's news", async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
   it("reads the other layers' ticks again as the reader asks for GitHub's news, keeping the old ones meanwhile", async () => {
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
     await openAt(2, [layer(1), layer(2)])
