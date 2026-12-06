@@ -152,7 +152,7 @@ function onKey(event: KeyboardEvent) {
               :aria-label="t('pull.fileViewed', { name: file.path })"
               :aria-pressed="viewedState(file) === 'viewed'"
               :title="t('pull.viewed')"
-              :disabled="!canTick(file)"
+              :disabled="!canTick([file])"
               @click="toggleViewed([file])"
             >
               <UIcon :name="tickLook(viewedState(file) === 'viewed').icon" class="size-4" />

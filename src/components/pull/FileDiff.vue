@@ -12,11 +12,12 @@ import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
-import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
+import { FILE_LOOKS } from '@/components/pull/looks'
 import { asked, reveal, scroller, showEnd, showFile } from '@/components/pull/navigation'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
+import ViewedButton from '@/components/pull/ViewedButton.vue'
 import { scrollSideways } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
@@ -28,14 +29,12 @@ import { changedFileUrl } from '@/lib/refs'
 import { formatNumber, rtl } from '@/locale'
 import { movesOf } from '@/stores/moves'
 import {
-  canTick,
   contentOf,
   diffOf,
   knownDiffOf,
   freshFile,
   subjects,
   threadsByPath,
-  toggleViewed,
   viewedState,
   subject,
   type PullFile,
@@ -68,8 +67,6 @@ const longLines = computed(() => linesOf(subject.value?.ref.repo ?? '', props.fi
 const wrap = computed(() => longLines.value.value === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
-// Computed, so a tick on another file, which reads every file again, redraws only the files it changes.
-const tickable = computed(() => canTick(props.file))
 
 // Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
 // when it folds: folded, every diff takes so little room that all would come near at once, and opening them all would
@@ -497,21 +494,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
           class="max-sm:hidden"
         />
       </component>
-      <button
-        type="button"
-        class="tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] ring-1 transition-colors ring-inset disabled:opacity-50"
-        :class="
-          viewed === 'viewed'
-            ? 'bg-elevated text-highlighted ring-accented'
-            : 'text-toned ring-default enabled:hover:bg-elevated enabled:hover:text-highlighted'
-        "
-        :aria-pressed="viewed === 'viewed'"
-        :disabled="!tickable"
-        @click="toggleViewed([file])"
-      >
-        <UIcon :name="tickLook(viewed === 'viewed').icon" class="size-4" :class="tickLook(viewed === 'viewed').color" />
-        <span class="max-sm:sr-only">{{ t('pull.viewed') }}</span>
-      </button>
+      <ViewedButton :files="[file]" />
     </header>
 
     <div v-if="!folded" class="diff-body" :style="lines">

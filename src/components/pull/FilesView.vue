@@ -177,7 +177,7 @@ function step(by: -1 | 1) {
 
 function viewedAndNext() {
   const file = current.value
-  if (!file || !canTick(file)) return
+  if (!file || !canTick([file])) return
   if (viewedState(file) !== 'viewed') setViewed([file], true)
   step(1)
 }
@@ -455,7 +455,7 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
             size="sm"
             :label="t('pull.viewedNext')"
             trailing-icon="i-octicon-arrow-right-16"
-            :disabled="!canTick(current)"
+            :disabled="!canTick([current])"
             :ui="{ trailingIcon: 'rtl:-scale-x-100' }"
             @click="viewedAndNext"
           />
