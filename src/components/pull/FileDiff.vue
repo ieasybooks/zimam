@@ -17,7 +17,7 @@ import { asked, reveal, scroller, showEnd, showFile } from '@/components/pull/na
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
-import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
+import { scrollSideways } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
 import { headingsOf } from '@/lib/headings'
@@ -329,7 +329,8 @@ const layout = computed(() =>
 )
 const digits = computed(() => ({ '--digits': String(Math.max(ready.value?.lines.length ?? 0, 10)).length }))
 
-// --- Long lines that scroll: each side of a split view scrolls on its own, through a bar under the file ---
+// --- Long lines that scroll: a unified view's in their own box, a split view's sides as one, through a bar under the
+// file, so a line and the line it became show the same columns ---
 const longest = computed(() => {
   const value = ready.value
   let old = 0
@@ -340,27 +341,16 @@ const longest = computed(() => {
   }
   return { old, new: next }
 })
-function shift(side: 'old' | 'new', event: Event) {
-  root.value?.style.setProperty(`--sx-${side}`, `${(event.target as HTMLElement).scrollLeft}px`)
-}
-const bars = { old: useTemplateRef<HTMLElement>('barOld'), new: useTemplateRef<HTMLElement>('barNew') }
-// A split view's sides are no scrollers: each scrolls by hand, through its bar. A sideways move over a side, its numbers
-// or a thread on it, scrolls it, unless what's under the pointer scrolls by itself. Over the rest of the file, such as
-// its hidden lines, it stops while either side is wider than it shows, as code that scrolls by itself does.
-function onWheel(event: WheelEvent) {
-  if (wrap.value || mode.value !== 'split') return keepSideways(event)
-  const delta = sidewaysDelta(event)
-  if (!delta) return
-  const met = sidewaysAt(event, delta)
-  if (met === 'scrolls') return
-  const side = (event.target as Element).closest('[data-side]')?.getAttribute('data-side') as 'old' | 'new' | null
-  if (side) {
-    const bar = bars[side].value
-    if (bar && scrollsSideways(bar)) bar.scrollLeft += delta
-    else if (met === 'none') return
-  } else if (met === 'none' && !Object.values(bars).some((each) => each.value && scrollsSideways(each.value))) return
-  if (event.cancelable) event.preventDefault()
-}
+const linesBox = useTemplateRef<HTMLElement>('linesBox')
+const bar = useTemplateRef<HTMLElement>('bar')
+// The bar's place shifts both sides' text. Without a bar, as unified or wrapped, nothing is shifted, and a new bar, as
+// after the file folds and opens again, starts at the start.
+const shift = () => linesBox.value?.style.setProperty('--sx', `${bar.value?.scrollLeft ?? 0}px`)
+watch(bar, shift, { flush: 'post' })
+// A sideways move anywhere over the file scrolls its lines: over its header, the bar of its hidden lines or a side with
+// no line, as well as over the code.
+const onWheel = (event: WheelEvent) =>
+  scrollSideways(event, wrap.value ? null : mode.value === 'split' ? bar.value : linesBox.value)
 
 const rowOf = (thread: ReviewThread) =>
   rows.value.find((row): row is Extract<Row, { kind: 'line' }> => row.kind === 'line' && row.threads.includes(thread))
@@ -436,7 +426,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
 </script>
 
 <template>
-  <section ref="root" class="border-b border-default" :data-path="file.path">
+  <section ref="root" class="border-b border-default" :data-path="file.path" @wheel="onWheel">
     <header
       ref="head"
       v-bind="arming"
@@ -566,10 +556,10 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
            scrolled to its far end, with the line numbers held over the code. -->
       <div
         v-else-if="ready"
+        ref="linesBox"
         class="@container"
         :class="!wrap && mode === 'unified' && 'overflow-x-auto overscroll-x-contain'"
         dir="ltr"
-        @wheel="onWheel"
       >
         <div
           ref="grid"
@@ -592,18 +582,12 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
 
         <div
           v-if="!wrap && mode === 'split'"
-          v-split
-          class="diff-bars diff-split sticky bottom-0 z-1 grid h-3"
-          :style="digits"
+          ref="bar"
+          class="diff-bar sticky bottom-0 z-1 h-3 overflow-x-auto overscroll-x-contain"
+          :style="{ ...digits, '--longest-old': longest.old, '--longest-new': longest.new }"
+          @scroll="shift"
         >
-          <span />
-          <div ref="barOld" class="overflow-x-auto overscroll-x-contain" @scroll="shift('old', $event)">
-            <div class="diff-span h-px" :style="{ '--longest': longest.old }" />
-          </div>
-          <span />
-          <div ref="barNew" class="overflow-x-auto overscroll-x-contain" @scroll="shift('new', $event)">
-            <div class="diff-span h-px" :style="{ '--longest': longest.new }" />
-          </div>
+          <div v-split class="diff-span h-px" />
         </div>
       </div>
 

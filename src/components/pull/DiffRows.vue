@@ -118,7 +118,7 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
           </span>
         </div>
         <div v-else class="diff-cell relative" :class="cell.css" :data-side="cell.side" :data-row="row.at">
-          <span class="diff-text" :style="cell.side && { '--sx': `var(--sx-${cell.side}, 0px)` }"
+          <span class="diff-text"
             ><span class="diff-sign">{{ sign(cell.line) }}</span
             ><span
               v-for="(piece, index) in pieces(cell.line)"
