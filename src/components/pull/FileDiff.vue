@@ -19,16 +19,7 @@ import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
-import {
-  revealed,
-  splitRows,
-  visibleBlocks,
-  type FileDiff,
-  type Gap,
-  type Line,
-  type Reveal,
-  type SplitRow,
-} from '@/lib/diff'
+import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
 import { headingsOf } from '@/lib/headings'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
 import type { MoveEnd } from '@/lib/moves'
@@ -186,21 +177,43 @@ const fileMoves = computed(() => movesOf(props.file.path, ready.value))
 // Its lines as drawn: a moved line's word marks are against its twin.
 const shownLines = computed(() => fileMoves.value?.lines ?? ready.value?.lines ?? [])
 const markOf = (at: number | null) => (at === null ? undefined : fileMoves.value?.marks.get(at))
-const movedCss = (at: number | null) => (markOf(at) ? ' diff-moved' : '')
+const lineAt = (at: number | null) => (at === null ? null : shownLines.value[at])
+/** A line's colors, for its numbers and its text: hatched where a side has no line. */
+function tone(at: number | null): (string | false)[] {
+  const line = lineAt(at)
+  if (!line) return ['diff-empty']
+  if (line.kind === 'same') return []
+  return [line.kind === 'add' ? 'diff-add' : 'diff-del', !!markOf(at) && 'diff-moved', !!line.seen && 'diff-seen']
+}
+const freshBar = (at: number | null) => {
+  const line = lineAt(at)
+  return !!line && line.kind !== 'same' && line.seen === false
+}
+const rail = (at: number | null) => !!markOf(at) && 'diff-rail'
 /**
- * A label row over a move's first line, from the line's own row: its numbers left blank where they are, and its text
- * replaced by the label on the move's side.
+ * A label row over a move's first line, from the line's own row: its numbers left blank where they are, its text
+ * replaced by the label on the move's side, and the rail on the cell that has it in the line's row, so it runs on
+ * unbroken.
  */
 function labelRow(at: number, cells: Cell[]): Row[] {
   const mark = markOf(at)
   if (!mark?.first) return []
   // In a split view the other side has no line here, as beside the moved lines under it.
   const own = (cell: Cell) => (cell.side ?? mark.here.side) === mark.here.side
-  const label = cells.map((cell): Cell =>
-    cell.kind === 'num'
-      ? { ...cell, text: '', css: own(cell) ? pinned(cell.key) : ['diff-empty'], change: false, fresh: false }
-      : { kind: 'move', key: cell.key, side: cell.side, mark: own(cell) ? mark : null },
-  )
+  const label = cells.map((cell): Cell => {
+    const railed = cell.css.includes('diff-rail') && 'diff-rail'
+    if (cell.kind === 'num')
+      return {
+        ...cell,
+        text: '',
+        css: own(cell) ? [...pinned(cell.key), railed] : ['diff-empty'],
+        change: false,
+        fresh: false,
+      }
+    return own(cell)
+      ? { kind: 'move', key: cell.key, side: cell.side, mark, css: [railed] }
+      : { kind: 'text', key: cell.key, side: cell.side, line: null, css: ['diff-empty'] }
+  })
   return [{ kind: 'line', key: `m${at}`, at, cells: label, threads: [] }]
 }
 
@@ -208,41 +221,39 @@ function labelRow(at: number, cells: Cell[]): Row[] {
 
 const changeStarts = computed(() => new Set(ready.value?.changes ?? []))
 
-function splitCells({ left, right, leftAt, rightAt, start }: SplitRow, here: ReviewThread[]): Cell[] {
+function splitCells({ left, right, leftAt, rightAt, start }: SplitRow): Cell[] {
   return [
     {
       kind: 'num',
       key: 'a',
       side: 'old',
       text: left?.old ?? '',
-      css: [tone(left), freshBar(left) && 'diff-fresh'],
+      css: [...tone(leftAt), freshBar(leftAt) && 'diff-fresh'],
       change: start,
-      fresh: freshBar(left),
+      fresh: freshBar(leftAt),
     },
     {
       kind: 'text',
       key: 'b',
       line: left,
       side: 'old',
-      css: tone(left) + movedCss(leftAt),
-      threads: here.filter((thread) => thread.side === 'old'),
+      css: [...tone(leftAt), rail(leftAt)],
     },
     {
       kind: 'num',
       key: 'c',
       side: 'new',
       text: right?.new ?? '',
-      css: [tone(right), freshBar(right) && 'diff-fresh'],
+      css: [...tone(rightAt), freshBar(rightAt) && 'diff-fresh'],
       change: false,
-      fresh: freshBar(right),
+      fresh: freshBar(rightAt),
     },
     {
       kind: 'text',
       key: 'd',
       line: right,
       side: 'new',
-      css: tone(right) + movedCss(rightAt),
-      threads: here.filter((thread) => thread.side === 'new'),
+      css: [...tone(rightAt), rail(rightAt)],
     },
   ]
 }
@@ -252,23 +263,24 @@ function pinned(key: string): string[] {
   if (wrap.value || mode.value === 'split') return []
   return key === 'a' ? ['sticky start-0 z-1'] : ['sticky z-1', oneSided.value ? 'start-0' : 'start-(--num-w)']
 }
-function unifiedCells(line: Line, at: number, here: ReviewThread[]): Cell[] {
+function unifiedCells(at: number): Cell[] {
+  const line = shownLines.value[at]
   const own: Cell = {
     kind: 'num',
     key: 'b',
     text: (props.file.newAt ? line.new : line.old) ?? '',
-    // The rail beside the code: on the number, which stays in place as long lines scroll sideways.
-    css: [tone(line), freshBar(line) && 'diff-fresh', !!markOf(at) && 'diff-moved', ...pinned('b')],
+    // The rail is on the number, which stays in place as long lines scroll sideways.
+    css: [...tone(at), freshBar(at) && 'diff-fresh', rail(at), ...pinned('b')],
     change: oneSided.value && changeStarts.value.has(at),
-    fresh: freshBar(line),
+    fresh: freshBar(at),
   }
-  const text: Cell = { kind: 'text', key: 'c', line, css: tone(line), threads: here }
+  const text: Cell = { kind: 'text', key: 'c', line, css: tone(at) }
   if (oneSided.value) return [own, text]
   const old: Cell = {
     kind: 'num',
     key: 'a',
     text: line.old ?? '',
-    css: [tone(line), ...pinned('a')],
+    css: [...tone(at), ...pinned('a')],
     change: changeStarts.value.has(at),
     fresh: false,
   }
@@ -298,13 +310,13 @@ const rows = computed<Row[]>(() => {
       for (const row of splitRows(shownLines.value, block.from, block.to, fileMoves.value?.marks)) {
         const indexes = new Set([row.leftAt, row.rightAt])
         const here = [...indexes].flatMap((index) => (index === null ? [] : (threadsAt.value.get(index) ?? [])))
-        const cells = splitCells(row, here)
+        const cells = splitCells(row)
         out.push(...labelRow(row.at, cells), { kind: 'line', key: `l${row.at}`, at: row.at, cells, threads: here })
       }
     } else {
       for (let index = block.from; index < block.to; index++) {
         const here = threadsAt.value.get(index) ?? []
-        const cells = unifiedCells(shownLines.value[index], index, here)
+        const cells = unifiedCells(index)
         out.push(...labelRow(index, cells), { kind: 'line', key: `l${index}`, at: index, cells, threads: here })
       }
     }
@@ -316,14 +328,6 @@ const layout = computed(() =>
   mode.value === 'split' ? 'diff-split' : oneSided.value ? 'diff-one-sided' : 'diff-unified',
 )
 const digits = computed(() => ({ '--digits': String(Math.max(ready.value?.lines.length ?? 0, 10)).length }))
-
-function tone(line: Line | null): string {
-  if (!line) return 'diff-empty'
-  if (line.kind === 'same') return ''
-  const base = line.kind === 'add' ? 'diff-add' : 'diff-del'
-  return line.seen ? `${base} diff-seen` : base
-}
-const freshBar = (line: Line | null) => !!line && line.kind !== 'same' && line.seen === false
 
 // --- Long lines that scroll: each side of a split view scrolls on its own, through a bar under the file ---
 const longest = computed(() => {

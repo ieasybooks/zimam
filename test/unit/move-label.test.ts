@@ -40,7 +40,7 @@ const end = (path: string, side: 'old' | 'new', from: number, to: number): MoveE
 
 /** A unified diff's label row over a move's first line, and the label's text and link. */
 function label(mark: MoveMark) {
-  const row: Row = { kind: 'line', key: 'm4', at: 4, threads: [], cells: [{ kind: 'move', key: 'c', mark }] }
+  const row: Row = { kind: 'line', key: 'm4', at: 4, threads: [], cells: [{ kind: 'move', key: 'c', mark, css: [] }] }
   const wrapper = mount(DiffRows, {
     props: { rows: [row], mode: 'unified', wrap: false, old: null, new: null },
     global: { plugins: [i18n] },

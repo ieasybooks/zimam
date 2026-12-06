@@ -4,7 +4,7 @@ import type { MoveEnd, MoveMark } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 
 // A line row is its cells across the grid: a split view's two numbers and two texts, or a unified view's numbers and
-// its text. Each text cell carries the threads on its side, for the margin's markers.
+// its text.
 export type Cell =
   | {
       kind: 'num'
@@ -15,9 +15,9 @@ export type Cell =
       change: boolean
       fresh: boolean
     }
-  | { kind: 'text'; key: string; line: Line | null; side?: 'old' | 'new'; css: string; threads: ReviewThread[] }
-  /** A move's label, over its first line, or the blank beside it on the other side of a split view. */
-  | { kind: 'move'; key: string; side?: 'old' | 'new'; mark: MoveMark | null }
+  | { kind: 'text'; key: string; line: Line | null; side?: 'old' | 'new'; css: (string | false)[] }
+  /** A move's label, over its first line. */
+  | { kind: 'move'; key: string; side?: 'old' | 'new'; mark: MoveMark; css: (string | false)[] }
 export type Row =
   | { kind: 'line'; key: string; at: number; cells: Cell[]; threads: ReviewThread[] }
   | ({ kind: 'gap'; key: string; heading: string } & Gap)
@@ -88,11 +88,11 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
         <div
           v-else-if="cell.kind === 'move'"
           class="diff-move"
-          :class="cell.mark ? 'diff-moved' : 'diff-empty'"
+          :class="cell.css"
           :data-side="cell.side"
           :data-row="row.at"
         >
-          <span v-if="cell.mark" class="diff-move-label" :dir="rtl ? 'rtl' : 'ltr'">
+          <span class="diff-move-label" :dir="rtl ? 'rtl' : 'ltr'">
             <UIcon name="i-octicon-arrow-switch-16" class="size-4 shrink-0" />
             <!-- In a row, so a long path is cut short rather than the link dropped whole. It's cut at its start, as a
                  right-to-left text is, so the file's name and lines stay. -->

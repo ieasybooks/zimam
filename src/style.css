@@ -559,6 +559,24 @@ body {
   --shiki-token-punctuation: #a3a3a3;
   --shiki-token-link: #9fb1ff;
 }
+/* Moved lines have colors of their own, as in git's --color-moved, so a move and where it ends show at a glance:
+   removed ones lean to magenta, added ones to cyan. */
+.diff-moved {
+  --diff-add: #dcf5f6;
+  --diff-add-word: #a1e2e5;
+  --diff-add-seen: #effafb;
+  --diff-del: #f7eafc;
+  --diff-del-word: #e5c3ef;
+  --diff-del-seen: #fbf5fd;
+}
+.dark .diff-moved {
+  --diff-add: rgb(19 165 178 / 0.15);
+  --diff-add-word: rgb(19 165 178 / 0.36);
+  --diff-add-seen: rgb(19 165 178 / 0.06);
+  --diff-del: rgb(176 81 197 / 0.17);
+  --diff-del-word: rgb(176 81 197 / 0.4);
+  --diff-del-seen: rgb(176 81 197 / 0.06);
+}
 
 /* A diff's sizes. FileDiff.vue gives the counts: `--digits` in the longest line number, `--longest` characters in a
    side's longest line, and `--lines` a file is likely to show before it's drawn. */
@@ -702,13 +720,13 @@ body {
   scrollbar-width: thin;
 }
 
-/* Moved lines keep their colors, with a rail along them and a label over their first line that leads to the other end.
-   The label isn't code: a selection of the lines around it copies none of it. */
-.diff-moved {
+/* Moved lines have a rail along them and a label over their first line that leads to the other end. The label isn't
+   code: a selection of the lines around it copies none of it. */
+.diff-rail {
   box-shadow: inset 2px 0 0 var(--ui-text-muted);
 }
 /* In a unified view the rail is on the number beside the code, with the bar of lines new since the last visit. */
-.diff-num.diff-moved {
+.diff-num.diff-rail {
   box-shadow:
     var(--fresh-bar, 0 0 transparent),
     inset -2px 0 0 var(--ui-text-muted);
@@ -716,8 +734,6 @@ body {
 .diff-move {
   overflow: hidden;
   user-select: none;
-}
-.diff-move.diff-moved {
   background: var(--ui-bg-muted);
 }
 .diff-move-label {
