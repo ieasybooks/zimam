@@ -629,6 +629,7 @@ body {
   width: calc(var(--longest) * 1ch + var(--diff-sign) + var(--diff-end));
 }
 .diff-num {
+  --diff-hot-under: var(--ui-bg);
   padding-inline: 0.5rem;
   text-align: right;
   color: var(--ui-text-muted);
@@ -660,16 +661,20 @@ body {
   user-select: none;
 }
 .diff-add {
-  background: var(--diff-add);
+  --diff-tone: var(--diff-add);
 }
 .diff-del {
-  background: var(--diff-del);
+  --diff-tone: var(--diff-del);
 }
 .diff-add.diff-seen {
-  background: var(--diff-add-seen);
+  --diff-tone: var(--diff-add-seen);
 }
 .diff-del.diff-seen {
-  background: var(--diff-del-seen);
+  --diff-tone: var(--diff-del-seen);
+}
+.diff-add,
+.diff-del {
+  background: var(--diff-tone);
 }
 .diff-cell.diff-seen .diff-text {
   opacity: 0.62;
@@ -689,6 +694,12 @@ body {
 .diff-num.diff-del {
   color: var(--ui-text-toned);
 }
+/* In a unified view whose long lines scroll, the numbers stay put as the code slides under them. A dark theme's tones
+   are see-through, so on the numbers they're laid over the page's background. */
+.dark .diff-num.diff-add,
+.dark .diff-num.diff-del {
+  background: linear-gradient(var(--diff-tone), var(--diff-tone)) var(--ui-bg);
+}
 .diff-fresh {
   --fresh-bar: inset 3px 0 0 var(--ui-primary);
   box-shadow: var(--fresh-bar);
@@ -700,11 +711,12 @@ body {
     color-mix(in oklab, var(--ui-border) 60%, transparent) 6px 7px
   );
 }
-/* The line a thread jumped to lights up at once, stays a moment, and fades back. */
+/* The line a thread jumped to lights up at once, stays a moment, and fades back. Its numbers light up over the page's
+   background, which they hide the code under. */
 @keyframes diff-hot {
   0%,
   66% {
-    background-color: color-mix(in oklab, var(--ui-primary) 14%, transparent);
+    background-color: color-mix(in oklab, var(--ui-primary) 14%, var(--diff-hot-under, transparent));
   }
 }
 .diff-hot {
