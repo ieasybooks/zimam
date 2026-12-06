@@ -17,7 +17,7 @@ import { asked, reveal, scroller, showEnd, showFile } from '@/components/pull/na
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
-import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
+import { scrollSideways } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
 import { headingsOf } from '@/lib/headings'
@@ -347,21 +347,10 @@ const bar = useTemplateRef<HTMLElement>('bar')
 // after the file folds and opens again, starts at the start.
 const shift = () => linesBox.value?.style.setProperty('--sx', `${bar.value?.scrollLeft ?? 0}px`)
 watch(bar, shift, { flush: 'post' })
-// A split view's sides are no scrollers: they scroll by hand, through the bar. A sideways move over either side, its
-// numbers or a thread on it, scrolls both, unless what's under the pointer scrolls by itself. Over the rest of the
-// file, such as its hidden lines, it stops while the sides are wider than they show, as code that scrolls by itself
-// does.
-function onWheel(event: WheelEvent) {
-  if (wrap.value || mode.value !== 'split') return keepSideways(event)
-  const delta = sidewaysDelta(event)
-  if (!delta) return
-  const met = sidewaysAt(event, delta)
-  if (met === 'scrolls') return
-  const side = (event.target as Element).closest('[data-side]')
-  if (side && bar.value && scrollsSideways(bar.value)) bar.value.scrollLeft += delta
-  else if (met === 'none' && !(bar.value && scrollsSideways(bar.value))) return
-  if (event.cancelable) event.preventDefault()
-}
+// A sideways move anywhere over the file scrolls its lines: over its header, the bar of its hidden lines or a side with
+// no line, as well as over the code.
+const onWheel = (event: WheelEvent) =>
+  scrollSideways(event, wrap.value ? null : mode.value === 'split' ? bar.value : linesBox.value)
 
 const rowOf = (thread: ReviewThread) =>
   rows.value.find((row): row is Extract<Row, { kind: 'line' }> => row.kind === 'line' && row.threads.includes(thread))
@@ -437,7 +426,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
 </script>
 
 <template>
-  <section ref="root" class="border-b border-default" :data-path="file.path">
+  <section ref="root" class="border-b border-default" :data-path="file.path" @wheel="onWheel">
     <header
       ref="head"
       v-bind="arming"
@@ -571,7 +560,6 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
         class="@container"
         :class="!wrap && mode === 'unified' && 'overflow-x-auto overscroll-x-contain'"
         dir="ltr"
-        @wheel="onWheel"
       >
         <div
           ref="grid"

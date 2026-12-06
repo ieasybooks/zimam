@@ -29,6 +29,7 @@ import { showPart } from '@/components/pull/parts'
 import ScopeCard from '@/components/pull/ScopeCard.vue'
 import SinceVisit from '@/components/pull/SinceVisit.vue'
 import { changeTo } from '@/components/pull/steps'
+import { scrollUpDown } from '@/components/sideways'
 import { formatNumber } from '@/locale'
 import {
   awaitingAreas,
@@ -251,7 +252,11 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="flex h-11 shrink-0 items-center gap-2 border-b border-default px-3 sm:px-4">
+    <!-- Over the files, a wheel moving up or down here scrolls them, as anywhere over the diff. -->
+    <div
+      class="flex h-11 shrink-0 items-center gap-2 border-b border-default px-3 sm:px-4"
+      @wheel="scrollUpDown($event, scroller)"
+    >
       <div class="flex min-w-0 items-center" role="group" :aria-label="t('pull.scope.label')">
         <UTooltip v-bind="scopeTip({ text: t('pull.scope.pick') }, scopeLabel.text)">
           <UButton
