@@ -83,7 +83,7 @@ export interface Heads {
 /**
  * The merge base and the changed files, with the repository's .gitattributes at the head, its own word on which files
  * are generated: one REST request for up to 300 files, then, for a pull request, one per 100 more, beside one for the
- * attributes.
+ * attributes. Fails when either can't be read.
  */
 export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: Changes; attributes: string | null }> {
   const { repo, pull } = heads
@@ -106,6 +106,8 @@ export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: 
     changes = { mergeBase: compared.mergeBase, files, capped: files.length >= PAGE * PAGES }
   }
   const [{ content }] = await attributes
+  // Without the repository's word, its own generated files would count and those it says aren't would be left out.
+  if ('failed' in content) throw new Error("GitHub couldn't give the .gitattributes")
   return { changes, attributes: 'text' in content ? content.text : null }
 }
 

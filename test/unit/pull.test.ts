@@ -107,7 +107,7 @@ const changedFile = (n: number, at = 'head', status = 'added') => ({
 
 // A pull request changing `total` files, which GitHub lists up to 3,000 of, as a comparison does up to 300. Two
 // branches compared alone have only the comparison's. Its list is at `listedAt`, the head, unless a push moved it on.
-function changing(total: number, listed = Math.min(total, 3000), compared = false, listedAt = 'head') {
+function changing(total: number, listed = Math.min(total, 3000), compared = false, listedAt = 'head', rules = true) {
   const asked: string[] = []
   const gh = {
     rest: async (path: string) => {
@@ -124,7 +124,11 @@ function changing(total: number, listed = Math.min(total, 3000), compared = fals
         n === 0 ? changedFile(from, 'base', 'removed') : changedFile(from + n, listedAt),
       )
     },
-    request: async () => ({ data: { repository: { f0: null } }, errors: [] }),
+    // The .gitattributes, which the repository has none of, or which GitHub couldn't give.
+    request: async () => {
+      if (!rules) throw new Error('rate limited')
+      return { data: { repository: { f0: null } }, errors: [] }
+    },
   } as unknown as GitHub
   const heads = { repo: REF.repo, baseOid: 'base', headOid: 'head' }
   const pull = { number: REF.number, changedFiles: total }
@@ -172,6 +176,11 @@ describe('reading what a pull request changed', () => {
   it('fails when a push since the comparison lists another head’s files, whose versions the page doesn’t show', async () => {
     await expect(changing(400, 400, false, 'newer')).rejects.toThrow()
     expect((await changing(400)).changes.files).toHaveLength(400)
+  })
+
+  it('fails when the .gitattributes can’t be read, rather than read as there being none', async () => {
+    expect((await changing(2)).attributes).toBeNull()
+    await expect(changing(2, 2, false, 'head', false)).rejects.toThrow()
   })
 
   it('reads two branches compared from the comparison alone, which lists their first 300 files', async () => {
