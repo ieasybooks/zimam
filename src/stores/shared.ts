@@ -71,7 +71,8 @@ const byTime = ([a, [x]]: [string, [Stamp, unknown]], [b, [y]]: [string, [Stamp,
  * A record kept in the browser's storage under `key`, which may change, as with the workspace open. Each tab writes the
  * fields it changed over what the others wrote meanwhile, so one tab doesn't undo another's work, even in the same
  * entry, and shows what the others change. Of two changes to a field, the later one stays, wherever the tabs' writes
- * cross. `fit` picks the entries to keep when there are too many for the room the record has.
+ * cross. `fit` picks the entries to keep when there are too many for the room the record has. An entry taken away can
+ * come back from a tab yet to hear of it: one whose fields are emptied instead can't.
  */
 export function sharedRecord<T extends object>(
   key: () => string,
@@ -161,26 +162,20 @@ export function sharedRecord<T extends object>(
       return
     }
     // Each field as the copy that changed it last has it, in the order of the changes, so a later one stays, though it
-    // is of the object a field is in. A field whose entry storage doesn't have brings the entry as that copy has it,
-    // unless the entry's own last change took it away: a tab that changed it before hearing of that would bring back
-    // what went with it.
+    // is of the object a field is in. A field whose entry storage doesn't have brings the entry as that copy has it.
     const next: Plain = copied(storage.entries)
     for (const [at, [, copy]] of [...latest].toSorted(byTime)) {
       const path = pathOf(at)
-      if (!Object.hasOwn(next, path[0])) {
-        const whole = latest.get(JSON.stringify([path[0]]))
-        if (whole && !Object.hasOwn(whole[1].entries, path[0])) continue
-        if (Object.hasOwn(copy.entries, path[0])) next[path[0]] = copied(copy.entries[path[0]])
-      }
+      if (!Object.hasOwn(next, path[0]) && Object.hasOwn(copy.entries, path[0]))
+        next[path[0]] = copied(copy.entries[path[0]])
       put(next, path, valueAt(copy.entries, path))
     }
     // An entry changed in the last day stays, whatever `fit` picks: a tab that changed it would put it back.
     const picked = new Set(fit(Object.entries(next) as [string, T][]).map(([name]) => name))
     for (const at of latest.keys()) picked.add(pathOf(at)[0])
     const kept = Object.fromEntries(Object.entries(next).filter(([name]) => picked.has(name))) as Record<string, T>
-    // An entry taken away keeps when it was: a tab with an older copy would put it back.
     const when = [...latest]
-      .filter(([at]) => Object.hasOwn(kept, pathOf(at)[0]) || pathOf(at).length === 1)
+      .filter(([at]) => Object.hasOwn(kept, pathOf(at)[0]))
       .map(([at, [stamp]]): [string, Stamp] => [at, stamp])
     try {
       localStorage.setItem(key(), JSON.stringify({ ...kept, [STAMPS]: Object.fromEntries(when) }))

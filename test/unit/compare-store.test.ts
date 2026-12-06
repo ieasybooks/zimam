@@ -5,8 +5,10 @@ import type { Changes, Heads } from '@/lib/changes'
 import type { Comparison } from '@/lib/compare'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
+import { compareKey } from '@/lib/refs'
 import { client } from '@/stores/data'
 import { comparison, missingBranch, openedPullForm, pull, setViewed, shownFiles, viewedState } from '@/stores/pull'
+import { sharedRecord } from '@/stores/shared'
 import { openCompare, openPull } from '@/stores/view'
 
 // GitHub as the page reads two branches compared, and the pull request opened from them later.
@@ -151,6 +153,10 @@ async function backInSight(after: number) {
   Reflect.deleteProperty(document, 'visibilityState')
 }
 
+// What the browser tells the tabs once one of them writes what the reader saw.
+const told = () =>
+  dispatchEvent(new StorageEvent('storage', { key: 'zimam:seen:', newValue: localStorage.getItem('zimam:seen:') }))
+
 async function openThePull(base?: string) {
   github.pull = opened(base)
   openCompare.value = null
@@ -266,6 +272,26 @@ describe('the pull request opened from two branches compared', () => {
     await openThePull()
     // Unticked there, the file stays unticked: the comparison gave its ticks once.
     setViewed(shownFiles.value.slice(0, 1), false)
+    await openThePull()
+    expect(shownFiles.value.map(viewedState)).toEqual([null, null])
+  })
+
+  it('takes them once, though another tab hears of it only after the reader came back to the branches', async () => {
+    await compare(compared())
+    setViewed(shownFiles.value.slice(0, 1), true)
+    await flushPromises()
+    // Another tab on the same branches, which the browser tells nothing more until the end, as one it paused.
+    const other = sharedRecord<{ at: number; ticked: Record<string, string[]> }>(() => 'zimam:seen:')
+    await openThePull()
+    setViewed(shownFiles.value.slice(0, 1), false)
+    await flushPromises()
+    await compare(compared())
+    // The other tab reads the branches again, a visit, then hears of all this tab did, and this tab of what it wrote.
+    other[compareKey(BRANCHES)].at = Date.now() + 60_000
+    await flushPromises()
+    told()
+    await flushPromises()
+    told()
     await openThePull()
     expect(shownFiles.value.map(viewedState)).toEqual([null, null])
   })

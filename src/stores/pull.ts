@@ -296,8 +296,9 @@ function comparedAs(pull: Pull) {
 /**
  * What the reader saw of a pull request, with what they saw of its branches compared before it was opened: the
  * ticks, and on its first visit that visit too, which its marks then count from, and the file mode. A tick on all the
- * changes starts at the base, so only the comparison with the pull request's own base gives its ticks. That record
- * goes, so they aren't taken again after the reader unticks them here.
+ * changes starts at the base, so only the comparison with the pull request's own base gives its ticks. They go from
+ * its record, so they aren't taken again after the reader unticks them here. The record stays: a tab yet to hear that
+ * it went would bring it back with them, but not ticks taken off one by one.
  */
 function adoptComparison(pull: Pull): Seen | undefined {
   const key = refKey(pull.ref)
@@ -312,7 +313,7 @@ function adoptComparison(pull: Pull): Seen | undefined {
         unticked: { ...compared.unticked, ...own.unticked },
       }
     : compared
-  delete seenAll[from]
+  seenAll[from] = { ...compared, ticked: {}, unticked: {} }
   return seenAll[key]
 }
 
