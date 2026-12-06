@@ -106,7 +106,7 @@ function delta(a: string[], b: string[]): { added: Set<number>; removed: Set<num
 
 // Word highlights only where they help: lines of a sensible length, in changes of a sensible size.
 const WORDS_MAX_LINE = 400
-const WORDS_MAX_CHANGE = 60
+export const WORDS_MAX_CHANGE = 60
 
 export function wordSpans(a: string, b: string): [Span[], Span[]] | null {
   if (a.length > WORDS_MAX_LINE || b.length > WORDS_MAX_LINE) return null

@@ -2,8 +2,19 @@
 // Found by git's --color-moved walk (diff.c, mark_color_as_moved) over Zimam's own diffs, and kept only where the move
 // is sure: the moved region spans 2 or more lines, and holds at least 20 letters and digits in lines that appear exactly
 // once among all the old texts and once among all the new ones. A region joins blocks that carry on the same run after
-// up to 3 edited lines, so a moved function with an edit inside it is one move "with changes".
-import { changeAt, markWords, squeezeSpace, pairsOf, wordSpans, type FileDiff, type Line, type Span } from '@/lib/diff'
+// up to 3 edited lines, so a moved function with an edit inside it is one move "with changes". A change with so many of
+// one line that the walk would keep the page busy shows no moves.
+import {
+  changeAt,
+  markWords,
+  squeezeSpace,
+  pairsOf,
+  wordSpans,
+  WORDS_MAX_CHANGE,
+  type FileDiff,
+  type Line,
+  type Span,
+} from '@/lib/diff'
 
 /** One end of a move: its lines on one side of a file, old numbers for the removed end, new for the added. */
 export interface MoveEnd {
@@ -49,18 +60,29 @@ const BLOCK_MIN_ALNUM = 20
 const SURE_MIN_ALNUM = 20
 /** The most edited lines in a row inside a move. */
 const MAX_GAP = 3
+/**
+ * The most steps finding the moves may take, each a twin run carried on or started. Pull requests of a few thousand
+ * changed lines take under half a million; this many take about a tenth of a second.
+ */
+const MAX_STEPS = 4_000_000
 const ALNUM = /[\p{L}\p{N}]/gu
 const alnumOf = (text: string) => text.match(ALNUM)?.length ?? 0
 const tally = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1)
 
 const indentOf = (text: string) => /^\s*/.exec(text)![0].length
 const shift = (list: Span[], by: number) => list.map((span) => ({ from: span.from + by, to: span.to + by }))
-/** Word marks for an edited line in a move and its twin, leaving out the indentation a move often changes. */
-function movedSpans(old: string, next: string): [Span[], Span[]] | null {
+/**
+ * Word marks for an edited line in a move and its twin, by their text past the indentation: a move found without
+ * indentation often changed it, and its marks leave it out. Where indentation counts, a change in it is marked whole.
+ */
+function movedSpans(old: string, next: string, bare: boolean): [Span[], Span[]] | null {
   const a = indentOf(old)
   const b = indentOf(next)
   const spans = wordSpans(old.slice(a), next.slice(b))
-  return spans && [shift(spans[0], a), shift(spans[1], b)]
+  if (!spans) return null
+  const indent = !bare && old.slice(0, a) !== next.slice(0, b)
+  const marked = (list: Span[], by: number) => [...(indent && by ? [{ from: 0, to: by }] : []), ...shift(list, by)]
+  return [marked(spans[0], a), marked(spans[1], b)]
 }
 
 /** A changed line of the whole change, or a break between changes. */
@@ -133,20 +155,21 @@ function untaken(parts: Part[], taken: (at: number) => boolean): Part[][] {
 /**
  * The whole change as git reads it: each file's removed and added lines, broken by what's the same. Anchors are lines
  * whose text is there once in all the old texts and once in all the new ones. A file's lines compare as its diff
- * compared them: without white space, or with it and their line ends.
+ * compared them: without white space, but for indentation where it counts, or with it and their line ends.
  */
 function sequenceOf(files: MoveInput[]) {
   const seq: Entry[] = []
   const olds = new Map<string, number>()
   const news = new Map<string, number>()
-  files.forEach(({ path, diff }, file) => {
-    const indented = INDENTED.test(path)
-    const keyOf = ({ text, cr, noEnd }: Line) =>
-      !diff.ignoreSpace
-        ? `${text}${cr ? '\r' : ''}${noEnd ? '\n' : ''}`
-        : indented
-          ? text.slice(0, indentOf(text)) + squeezeSpace(text)
-          : squeezeSpace(text)
+  // Whether each file's lines compare without their indentation, which their word marks then leave out too.
+  const bare = files.map(({ path, diff }) => diff.ignoreSpace && !INDENTED.test(path))
+  files.forEach(({ diff }, file) => {
+    // A line of spaces is blank, wherever indentation counts.
+    const keyOf = ({ text, cr, noEnd }: Line) => {
+      if (!diff.ignoreSpace) return `${text}${cr ? '\r' : ''}${noEnd ? '\n' : ''}`
+      const squeezed = squeezeSpace(text)
+      return bare[file] || !squeezed ? squeezed : text.slice(0, indentOf(text)) + squeezed
+    }
     seq.push({ kind: 'ctx' })
     diff.lines.forEach((line, index) => {
       const key = keyOf(line)
@@ -162,11 +185,16 @@ function sequenceOf(files: MoveInput[]) {
   })
   const lineAt = (at: number) => seq[at] as Changed
   const anchor = (at: number) => olds.get(lineAt(at).key) === 1 && news.get(lineAt(at).key) === 1
-  return { seq, lineAt, anchor }
+  return { seq, lineAt, anchor, bare }
 }
 
-/** git's walk, over the whole change: the added blocks whose lines match a run of removed ones. */
-function walk(seq: Entry[]): Block[] {
+/** What finding the moves may still take, in steps. */
+interface Budget {
+  steps: number
+}
+
+/** git's walk, over the whole change: the added blocks whose lines match a run of removed ones. Null past the budget. */
+function walk(seq: Entry[], budget: Budget): Block[] | null {
   const dels = new Map<string, number[]>()
   const adds = new Map<string, number[]>()
   seq.forEach((entry, at) => {
@@ -183,7 +211,8 @@ function walk(seq: Entry[]): Block[] {
   let kind: 'del' | 'add' | null = null
   let last: { start: number }[] = []
 
-  // A block too short of letters and digits isn't kept, and the walk starts again from its second line. A removed
+  // A block too short of letters and digits isn't kept, and the walk starts again from its second line, but for one
+  // that ended at a line no run can carry on to: a walk started inside it would end there too, with fewer. A removed
   // block is walked as git does, for where the walk goes on from, but only added ones are kept.
   const close = (end: number) => {
     let count = 0
@@ -196,16 +225,14 @@ function walk(seq: Entry[]): Block[] {
 
   for (let n = 0; n < seq.length; n++) {
     const line = seq[n]
-    let match = line.kind === 'add' ? dels.get(line.key) : line.kind === 'del' ? adds.get(line.key) : undefined
+    const match = line.kind === 'add' ? dels.get(line.key) : line.kind === 'del' ? adds.get(line.key) : undefined
     if (runs.length && (!match || line.kind !== kind)) {
-      if (!close(n) && length > 1) {
-        match = undefined
-        n -= length
-      }
+      close(n)
       runs = []
       length = 0
     }
     if (!match) continue
+    if ((budget.steps -= runs.length) < 0) return null
     const { key } = line as Changed
     const before = runs
     runs = []
@@ -217,6 +244,7 @@ function walk(seq: Entry[]): Block[] {
       const kept = close(n)
       if (!kept && length > 1) n -= length
       else {
+        if ((budget.steps -= match.length) < 0) return null
         runs = match.map((at) => ({ at, start: at }))
         kind = (line as Changed).kind
       }
@@ -231,10 +259,13 @@ function walk(seq: Entry[]): Block[] {
   return blocks
 }
 
-/** The moves across the files given, by path. A file without any isn't in it. */
+/** The moves across the files given, by path. A file without any isn't in it; past the budget, no file is. */
 export function findMoves(files: MoveInput[]): Map<string, FileMoves> {
   const sorted = files.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-  const { seq, lineAt, anchor } = sequenceOf(sorted)
+  const { seq, lineAt, anchor, bare } = sequenceOf(sorted)
+  const budget: Budget = { steps: MAX_STEPS }
+  const blocks = walk(seq, budget)
+  if (!blocks) return new Map()
 
   // Runs: lines of one kind, one after another. A block carries on another, from twin `pa` to twin `pb`, when both
   // sides continue the same run after up to MAX_GAP edited lines.
@@ -247,7 +278,7 @@ export function findMoves(files: MoveInput[]): Map<string, FileMoves> {
   }
   const joins = (a: Block, pa: number, b: Block, pb: number) => {
     const gapAdd = b.from - a.to
-    const gapDel = pb - twinEnd({ ...a, twin: pa })
+    const gapDel = pb - (pa + a.to - a.from)
     return (
       runOf[a.from] === runOf[b.from] &&
       runOf[pa] === runOf[pb] &&
@@ -260,24 +291,41 @@ export function findMoves(files: MoveInput[]): Map<string, FileMoves> {
 
   // Regions: each added block joins the one before when it carries on one of the twin runs the region could still
   // have. Each keeps the twins it could have, and the region takes one run through them all, from its end.
-  const regions: { block: Block; twins: number[] }[][] = []
-  for (const block of walk(seq)) {
+  type Joined = { block: Block; twins: number[] }
+  /**
+   * A block's twins that carry on one of the block before's, each from up to MAX_GAP lines past it. Both lists are in
+   * the sequence's order, so the block before's are passed over once.
+   */
+  const carrying = (before: Joined, block: Block) => {
+    const length = before.block.to - before.block.from
+    const twins: number[] = []
+    let at = 0
+    for (const pb of block.partners) {
+      while (at < before.twins.length && before.twins[at] < pb - length - MAX_GAP) at++
+      for (let k = at; k < before.twins.length && before.twins[k] <= pb - length; k++)
+        if (joins(before.block, before.twins[k], block, pb)) {
+          twins.push(pb)
+          break
+        }
+    }
+    return twins
+  }
+  const regions: Joined[][] = []
+  for (const block of blocks) {
     const before = regions.at(-1)?.at(-1)
-    const twins = before
-      ? block.partners.filter((pb) => before.twins.some((pa) => joins(before.block, pa, block, pb)))
-      : []
+    const twins = before ? carrying(before, block) : []
     if (twins.length) regions.at(-1)!.push({ block, twins })
     else regions.push([{ block, twins: block.partners }])
   }
-  const partsOf = (region: (typeof regions)[number]) => {
+  const partsOf = (region: Joined[]) => {
     const parts: Part[] = []
     for (let n = region.length - 1; n >= 0; n--) {
       const { block, twins } = region[n]
-      const next = parts[0]
+      const next = parts.at(-1)
       const twin = next ? twins.find((pa) => joins(block, pa, region[n + 1].block, next.twin))! : twins[0]
-      parts.unshift({ from: block.from, to: block.to, twin })
+      parts.push({ from: block.from, to: block.to, twin })
     }
-    return parts
+    return parts.toReversed()
   }
 
   // Each moved line's mark, and the word marks of the lines in moves, by their place in the sequence.
@@ -298,8 +346,11 @@ export function findMoves(files: MoveInput[]): Map<string, FileMoves> {
       const added = { from: parts[0].from, to: last.to }
       const removed = { from: parts[0].twin, to: twinEnd(last) }
 
-      // Moved lines have nothing to mark. Edited ones, between the parts, pair in order with the other side's.
-      let changed = false
+      // Moved lines have nothing to mark. Edited ones, between the parts, pair in order with the other side's, and are
+      // marked word by word where a change of as many lines would be.
+      const edited = Math.max(added.to - added.from, removed.to - removed.from) - count
+      const changed = edited > 0
+      const worded = edited <= WORDS_MAX_CHANGE
       parts.forEach((part, n) => {
         for (let at = part.from; at < part.to; at++) {
           words.set(at, null)
@@ -309,11 +360,13 @@ export function findMoves(files: MoveInput[]): Map<string, FileMoves> {
         if (!next) return
         const gapAdd = next.from - part.to
         const gapDel = next.twin - twinEnd(part)
-        if (gapAdd || gapDel) changed = true
         for (let k = 0; k < Math.max(gapAdd, gapDel); k++) {
           const add = k < gapAdd ? part.to + k : null
           const del = k < gapDel ? twinEnd(part) + k : null
-          const spans = add !== null && del !== null ? movedSpans(lineAt(del).text, lineAt(add).text) : null
+          const spans =
+            worded && add !== null && del !== null
+              ? movedSpans(lineAt(del).text, lineAt(add).text, bare[lineAt(del).file] && bare[lineAt(add).file])
+              : null
           if (add !== null) words.set(add, spans?.[1] ?? null)
           if (del !== null) words.set(del, spans?.[0] ?? null)
         }

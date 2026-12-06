@@ -42,6 +42,19 @@ const TOTAL = [
 ]
 const START = ['import { readFile } from "node:fs/promises"', 'export const settingsPath = "settings.json"']
 
+// Many of one line on both sides, as in a JSON fixture or a test's assertions: each could be the twin of each.
+const fixture = (lines: string[]) => text('[', ...lines, '  null', ']')
+const EMPTY = Array<string>(1000).fill('  {},')
+const calls = (path: string) =>
+  Array.from({ length: 1000 }, (_, n) => [`await get("${path}/${n}")`, 'expect(response.status).toBe(200)']).flat()
+
+// Moved lines, each with 3 edited ones after it but the last.
+const settings = (edits: number, value: number) =>
+  Array.from({ length: edits / 3 + 1 }, (_, n) => [
+    `export const setting${n} = readSetting("setting-${n}")`,
+    ...(n < edits / 3 ? [1, 2, 3].map((k) => `limits.at${n}x${k} = ${value}`) : []),
+  ]).flat()
+
 describe('findMoves', () => {
   it('finds a block moved to another file, and marks each end with the other', () => {
     const { found, moves } = movesIn({
@@ -231,6 +244,37 @@ describe('findMoves', () => {
     expect(marked('a.ts', 'del', before)).toEqual([])
   })
 
+  it('marks a change of indentation inside a move where it counts: in Python, or with white space shown', () => {
+    // Sending the receipt left the `if`: an edit as much as a changed word.
+    const before = [
+      'def finalize_order(order):',
+      '    charge_credit_card(order)',
+      '    ',
+      '    if order.requires_receipt:',
+      '        audit_receipt_request(order)',
+      '        send_receipt_email(order)',
+      '    record_order_completion(order)',
+      '    return order.identifier',
+    ]
+    // And an editor took the spaces off the blank line.
+    const after = before.with(2, '').with(5, '    send_receipt_email(order)')
+    const change = (ext: string): Change => ({
+      [`a.${ext}`]: [text('import os', ...before), text('import os')],
+      [`b.${ext}`]: [null, text(...after)],
+    })
+    for (const ignoreSpace of [true, false]) {
+      const { moves, marked } = movesIn(change('py'), ignoreSpace)
+      expect(moves).toEqual(['a.py old 2–9 → b.py new 1–8 ±'])
+      expect(marked('a.py', 'del', before[5])).toEqual(['        '])
+      expect(marked('b.py', 'add', after[5])).toEqual(['    '])
+      // A blank line is blank whatever spaces it holds, unless white space is shown.
+      expect(marked('a.py', 'del', before[2])).toEqual(ignoreSpace ? null : ['    '])
+    }
+    expect(movesIn(change('ts'), false).marked('b.ts', 'add', after[5])).toEqual(['    '])
+    // Where it doesn't count, the line moved as it was.
+    expect(movesIn(change('ts')).moves).toEqual(['a.ts old 2–9 → b.ts new 1–8'])
+  })
+
   it('pairs the rest of a change anew without its moved lines, for its word marks', () => {
     const { moves, marked } = movesIn({
       'a.ts': [text(...START, ...TOTAL, 'const discount = 0.1'), text(...START, 'const discount = 0.2')],
@@ -253,5 +297,51 @@ describe('findMoves', () => {
   it('takes a change of line ends alone for no move, with spacing shown', () => {
     const crlf = TOTAL.map((line) => `${line}\r`)
     expect(movesIn({ 'a.ts': [text(...crlf), text(...TOTAL)] }, false).moves).toEqual([])
+  })
+
+  it.each([
+    [
+      'a long run of one line, walked once',
+      { 'a.json': [fixture(EMPTY), fixture([])], 'b.json': [fixture([]), fixture(EMPTY)] },
+    ],
+    [
+      'blocks that could each be the twin of any other, joined in time',
+      { 'a.test.ts': [text(...calls('/old')), null], 'b.test.ts': [null, text(...calls('/new'))] },
+    ],
+  ] as [string, Change][])(
+    'finds the moves beside many of one line: %s',
+    (_, change) => {
+      expect(movesIn({ ...change, ...split('ship.ts', 'total.ts') }).moves).toEqual([
+        'all.ts old 1–6 → total.ts new 1–6',
+        'all.ts old 7–11 → ship.ts new 1–5',
+      ])
+    },
+    // Each takes under a tenth of a second; trying every twin against every twin of the block before took seconds.
+    1000,
+  )
+
+  it('stops at its budget of steps, showing no moves, where the walk would keep the page busy', () => {
+    // The run of `{},` ends at a line the other side has too, so the walk starts again from each of its lines.
+    const named = '  {"name": "the first entry of the list"},'
+    const { moves } = movesIn({
+      'a.json': [fixture([...EMPTY, named]), fixture([])],
+      'b.json': [fixture([]), fixture([named, ...EMPTY])],
+      ...split('ship.ts', 'total.ts'),
+    })
+    expect(moves).toEqual([])
+  })
+
+  it('marks the words edited in a move only where a change of as many lines would have them: up to 60', () => {
+    for (const [edits, marked] of [
+      [60, ['20']],
+      [63, null],
+    ] as const) {
+      const found = movesIn({
+        'a.ts': [text(...settings(edits, 10)), null],
+        'b.ts': [null, text(...settings(edits, 20))],
+      })
+      expect(found.moves).toEqual([`a.ts old 1–${(edits * 4) / 3 + 1} → b.ts new 1–${(edits * 4) / 3 + 1} ±`])
+      expect(found.marked('b.ts', 'add', 'limits.at0x1 = 20')).toEqual(marked)
+    }
   })
 })
