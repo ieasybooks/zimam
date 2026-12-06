@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import { exportSettings, importSettings, settings } from '@/stores/settings'
 
@@ -181,5 +182,26 @@ describe('settings at load', () => {
     expect(loaded.activeWorkspaceId).toBe('b')
     expect(loaded.workspaces[0].views).toEqual([{ id: 'v', query: '' }])
     expect(JSON.parse(localStorage.getItem('zimam:settings')!).activeWorkspaceId).toBe('a')
+  })
+})
+
+describe('settings another tab saved', () => {
+  it('keep what it changed when this tab changes something else before hearing of it', async () => {
+    localStorage.clear()
+    vi.resetModules()
+    const tab = (await import('@/stores/settings')).settings
+    tab.density = 'compact'
+    await nextTick()
+    // The other tab hides bots' posts. The browser hasn't told this tab yet, which changes its theme.
+    const theirs = JSON.stringify({ ...JSON.parse(localStorage.getItem('zimam:settings')!), bots: 'hide' })
+    localStorage.setItem('zimam:settings', theirs)
+    tab.theme = 'dark'
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('zimam:settings')!)).toMatchObject({ bots: 'hide', theme: 'dark' })
+    expect(tab.bots).toBe('hide')
+    // The browser tells it at last, of what's older now than what's stored.
+    globalThis.dispatchEvent(new StorageEvent('storage', { key: 'zimam:settings', newValue: theirs }))
+    await nextTick()
+    expect(tab).toMatchObject({ bots: 'hide', theme: 'dark' })
   })
 })

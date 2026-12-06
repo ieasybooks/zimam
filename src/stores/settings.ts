@@ -172,9 +172,26 @@ export const postShown = (author: { bot: boolean } | null | undefined) => postLo
 // different workspaces open.
 let known = stored
 
+function storedNow() {
+  try {
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return known
+  }
+}
+
 function save() {
+  if (JSON.stringify(settings) === known) return
+  // Another tab saved before this one heard of it: what it changed that this tab didn't stays. The workspace this tab
+  // has open is its own.
+  const now = storedNow()
+  const theirs = now === known ? null : read(now)
+  const before = read(known)
+  if (theirs && before)
+    for (const key of Object.keys(theirs) as (keyof Settings)[])
+      if (key !== 'activeWorkspaceId' && JSON.stringify(settings[key]) === JSON.stringify(before[key]))
+        Object.assign(settings, { [key]: theirs[key] })
   const json = JSON.stringify(settings)
-  if (json === known) return
   known = json
   try {
     localStorage.setItem(STORAGE_KEY, json)
@@ -198,10 +215,11 @@ if (picked) settings.activeWorkspaceId = picked.id
 
 watch(settings, save, { deep: true })
 
-// Another tab saved its settings: take them, but keep the workspace this tab has open.
+// Another tab saved its settings: take them, but keep the workspace this tab has open. They're read as stored now: the
+// event's may be older than what this tab wrote since.
 globalThis.addEventListener?.('storage', (event) => {
   if (event.key !== STORAGE_KEY) return
-  const next = read(event.newValue)
+  const next = read(storedNow())
   if (!next) return
   Object.assign(settings, { ...next, activeWorkspaceId: settings.activeWorkspaceId })
   known = JSON.stringify(settings)
