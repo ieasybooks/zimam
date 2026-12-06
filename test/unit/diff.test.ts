@@ -147,4 +147,16 @@ describe('splitRows', () => {
       [null, 'D', null, 5],
     ])
   })
+
+  it('gives lines kept apart, as moved ones, rows of their own, and pairs the rest without them', () => {
+    const { lines } = diffFiles({ old: 'x\na\nb\nc\n', new: 'x\nB\nC\nD\n' })
+    const rows = splitRows(lines, 0, lines.length, new Set([5, 2]))
+    expect(rows.map((row) => [row.left?.text ?? null, row.right?.text ?? null, row.start])).toEqual([
+      ['x', 'x', false],
+      ['a', 'B', true],
+      ['b', null, false],
+      [null, 'C', false],
+      ['c', 'D', false],
+    ])
+  })
 })

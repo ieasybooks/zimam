@@ -21,6 +21,8 @@ export interface Line {
   seen: boolean | null
   /** A changed line that is its side's last, without a line end after it. */
   noEnd?: true
+  /** A line with a carriage return before its end, as a Windows line end has, which its text leaves out. */
+  cr?: true
 }
 
 export interface FileDiff {
@@ -32,6 +34,8 @@ export interface FileDiff {
   deletions: number
   /** Too many changes to diff line by line in time: shown as all removed, then all added. */
   rewritten: boolean
+  /** Whether changes in white space alone were left out. */
+  ignoreSpace: boolean
 }
 
 // Lines keep a Windows line end for the comparison, so a file that only changed its line ends shows as changed, but a
@@ -44,21 +48,22 @@ const splitLines = (text: string) => {
   else lines[lines.length - 1] += NO_END
   return lines
 }
-const textOf = (line: string) => {
-  const text = line.endsWith(NO_END) ? line.slice(0, -1) : line
-  return text.endsWith('\r') ? text.slice(0, -1) : text
+/** A line's text, and whether a carriage return before its end was left out of it. */
+const lineOf = (line: string): Pick<Line, 'text' | 'cr'> => {
+  const body = line.endsWith(NO_END) ? line.slice(0, -1) : line
+  return body.endsWith('\r') ? { text: body.slice(0, -1), cr: true } : { text: body }
 }
 
 // Ignoring white space ignores the last line end too.
-const normalize = (line: string) => line.replace(NO_END, '').trim().replace(/\s+/g, ' ')
+export const squeezeSpace = (line: string) => line.replace(NO_END, '').trim().replace(/\s+/g, ' ')
 
 type Op = { kind: LineKind; count: number }
 
 // jsdiff's Myers diff is quadratic in the edit size, so the common start and end are taken off first, and a diff that
 // runs too long is given up on.
 function lineOps(a: string[], b: string[], ignoreSpace: boolean): Op[] | null {
-  const ka = ignoreSpace ? a.map(normalize) : a
-  const kb = ignoreSpace ? b.map(normalize) : b
+  const ka = ignoreSpace ? a.map(squeezeSpace) : a
+  const kb = ignoreSpace ? b.map(squeezeSpace) : b
   let start = 0
   while (start < ka.length && start < kb.length && ka[start] === kb[start]) start++
   let end = 0
@@ -101,9 +106,9 @@ function delta(a: string[], b: string[]): { added: Set<number>; removed: Set<num
 
 // Word highlights only where they help: lines of a sensible length, in changes of a sensible size.
 const WORDS_MAX_LINE = 400
-const WORDS_MAX_CHANGE = 60
+export const WORDS_MAX_CHANGE = 60
 
-function wordSpans(a: string, b: string): [Span[], Span[]] | null {
+export function wordSpans(a: string, b: string): [Span[], Span[]] | null {
   if (a.length > WORDS_MAX_LINE || b.length > WORDS_MAX_LINE) return null
   const parts = diffWordsWithSpace(a, b)
   const left: Span[] = []
@@ -124,6 +129,51 @@ function wordSpans(a: string, b: string): [Span[], Span[]] | null {
   // Lines that share almost nothing read better whole.
   if (same < Math.min(a.length, b.length) * 0.4) return null
   return [left, right]
+}
+
+/** A change's removed and added lines that face each other, by index: one of a pair may be missing. */
+export type Pair = [del: number | null, add: number | null]
+/** Lines kept apart, by index. */
+export type Apart = { has(index: number): boolean }
+
+/** A change's removed lines from `at`, then its added ones, by index, and where the change ends. */
+export function changeAt(lines: Line[], at: number, to = lines.length) {
+  const dels: number[] = []
+  const adds: number[] = []
+  while (at < to && lines[at].kind === 'del') dels.push(at++)
+  while (at < to && lines[at].kind === 'add') adds.push(at++)
+  return { dels, adds, end: at }
+}
+
+/**
+ * How a change's removed and added lines face each other: in order, but for those kept apart, as moved lines, which
+ * face nothing.
+ */
+export function pairsOf(dels: number[], adds: number[], apart?: Apart): Pair[] {
+  const pairs: Pair[] = []
+  let d = 0
+  let a = 0
+  while (d < dels.length || a < adds.length) {
+    const del = dels[d]
+    const add = adds[a]
+    if (del !== undefined && (add === undefined || apart?.has(del))) pairs.push([dels[d++], null])
+    else if (add !== undefined && (del === undefined || apart?.has(add))) pairs.push([null, adds[a++]])
+    else pairs.push([dels[d++], adds[a++]])
+  }
+  return pairs
+}
+
+/** Marks the words that changed in the lines that face each other, in a change of a sensible size. */
+export function markWords(lines: Line[], pairs: Pair[]) {
+  const sides = [0, 1].map((side) => pairs.filter((pair) => pair[side] !== null).length)
+  if (sides.some((count) => count > WORDS_MAX_CHANGE)) return
+  for (const [del, add] of pairs) {
+    if (del === null || add === null) continue
+    const spans = wordSpans(lines[del].text, lines[add].text)
+    if (!spans) continue
+    lines[del] = { ...lines[del], words: spans[0] }
+    lines[add] = { ...lines[add], words: spans[1] }
+  }
 }
 
 export interface DiffInput {
@@ -162,47 +212,42 @@ export function diffFiles({ old, new: next, ignoreSpace = false, visited }: Diff
   const pushDel = () => {
     const number = ++ia
     const seen = visited === undefined ? null : goneAtVisit ? goneAtVisit.has(number) : false
-    const line: Line = { kind: 'del', old: number, new: null, text: textOf(a[number - 1]), words: null, seen }
+    const line: Line = { kind: 'del', old: number, new: null, ...lineOf(a[number - 1]), words: null, seen }
     if (a[number - 1].endsWith(NO_END)) line.noEnd = true
     lines.push(line)
     deletions++
-    return line
   }
   const pushAdd = () => {
     const number = ++ib
     const seen = visited === undefined ? null : sinceVisit ? !sinceVisit.added.has(number) : false
-    const line: Line = { kind: 'add', old: null, new: number, text: textOf(b[number - 1]), words: null, seen }
+    const line: Line = { kind: 'add', old: null, new: number, ...lineOf(b[number - 1]), words: null, seen }
     if (b[number - 1].endsWith(NO_END)) line.noEnd = true
     lines.push(line)
     additions++
-    return line
   }
   for (let index = 0; index < ops.length; index++) {
     const op = ops[index]
     if (op.kind === 'same') {
       for (let n = 0; n < op.count; n++) {
-        lines.push({ kind: 'same', old: ia + 1, new: ib + 1, text: textOf(b[ib]), words: null, seen: null })
+        lines.push({ kind: 'same', old: ia + 1, new: ib + 1, ...lineOf(b[ib]), words: null, seen: null })
         ia++
         ib++
       }
       continue
     }
     if (lines.at(-1)?.kind !== 'del' || op.kind === 'del') changes.push(lines.length)
-    const made = Array.from({ length: op.count }, op.kind === 'del' ? pushDel : pushAdd)
+    const start = lines.length
+    for (let n = 0; n < op.count; n++) (op.kind === 'del' ? pushDel : pushAdd)()
     const nextOp = ops[index + 1]
     if (op.kind === 'del' && nextOp?.kind === 'add') {
-      const dels = made
-      const adds = Array.from({ length: nextOp.count }, pushAdd)
-      if (dels.length <= WORDS_MAX_CHANGE && adds.length <= WORDS_MAX_CHANGE) {
-        for (let n = 0; n < Math.min(dels.length, adds.length); n++) {
-          const spans = wordSpans(dels[n].text, adds[n].text)
-          if (spans) [dels[n].words, adds[n].words] = spans
-        }
-      }
+      const dels = Array.from({ length: op.count }, (_, n) => start + n)
+      const adds = Array.from({ length: nextOp.count }, (_, n) => start + op.count + n)
+      for (let n = 0; n < nextOp.count; n++) pushAdd()
+      markWords(lines, pairsOf(dels, adds))
       index++
     }
   }
-  return { lines, changes, additions, deletions, rewritten }
+  return { lines, changes, additions, deletions, rewritten, ignoreSpace }
 }
 
 /** A run of lines shown, or a run of unchanged ones folded away. */
@@ -275,33 +320,33 @@ export interface SplitRow {
   rightAt: number | null
   /** The index of the row's first line, for keys and folding. */
   at: number
+  /** The row is a change's first. */
+  start: boolean
 }
 
-export function splitRows(lines: Line[], from: number, to: number): SplitRow[] {
+/** A change's lines kept `apart`, as moved ones, take a row of their own rather than face the other side's line. */
+export function splitRows(lines: Line[], from: number, to: number, apart?: Apart): SplitRow[] {
   const rows: SplitRow[] = []
   let index = from
   while (index < to) {
     const line = lines[index]
     if (line.kind === 'same') {
-      rows.push({ left: line, right: line, leftAt: index, rightAt: index, at: index })
+      rows.push({ left: line, right: line, leftAt: index, rightAt: index, at: index, start: false })
       index++
       continue
     }
-    const dels: number[] = []
-    const adds: number[] = []
-    while (index < to && lines[index].kind === 'del') dels.push(index++)
-    while (index < to && lines[index].kind === 'add') adds.push(index++)
-    for (let n = 0; n < Math.max(dels.length, adds.length); n++) {
-      const leftAt = dels[n] ?? null
-      const rightAt = adds[n] ?? null
+    const { dels, adds, end } = changeAt(lines, index, to)
+    index = end
+    pairsOf(dels, adds, apart).forEach(([leftAt, rightAt], n) =>
       rows.push({
         left: leftAt === null ? null : lines[leftAt],
         right: rightAt === null ? null : lines[rightAt],
         leftAt,
         rightAt,
-        at: leftAt ?? rightAt,
-      })
-    }
+        at: (leftAt ?? rightAt)!,
+        start: n === 0,
+      }),
+    )
   }
   return rows
 }

@@ -586,6 +586,13 @@
     "whitespaceHelp": "Hide changes in spacing alone",
     "changesFailed": "Couldn't read the changed files.",
     "end": "That's every file.",
+    "moved": {
+      "from": "Moved from {where}",
+      "fromChanged": "Moved with changes from {where}",
+      "to": "Moved to {where}",
+      "toChanged": "Moved with changes to {where}",
+      "lines": "lines {range}"
+    },
     "noEnd": "No newline at end of file",
     "capped": "GitHub lists only the first 3,000 files of a pull request, and this one changes {n}.",
     "cappedMaybe": "GitHub lists only the first 3,000 files of a pull request, and this one may change more.",

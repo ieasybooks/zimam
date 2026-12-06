@@ -6,9 +6,14 @@ import FoldingHeader from '@/components/pull/FoldingHeader.vue'
 import { reveal, scroller } from '@/components/pull/navigation'
 import { i18n } from '@/locale'
 
-// jsdom has no media queries, and no `inert` to say whether the attribute is there, as a browser's does.
+// jsdom has no media queries, no sizes to watch, and no `inert` to say whether the attribute is there, as a browser's
+// does.
 vi.hoisted(() => {
   globalThis.matchMedia = () => ({ matches: false, addEventListener: () => {} }) as unknown as MediaQueryList
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
   Object.defineProperty(HTMLElement.prototype, 'inert', {
     get(this: HTMLElement) {
       return this.hasAttribute('inert')
