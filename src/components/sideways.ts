@@ -1,7 +1,8 @@
 // A sideways swipe on a trackpad: over the page, the browser goes back or forward with it. Over a box wider than it
 // shows, as code, a post's code block or a row of chips, the box takes it, and the browser mustn't turn a swipe that
-// runs into the box's end into Back. Every part with such a box has keepSideways take its wheel, or asks sidewaysAt, as
-// a split diff scrolling by hand.
+// runs into the box's end into Back. The page has its say only as a swipe starts: once it lets a box take one, the rest
+// of it can't be stopped. So such a box has an overscroll-behavior-x of `contain`, which keeps in it a swipe that
+// reaches its end, and its part has keepSideways take its wheel, or asks sidewaysAt, as a split diff scrolling by hand.
 
 /** A wheel's sideways move: its horizontal delta, or a vertical one with Shift, which turns it sideways. 0 otherwise. */
 export const sidewaysDelta = (event: WheelEvent) =>

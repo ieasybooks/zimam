@@ -371,6 +371,7 @@ body {
     direction: ltr;
     text-align: left;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     padding: 0.75rem 1rem;
     border: 1px solid var(--ui-border);
     border-radius: 8px;
@@ -452,6 +453,7 @@ body {
     width: max-content;
     max-width: 100%;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     border-collapse: collapse;
     font-size: 0.8125rem;
   }

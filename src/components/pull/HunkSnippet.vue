@@ -17,7 +17,11 @@ const lines = computed(() =>
 </script>
 
 <template>
-  <div class="diff-code overflow-x-auto border-b border-default py-1" dir="ltr" @wheel="keepSideways">
+  <div
+    class="diff-code overflow-x-auto overscroll-x-contain border-b border-default py-1"
+    dir="ltr"
+    @wheel="keepSideways"
+  >
     <div
       v-for="(line, index) in lines"
       :key="index"

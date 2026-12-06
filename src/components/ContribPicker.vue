@@ -223,7 +223,7 @@ const lastOpened = (entry: Contribution) =>
           </UDropdownMenu>
         </div>
         <div
-          class="-mx-3 flex [scrollbar-width:none] items-center gap-2 overflow-x-auto px-3 *:shrink-0 sm:flex-wrap sm:overflow-visible"
+          class="-mx-3 flex [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain px-3 *:shrink-0 sm:flex-wrap sm:overflow-visible"
           @wheel="keepSideways"
         >
           <ChoiceGroup

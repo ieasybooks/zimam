@@ -567,7 +567,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
       <div
         v-else-if="ready"
         class="@container"
-        :class="!wrap && mode === 'unified' && 'overflow-x-auto'"
+        :class="!wrap && mode === 'unified' && 'overflow-x-auto overscroll-x-contain'"
         dir="ltr"
         @wheel="onWheel"
       >
@@ -597,11 +597,11 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
           :style="digits"
         >
           <span />
-          <div ref="barOld" class="overflow-x-auto" @scroll="shift('old', $event)">
+          <div ref="barOld" class="overflow-x-auto overscroll-x-contain" @scroll="shift('old', $event)">
             <div class="diff-span h-px" :style="{ '--longest': longest.old }" />
           </div>
           <span />
-          <div ref="barNew" class="overflow-x-auto" @scroll="shift('new', $event)">
+          <div ref="barNew" class="overflow-x-auto overscroll-x-contain" @scroll="shift('new', $event)">
             <div class="diff-span h-px" :style="{ '--longest': longest.new }" />
           </div>
         </div>
