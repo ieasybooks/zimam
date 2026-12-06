@@ -43,7 +43,7 @@ vi.mock('@/stores/pull', async (original) => {
 })
 vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
-  readCheckRuns: async () => ({ total: 0, runs: [] }),
+  readCheckRuns: async () => ({ unread: 0, runs: [] }),
 }))
 
 const REF = { repo: 'acme/web', number: 1 }

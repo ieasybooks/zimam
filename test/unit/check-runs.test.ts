@@ -45,7 +45,7 @@ const synced = () => {
 }
 
 const runs = (state: RunState, ...more: [string, RunState][]): Runs => ({
-  total: 1 + more.length,
+  unread: 0,
   runs: [['test', state] as [string, RunState], ...more].map(([name, each]) => ({
     name,
     detail: null,

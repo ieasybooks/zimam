@@ -93,7 +93,7 @@ export const parts = computed(() => {
     commits: { ...none, count: current?.commitCount ?? null, fresh: fresh?.commits ?? 0 },
     checks: {
       ...none,
-      count: runs.value?.total ?? null,
+      count: runs.value?.runs.length ?? null,
       fresh: 0,
       alert: checks && checks !== 'success' ? CHECK_LOOKS[checks] : null,
     },

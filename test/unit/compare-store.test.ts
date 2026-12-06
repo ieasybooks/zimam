@@ -50,9 +50,9 @@ vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
   readCommitRuns: async (_gh: unknown, repo: string, oid: string) => {
     github.runReads.push(`${repo}@${oid}`)
-    return { total: 0, runs: [] }
+    return { unread: 0, runs: [] }
   },
-  readCheckRuns: async () => ({ total: 0, runs: [] }),
+  readCheckRuns: async () => ({ unread: 0, runs: [] }),
 }))
 
 // Each test compares a branch of its own, opened as a pull request of its own: what the reader saw of one stays.
