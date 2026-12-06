@@ -413,7 +413,7 @@ function finish() {
             v-if="viewer"
             color="neutral"
             size="lg"
-            :disabled="!checked || !picked.length || unpicked"
+            :disabled="!checked || !picked.length || unpicked || adding"
             :label="workspace ? t('setup.save') : t('setup.open')"
             trailing-icon="i-octicon-arrow-right-16"
             :ui="{ base: 'h-11 px-5', trailingIcon: 'rtl:rotate-180' }"
