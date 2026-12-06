@@ -21,14 +21,13 @@ import { fileFilter } from '@/components/pull/parts'
 import { filter, foldAll, groups, isFolded, ownRow, toggleFold, type Folder } from '@/components/pull/tree'
 import { formatNumber } from '@/locale'
 import {
-  allViewed,
   canTick,
   freshFile,
   textsDone,
   textsTotal,
   threadsByPath,
   toggleViewed,
-  viewedState,
+  viewedPressed,
   awaitingAreas,
   headed,
   type PullFile,
@@ -38,15 +37,22 @@ import {
 const { t } = useI18n()
 
 /** A row: a section's group, a folder or a file, with the files it stands for and whether they're all viewed, or some of them. */
-type Row = { key: string; name: string; depth: number; files: PullFile[]; viewed: boolean; partly: boolean } & (
+type Row = {
+  key: string
+  name: string
+  depth: number
+  files: PullFile[]
+  viewed: boolean
+  pressed: boolean | 'mixed'
+} & (
   | { kind: 'group'; id: string; section: Section }
   | { kind: 'folder'; id: string; path: string; section: Section | null }
   | { kind: 'file'; file: PullFile }
 )
 
 function marked(files: PullFile[]) {
-  const viewed = allViewed(files)
-  return { files, viewed, partly: !viewed && files.some((file) => viewedState(file) === 'viewed') }
+  const pressed = viewedPressed(files)
+  return { files, viewed: pressed === true, pressed }
 }
 
 const rows = computed<Row[]>(() => {
@@ -152,8 +158,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => sizer?.disconnect())
 
-const tickable = (row: Row) => row.files.every(canTick)
-
 const rowOf = (element: Element | null, among = rows.value) =>
   among.find((row) => row.key === element?.closest<HTMLElement>('[data-key]')?.dataset.key)
 
@@ -174,7 +178,7 @@ useKeys(
   {
     viewed: () => {
       const row = rowOf(document.activeElement)
-      if (row && tickable(row)) toggleViewed(row.files)
+      if (row && canTick(row.files)) toggleViewed(row.files)
     },
     // The page's keys fold the folders too, but not from the phone's sheet: in a dialog, only what's in it answers.
     folders: [() => foldAll(true), () => foldAll(false)],
@@ -307,9 +311,9 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm transition-opacity disabled:invisible pointer-coarse:size-10"
           :class="[tickLook(row.viewed).color, !row.viewed && 'reveal hover:text-highlighted']"
           :aria-label="t(row.kind === 'file' ? 'pull.fileViewed' : 'pull.folderViewed', { name: row.name })"
-          :aria-pressed="row.viewed || (row.partly && 'mixed')"
+          :aria-pressed="row.pressed"
           :title="t('pull.viewed')"
-          :disabled="!tickable(row)"
+          :disabled="!canTick(row.files)"
           @mousedown.prevent
           @click="toggleViewed(row.files)"
         >

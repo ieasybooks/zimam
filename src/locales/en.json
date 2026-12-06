@@ -456,6 +456,10 @@
       },
       "files": {
         "title": "Changed files"
+      },
+      "codeTheme": {
+        "title": "Code colors",
+        "default": "Default"
       }
     }
   },

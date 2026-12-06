@@ -9,6 +9,7 @@ describe('importSettings', () => {
       JSON.stringify({
         locale: 'fr',
         theme: 'dark',
+        codeTheme: 'github',
         show: { labels: false },
         workspaces: [
           { id: 'a', name: 'Acme', token: '', sources: [{ kind: 'org', name: 'acme' }], views: [] },
@@ -18,6 +19,7 @@ describe('importSettings', () => {
     )
     expect(settings.locale).not.toBe('fr')
     expect(settings.theme).toBe('dark')
+    expect(settings.codeTheme).toBe('github')
     expect(settings.show).toMatchObject({ labels: false, author: true })
     expect(settings.workspaces.map((ws) => ws.id)).toEqual(['a'])
   })

@@ -1194,8 +1194,8 @@ const readings = computed(() => new Map(listedFiles.value.map((file) => [file.pa
 
 /** How a file of the diff shown reads: viewed, viewed but changed since (so no longer ticked), or not. */
 export const viewedState = (file: PullFile): Reading => readings.value.get(file.path) ?? null
-/** Whether a file of the diff shown takes a tick: once its first version is known, in a run of commits. */
-export const canTick = (file: PullFile) => readings.value.get(file.path) !== undefined
+/** Whether files of the diff shown all take a tick: once their first versions are known, in a run of commits. */
+export const canTick = (found: PullFile[]) => found.every((file) => readings.value.get(file.path) !== undefined)
 
 /** Ticks files of the diff shown viewed, or unticks them. A tick on a commit starts the commits list's reads. */
 export function setViewed(picked: PullFile[], on: boolean) {
@@ -1228,6 +1228,9 @@ const allOf = (found: PullFile[], read: (file: PullFile) => Reading | undefined)
 
 /** Whether files of the diff shown all read viewed, as a folder's. */
 export const allViewed = (found: PullFile[]) => allOf(found, viewedState)
+/** How a Viewed toggle for files of the diff shown reads: all viewed, some of them ('mixed'), or none. */
+export const viewedPressed = (found: PullFile[]): boolean | 'mixed' =>
+  allViewed(found) || (found.some((file) => viewedState(file) === 'viewed') && 'mixed')
 
 /**
  * How many of the pull request's files read viewed in all its changes, of how many, leaving generated ones out, as a

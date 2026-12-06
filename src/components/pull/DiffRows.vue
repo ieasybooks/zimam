@@ -30,6 +30,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 
 import DiffGap from '@/components/pull/DiffGap.vue'
+import { pieceLook } from '@/components/pull/looks'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import type { Token } from '@/lib/highlight'
 import { paint } from '@/lib/paint'
@@ -123,8 +124,8 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
             ><span
               v-for="(piece, index) in pieces(cell.line)"
               :key="index"
-              :class="[piece.changed && 'diff-word', piece.italic && 'italic', piece.bold && 'font-medium']"
-              :style="piece.color ? { color: piece.color } : undefined"
+              v-bind="pieceLook(piece)"
+              :class="piece.changed && 'diff-word'"
               >{{ piece.text }}</span
             ><span
               v-if="cell.line?.noEnd"

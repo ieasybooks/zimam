@@ -12,11 +12,12 @@ import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
-import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
+import { FILE_LOOKS } from '@/components/pull/looks'
 import { asked, reveal, scroller, showEnd, showFile } from '@/components/pull/navigation'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
+import ViewedButton from '@/components/pull/ViewedButton.vue'
 import { scrollSideways } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
@@ -28,14 +29,12 @@ import { changedFileUrl } from '@/lib/refs'
 import { formatNumber, rtl } from '@/locale'
 import { movesOf } from '@/stores/moves'
 import {
-  canTick,
   contentOf,
   diffOf,
   knownDiffOf,
   freshFile,
   subjects,
   threadsByPath,
-  toggleViewed,
   viewedState,
   subject,
   type PullFile,
@@ -68,8 +67,6 @@ const longLines = computed(() => linesOf(subject.value?.ref.repo ?? '', props.fi
 const wrap = computed(() => longLines.value.value === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
-// Computed, so a tick on another file, which reads every file again, redraws only the files it changes.
-const tickable = computed(() => canTick(props.file))
 
 // Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
 // when it folds: folded, every diff takes so little room that all would come near at once, and opening them all would
@@ -82,16 +79,28 @@ let observer: IntersectionObserver | null = null
 function lookOut() {
   observer?.disconnect()
   if (drawn.value || (folded.value && near.value) || !root.value) return
-  observer = new IntersectionObserver(
-    ([entry]) => {
-      if (!entry?.isIntersecting) return
-      near.value = true
-      drawn.value = !folded.value
-      observer?.disconnect()
+  observer = onceNear(root.value, () => {
+    near.value = true
+    drawn.value = !folded.value
+  })
+}
+/** Calls back once the file comes near, and stops looking. */
+function onceNear(own: HTMLElement, then: () => void) {
+  const looking = new IntersectionObserver(
+    (entries) => {
+      if (!entries.at(-1)?.isIntersecting) return
+      looking.disconnect()
+      then()
     },
     { root: scroller.value, rootMargin: `${MARGIN}px 0px` },
   )
-  observer.observe(root.value)
+  looking.observe(own)
+  return looking
+}
+const isNear = () => {
+  const own = root.value?.getBoundingClientRect()
+  const box = scroller.value?.getBoundingClientRect()
+  return !!own && !!box && own.bottom > box.top - MARGIN && own.top < box.bottom + MARGIN
 }
 onMounted(lookOut)
 watch(folded, (isFolded) => {
@@ -104,25 +113,39 @@ watch(folded, (isFolded) => {
 // being read in place: an observer tells only after that frame, which would show the diff blank.
 function drawIfNear() {
   if (folded.value || drawn.value) return
-  const own = root.value?.getBoundingClientRect()
-  const box = scroller.value?.getBoundingClientRect()
-  if (own && box && own.bottom > box.top - MARGIN && own.top < box.bottom + MARGIN) near.value = drawn.value = true
+  if (isNear()) near.value = drawn.value = true
   else lookOut()
 }
 
 const lang = computed(() => languageOf(props.file.path))
 const oldTokens = shallowRef<Token[][] | null>(null)
 const newTokens = shallowRef<Token[][] | null>(null)
+// The code theme it's colored in. Another one colors the files near the screen at once, and the others once they come
+// near: a long pull request has hundreds, and the file being read would wait for all those above it. Till the new
+// colors come, the old ones stay.
+const theme = ref(settings.codeTheme)
+let recolor: IntersectionObserver | null = null
 watch(
-  [near, ready],
-  async ([isNear, value]) => {
-    if (!isNear || !value) return
+  () => settings.codeTheme,
+  (next) => {
+    recolor?.disconnect()
+    if (!near.value || !root.value || isNear()) theme.value = next
+    else recolor = onceNear(root.value, () => (theme.value = next))
+  },
+)
+watch(
+  [near, ready, theme],
+  async ([nearNow, value, colors], _, onCleanup) => {
+    if (!nearNow || !value) return
+    let stale = false
+    onCleanup(() => (stale = true))
     const old = contentOf(props.file.oldAt)
     const next = contentOf(props.file.newAt)
     const [a, b] = await Promise.all([
-      old && 'text' in old ? tokenize(old, lang.value) : null,
-      next && 'text' in next ? tokenize(next, lang.value) : null,
+      old && 'text' in old ? tokenize(old, lang.value, colors) : null,
+      next && 'text' in next ? tokenize(next, lang.value, colors) : null,
     ])
+    if (stale) return
     oldTokens.value = a
     newTokens.value = b
   },
@@ -410,6 +433,7 @@ watch(
 
 onBeforeUnmount(() => {
   observer?.disconnect()
+  recolor?.disconnect()
 })
 
 // --- Header ---
@@ -497,21 +521,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
           class="max-sm:hidden"
         />
       </component>
-      <button
-        type="button"
-        class="tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] ring-1 transition-colors ring-inset disabled:opacity-50"
-        :class="
-          viewed === 'viewed'
-            ? 'bg-elevated text-highlighted ring-accented'
-            : 'text-toned ring-default enabled:hover:bg-elevated enabled:hover:text-highlighted'
-        "
-        :aria-pressed="viewed === 'viewed'"
-        :disabled="!tickable"
-        @click="toggleViewed([file])"
-      >
-        <UIcon :name="tickLook(viewed === 'viewed').icon" class="size-4" :class="tickLook(viewed === 'viewed').color" />
-        <span class="max-sm:sr-only">{{ t('pull.viewed') }}</span>
-      </button>
+      <ViewedButton :files="[file]" />
     </header>
 
     <div v-if="!folded" class="diff-body" :style="lines">

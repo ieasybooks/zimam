@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import DiffSection from '@/components/pull/DiffSection.vue'
 import { fileCard, tagTip } from '@/components/pull/fileCard'
 import FileCard from '@/components/pull/FileCard.vue'
 import FileTag from '@/components/pull/FileTag.vue'
@@ -30,6 +31,7 @@ import {
   viewed,
   headed,
   setViewed,
+  viewedState,
   viewedWhole,
 } from '@/stores/pull'
 import { dropRule, linesOf, putRule } from '@/stores/rules'
@@ -336,6 +338,29 @@ describe('a diff read by area', () => {
     showOnly('backend')
     expect(sectionsNow()).toEqual(['backend:2'])
     expect(sectioned.value).toBe(false)
+  })
+
+  it('marks a section’s files all viewed from its heading, and all not viewed once they are', async () => {
+    await opened()
+    const { files } = sections.value!.find((each) => each.section === 'backend')!
+    expect(files.length).toBeGreaterThan(1)
+    const others = listedFiles.value.filter((each) => !files.includes(each))
+    const heading = mount(DiffSection, { props: { section: 'backend', files }, global: { plugins: [i18n] } })
+    const button = heading.get('button')
+    expect(button.attributes('aria-label')).toBe('Every file in Backend viewed')
+    setViewed(files.slice(0, 1), true)
+    await nextTick()
+    expect(button.attributes('aria-pressed')).toBe('mixed')
+
+    await button.trigger('click')
+    expect(files.map(viewedState)).toEqual(files.map(() => 'viewed'))
+    expect(others.map(viewedState)).toEqual(others.map(() => null))
+    expect(button.attributes('aria-pressed')).toBe('true')
+
+    await button.trigger('click')
+    expect(files.map(viewedState)).toEqual(files.map(() => null))
+    expect(button.attributes('aria-pressed')).toBe('false')
+    heading.unmount()
   })
 
   it('leaves the generated files out of what counts as viewed', async () => {

@@ -9,6 +9,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import CodeThemePicker from '@/components/CodeThemePicker.vue'
 import { setLook } from '@/components/motion'
 import RuleList from '@/components/RuleList.vue'
 import SettingChoice from '@/components/SettingChoice.vue'
@@ -138,6 +139,7 @@ async function upload(event: Event) {
             :picked="group.picked"
             @pick="group.pick"
           />
+          <CodeThemePicker />
           <RuleList />
         </section>
 
