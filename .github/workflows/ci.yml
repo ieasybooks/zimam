@@ -1,7 +1,8 @@
 name: CI
 
-# Checks every pull request and push. A push to main by AliOsm, or a run he starts on main, then deploys
-# zimam.ieasybooks.com: the vault hands ZIMAM_WEB_DEPLOY_TOKEN only to this workflow's production job on main.
+# Checks every pull request and push. A push to main by AliOsm, or a run he starts on main, then deploys the app to
+# app.zimam.codes and the home page to zimam.codes: the vault hands ZIMAM_WEB_DEPLOY_TOKEN only to this workflow's
+# production job on main.
 
 on:
   pull_request:
@@ -42,9 +43,11 @@ jobs:
       - run: bun run test
       - run: bun run build
       - run: bun run deploy:check
+      - run: bun run home:build
+      - run: bun run home:deploy:check
 
   deploy:
-    name: Deploy zimam.ieasybooks.com
+    name: Deploy app.zimam.codes and zimam.codes
     needs: check
     if: >-
       github.repository == 'ieasybooks/zimam' &&
@@ -72,20 +75,27 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
       - run: bun run build
+      - run: bun run home:build
       - uses: ieasybooks/vault@1bce5652d3d2461b0c6d590c3358d8c877fe61c8 # v1.1.0
         with:
           secrets: ZIMAM_WEB_DEPLOY_TOKEN=CLOUDFLARE_API_TOKEN
       - run: bun run deploy --message "$GITHUB_SHA"
-      # The zone adds Cloudflare's analytics script to HTML, so compare the build's hashed entry script, not the bytes.
-      - name: Check the site serves this build
+      - run: bun run home:deploy --message "$GITHUB_SHA"
+      # The zone adds Cloudflare's analytics script to HTML, so compare each build's hashed entry script, not the bytes.
+      - name: Check both sites serve this build
         run: |
-          entry=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' dist/index.html)
-          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            if curl -fsS https://zimam.ieasybooks.com/ | grep -qF "$entry"; then
-              echo "zimam.ieasybooks.com serves $GITHUB_SHA."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::zimam.ieasybooks.com doesn't serve this build ($entry) after two minutes."
-          exit 1
+          serves() {
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              if curl -fsS "$1" | grep -qF "$2"; then
+                echo "$1 serves $GITHUB_SHA."
+                return 0
+              fi
+              sleep 10
+            done
+            echo "::error::$1 doesn't serve this build ($2) after two minutes."
+            return 1
+          }
+          app=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' dist/index.html)
+          home=$(grep -o '/assets/main-[A-Za-z0-9_-]*\.js' dist-home/index.html)
+          serves https://app.zimam.codes/ "$app"
+          serves https://zimam.codes/ "$home"

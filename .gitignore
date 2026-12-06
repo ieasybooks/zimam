@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-home
 .wrangler
 test-results
 playwright-report

@@ -5,7 +5,7 @@
   "compatibility_date": "2026-11-04",
   "workers_dev": false,
   "preview_urls": false,
-  // ieasybooks/infrastructure owns the zimam.ieasybooks.com custom domain. There is no Worker script.
+  // ieasybooks/infrastructure owns the app.zimam.codes custom domain. There is no Worker script.
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
