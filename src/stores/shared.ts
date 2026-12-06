@@ -161,12 +161,17 @@ export function sharedRecord<T extends object>(
       return
     }
     // Each field as the copy that changed it last has it, in the order of the changes, so a later one stays, though it
-    // is of the object a field is in. A field whose entry storage doesn't have brings the entry as that copy has it.
+    // is of the object a field is in. A field whose entry storage doesn't have brings the entry as that copy has it,
+    // unless the entry's own last change took it away: a tab that changed it before hearing of that would bring back
+    // what went with it.
     const next: Plain = copied(storage.entries)
     for (const [at, [, copy]] of [...latest].toSorted(byTime)) {
       const path = pathOf(at)
-      if (!Object.hasOwn(next, path[0]) && Object.hasOwn(copy.entries, path[0]))
-        next[path[0]] = copied(copy.entries[path[0]])
+      if (!Object.hasOwn(next, path[0])) {
+        const whole = latest.get(JSON.stringify([path[0]]))
+        if (whole && !Object.hasOwn(whole[1].entries, path[0])) continue
+        if (Object.hasOwn(copy.entries, path[0])) next[path[0]] = copied(copy.entries[path[0]])
+      }
       put(next, path, valueAt(copy.entries, path))
     }
     // An entry changed in the last day stays, whatever `fit` picks: a tab that changed it would put it back.

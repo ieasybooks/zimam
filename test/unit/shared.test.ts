@@ -182,6 +182,27 @@ describe('a record shared by tabs', () => {
     expect(second.compared).toBeUndefined()
   })
 
+  it('keeps an entry a tab took away out, though another tab changed it before hearing of that', async () => {
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 1000))
+    const first = sharedRecord<Entry>(keyOfTest())
+    const second = sharedRecord<Entry>(keyOfTest())
+    first.compared = { at: 1, ticked: ['a.ts'] }
+    await nextTick()
+    told()
+    await nextTick()
+    delete first.compared
+    await nextTick()
+    // The other tab, reading the comparison again, counts a visit to it before the browser tells it.
+    second.compared.at = 2
+    await nextTick()
+    told()
+    await nextTick()
+    expect(stored()).toEqual({})
+    expect(first.compared).toBeUndefined()
+    expect(second.compared).toBeUndefined()
+  })
+
   it("doesn't write back a record another tab took away, as with its workspace", async () => {
     const record = sharedRecord<Entry>(keyOfTest())
     record.pr1 = { at: 1, ticked: ['a.ts'] }
