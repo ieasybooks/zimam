@@ -1,5 +1,6 @@
 // Syntax colors for the diff, with Shiki. Zimam's own are CSS variables, set in style.css for each theme; another
-// tool's come as `light-dark()` pairs of its light and dark kinds.
+// tool's come as `light-dark()` pairs of its light and dark kinds, which follow the color scheme Nuxt UI sets on the
+// body by Zimam's theme.
 import type { ThemedToken } from 'shiki/core'
 import type { BundledTheme } from 'shiki/themes'
 
