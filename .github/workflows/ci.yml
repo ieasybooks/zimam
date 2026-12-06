@@ -42,6 +42,8 @@ jobs:
       - run: bun run test
       - run: bun run build
       - run: bun run deploy:check
+      - run: bun run home:build
+      - run: bun run home:deploy:check
 
   deploy:
     name: Deploy zimam.ieasybooks.com

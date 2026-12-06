@@ -9,11 +9,16 @@
     "dev": "vite",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
+    "home:build": "vite build --config vite.home.config.ts",
+    "home:deploy": "wrangler deploy --config wrangler.home.jsonc",
+    "home:deploy:check": "wrangler deploy --config wrangler.home.jsonc --dry-run",
+    "home:dev": "vite --config vite.home.config.ts",
+    "home:preview": "vite preview --config vite.home.config.ts",
     "lint": "oxlint",
     "nuxt-ui:templates": "bun -e \"await (await import('vite')).resolveConfig({}, 'serve')\"",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "bun run nuxt-ui:templates && vue-tsc -p tsconfig.app.json && tsc -p tsconfig.node.json"
+    "typecheck": "bun run nuxt-ui:templates && vue-tsc -p tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.home.json"
   },
   "dependencies": {
     "@iconify/vue": "5.0.4",

@@ -1,0 +1,58 @@
+// Any GitHub pull request or compare link opens on the same path in Zimam.
+const APP_HOST = 'app.zimam.codes'
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export function mountSwap(form: HTMLFormElement) {
+  const input = form.querySelector('input')!
+  const host = form.querySelector<HTMLElement>('[data-host]')!
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  // Once the field is in view, github.com is taken back and Zimam's host typed in its place.
+  const swap = async () => {
+    host.style.setProperty('--caret', '1')
+    await wait(500)
+    for (let t = host.textContent; t; t = t.slice(0, -1)) {
+      host.textContent = t
+      await wait(45)
+    }
+    host.textContent = ''
+    host.classList.add('on')
+    await wait(180)
+    for (let i = 1; i <= APP_HOST.length; i++) {
+      host.textContent = APP_HOST.slice(0, i)
+      await wait(65)
+    }
+    await wait(600)
+    host.style.setProperty('--caret', '0')
+  }
+  if (still) {
+    host.textContent = APP_HOST
+    host.classList.add('on')
+  } else
+    new IntersectionObserver(
+      (entries, observer) => {
+        if (!entries.some((e) => e.isIntersecting)) return
+        observer.disconnect()
+        void swap()
+      },
+      { threshold: 1 },
+    ).observe(form)
+
+  // A pasted link keeps only its path: github.com/owner/repo/pull/1 becomes /owner/repo/pull/1.
+  input.addEventListener('input', () => {
+    const m = input.value.match(
+      /^\s*(?:https?:\/\/)?(?:www\.)?(?:github\.com|app\.zimam\.codes|zimam\.ieasybooks\.com)(\/.*)$/i,
+    )
+    if (m) input.value = m[1]!
+  })
+  form.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const path = input.value.trim().replace(/^\/?/, '/')
+    if (!/^\/[\w.-]+\/[\w.-]+\/(pull\/\d+|compare\/\S+)/.test(path)) {
+      input.focus()
+      input.select()
+      return
+    }
+    window.open(`https://${APP_HOST}${path}`, '_blank', 'noopener')
+  })
+}

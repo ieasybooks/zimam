@@ -84,6 +84,9 @@ mise check       # format, lint and types
 mise test        # unit tests
 ```
 
+The home page is a static site of its own in `home/`, in English at `/` and in Arabic at `/ar/`. `bun run home:dev`
+serves it on http://127.0.0.1:5210, and `bun run home:build` builds it into `dist-home/`.
+
 In development, the setup screen can use your `gh` CLI's token, so there is nothing to paste.
 
 `main` deploys to Cloudflare Workers from GitHub Actions once its checks pass.

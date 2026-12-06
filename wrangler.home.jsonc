@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "zimam-home",
+  "account_id": "aaed7434338705aa46de5e4e3575e02b",
+  "compatibility_date": "2026-11-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  // The home page, zimam.codes: static assets built by `bun run home:build`, with no Worker script. Its custom domain is
+  // set up outside this repository, as zimam.ieasybooks.com's is.
+  "assets": {
+    "directory": "./dist-home",
+    "not_found_handling": "404-page",
+  },
+}
