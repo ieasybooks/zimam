@@ -157,7 +157,7 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       filesReads.set(key, asked)
       let read: LayerFiles | 'failed'
       try {
-        const { files, whole } = await readFileSummaries(gh, layer.id)
+        const { files, whole } = await readFileSummaries(gh, layer.id, layer.headOid)
         const found = (await attributes)[index]
         if (found === undefined) throw new Error('No .gitattributes')
         read = { files, whole, attributes: found }

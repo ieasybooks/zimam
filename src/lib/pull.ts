@@ -209,16 +209,18 @@ export interface ChangedFileSummary {
 const toFileSummary = (raw: Raw): ChangedFileSummary => ({ path: raw.path, viewedOnGitHub: raw.viewerViewedState })
 
 /**
- * A pull request's changed files on their own, as far as its page reads them, a point for every 100, and whether that
- * was all of them.
+ * A pull request's changed files on their own at its head `headOid`, as far as its page reads them, a point for every
+ * 100, and whether that was all of them. Fails once a push has moved the head on: GitHub lists the files at its newest.
  */
 export async function readFileSummaries(
   gh: GitHub,
   id: string,
+  headOid: string,
 ): Promise<{ files: ChangedFileSummary[]; whole: boolean }> {
-  const query = `query($id: ID!) { node(id: $id) { ... on PullRequest { ${page('files', false)} } } }`
-  const first = (await gh.query<Raw>(query, { id })).node.files
-  const { nodes, all } = await restOf(gh, id, 'files', first)
+  const query = `query($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid ${page('files', false)} } } }`
+  const { node } = await gh.query<Raw>(query, { id })
+  if (node.headRefOid !== headOid) throw new Error('The pull request moved on')
+  const { nodes, all } = await restOf(gh, id, 'files', node.files)
   return { files: nodes.map(toFileSummary), whole: all }
 }
 
