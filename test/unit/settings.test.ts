@@ -185,6 +185,9 @@ describe('settings at load', () => {
   })
 })
 
+// A workspace as stored, with nothing in it yet.
+const workspace = (id: string) => ({ id, name: id, token: '', sources: [], views: [], pinned: [] })
+
 describe('settings another tab saved', () => {
   it('keep what it changed when this tab changes something else before hearing of it', async () => {
     localStorage.clear()
@@ -203,5 +206,43 @@ describe('settings another tab saved', () => {
     globalThis.dispatchEvent(new StorageEvent('storage', { key: 'zimam:settings', newValue: theirs }))
     await nextTick()
     expect(tab).toMatchObject({ bots: 'hide', theme: 'dark' })
+  })
+
+  it('keep what it changed in a workspace, and what this tab changed in the same one or another', async () => {
+    localStorage.clear()
+    localStorage.setItem('zimam:settings', JSON.stringify({ version: 2, workspaces: [workspace('a'), workspace('b')] }))
+    vi.resetModules()
+    const tab = (await import('@/stores/settings')).settings
+    // The other tab saves a view in the first workspace, and names the second anew. This tab hasn't heard yet: it
+    // pins a repository in the first, and takes the second's token.
+    const stored = JSON.parse(localStorage.getItem('zimam:settings')!)
+    stored.workspaces[0].views = [{ id: 'v', name: 'Mine', query: 'is:open' }]
+    stored.workspaces[1].name = 'Work'
+    localStorage.setItem('zimam:settings', JSON.stringify(stored))
+    tab.workspaces[0].pinned = ['R1']
+    tab.workspaces[1].token = 'secret'
+    await nextTick()
+    const saved = JSON.parse(localStorage.getItem('zimam:settings')!).workspaces
+    expect(saved).toMatchObject([
+      { id: 'a', views: [{ id: 'v' }], pinned: ['R1'] },
+      { id: 'b', name: 'Work', token: 'secret' },
+    ])
+    expect(tab.workspaces).toEqual(saved)
+  })
+
+  it('keep the workspaces either tab added, and leave out those either took away', async () => {
+    localStorage.clear()
+    localStorage.setItem('zimam:settings', JSON.stringify({ version: 2, workspaces: [workspace('a'), workspace('b')] }))
+    vi.resetModules()
+    const tab = (await import('@/stores/settings')).settings
+    const stored = JSON.parse(localStorage.getItem('zimam:settings')!)
+    stored.workspaces = [workspace('a'), workspace('c')]
+    localStorage.setItem('zimam:settings', JSON.stringify(stored))
+    tab.workspaces = [workspace('b'), workspace('d')]
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('zimam:settings')!).workspaces.map((ws: { id: string }) => ws.id)).toEqual([
+      'c',
+      'd',
+    ])
   })
 })

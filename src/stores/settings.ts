@@ -180,17 +180,46 @@ function storedNow() {
   }
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** `mine`, with each field another tab changed from `before` that this tab didn't. */
+function withTheirs<T extends object>(mine: T, before: T, theirs: T): T {
+  const next = { ...mine }
+  for (const key of Object.keys(theirs) as (keyof T)[]) if (same(mine[key], before[key])) next[key] = theirs[key]
+  return next
+}
+
+/**
+ * The workspaces, with what another tab changed from `before` that this tab didn't, field by field: a view saved there
+ * stays with a repository pinned here. One either tab added stays, and one either tab removed stays removed.
+ */
+function workspacesWith(mine: Workspace[], before: Workspace[], theirs: Workspace[]): Workspace[] {
+  const own = new Map(mine.map((ws) => [ws.id, ws]))
+  const was = new Map(before.map((ws) => [ws.id, ws]))
+  const listed = new Set(theirs.map((ws) => ws.id))
+  return [
+    ...theirs.flatMap((ws) => {
+      const here = own.get(ws.id)
+      const then = was.get(ws.id)
+      if (!then) return [ws]
+      return here ? [withTheirs(here, then, ws)] : []
+    }),
+    ...mine.filter((ws) => !was.has(ws.id) && !listed.has(ws.id)),
+  ]
+}
+
 function save() {
   if (JSON.stringify(settings) === known) return
-  // Another tab saved before this one heard of it: what it changed that this tab didn't stays. The workspace this tab
-  // has open is its own.
+  // Another tab saved before this one heard of it: what it changed that this tab didn't stays, setting by setting, and
+  // in each workspace field by field. The workspace this tab has open is its own.
   const now = storedNow()
   const theirs = now === known ? null : read(now)
   const before = read(known)
   if (theirs && before)
-    for (const key of Object.keys(theirs) as (keyof Settings)[])
-      if (key !== 'activeWorkspaceId' && JSON.stringify(settings[key]) === JSON.stringify(before[key]))
-        Object.assign(settings, { [key]: theirs[key] })
+    Object.assign(settings, withTheirs(settings, before, theirs), {
+      workspaces: workspacesWith(settings.workspaces, before.workspaces, theirs.workspaces),
+      activeWorkspaceId: settings.activeWorkspaceId,
+    })
   const json = JSON.stringify(settings)
   known = json
   try {
