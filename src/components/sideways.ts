@@ -19,6 +19,9 @@ export const sidewaysDelta = (event: WheelEvent) =>
 
 const scrollsSideways = (box: HTMLElement) => box.scrollWidth > box.clientWidth
 
+// A wheel with Ctrl held, as a trackpad's pinch, which comes as one, is the browser's: it zooms the page with it.
+const zooms = (event: WheelEvent) => event.ctrlKey
+
 // Whether a box that scrolls sideways can still go the move's way. A right-to-left box starts at 0 and goes negative.
 // A zoomed page can leave the scroll a fraction short of an end.
 function canGo(box: HTMLElement, delta: number) {
@@ -57,7 +60,7 @@ export function keepSideways(event: WheelEvent) {
  */
 export function scrollSideways(event: WheelEvent, lines: HTMLElement | null | undefined) {
   const delta = sidewaysDelta(event)
-  if (!delta) return
+  if (!delta || zooms(event)) return
   const met = sidewaysAt(event, delta)
   if (met === 'scrolls') return
   if (lines && scrollsSideways(lines)) lines.scrollLeft += inPixels(event, delta, lines.clientWidth)
@@ -67,7 +70,7 @@ export function scrollSideways(event: WheelEvent, lines: HTMLElement | null | un
 
 /** The wheel handler of a strip over a box that scrolls up and down, as a toolbar over a list: such a move scrolls it. */
 export function scrollUpDown(event: WheelEvent, box: HTMLElement | null | undefined) {
-  if (!box || !event.deltaY || sidewaysDelta(event)) return
+  if (!box || !event.deltaY || zooms(event) || sidewaysDelta(event)) return
   box.scrollTop += inPixels(event, event.deltaY, box.clientHeight)
   if (event.cancelable) event.preventDefault()
 }

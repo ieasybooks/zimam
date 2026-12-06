@@ -160,6 +160,13 @@ describe('a sideways move anywhere over a file', () => {
     expect(overFile(null, back)).toBe(false)
   })
 
+  it('leaves a wheel with Ctrl held, as a pinch, to the browser, which zooms with it', () => {
+    const lines = scroller(800, 1200)
+    expect(overFile(lines, { ...forward, ctrlKey: true })).toBe(false)
+    expect(overFile(lines, { deltaY: 40, shiftKey: true, ctrlKey: true })).toBe(false)
+    expect(lines.scrollLeft).toBe(0)
+  })
+
   it('counts a mouse’s lines and pages in pixels', () => {
     const lines = scroller(800, 4000)
     overFile(lines, { deltaX: 3, deltaMode: WheelEvent.DOM_DELTA_LINE })
@@ -195,5 +202,11 @@ describe('a move up or down over a toolbar', () => {
     expect(overToolbar(list, { deltaY: 40, shiftKey: true })).toBe(false)
     expect(list.scrollTop).toBe(0)
     expect(overToolbar(null, { deltaY: 40 })).toBe(false)
+  })
+
+  it('leaves a wheel with Ctrl held, as a pinch, to the browser, which zooms with it', () => {
+    const list = scroller(800, 800, 600, 5000)
+    expect(overToolbar(list, { deltaY: 40, ctrlKey: true })).toBe(false)
+    expect(list.scrollTop).toBe(0)
   })
 })
