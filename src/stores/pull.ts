@@ -533,6 +533,10 @@ async function readTextsInto(s: Session, wanted: { at: string | null; side?: New
       )
       read.forEach(({ at }, index) => {
         const { content, version } = answers[index]
+        // A read that failed leaves a text a later read found, as a Refresh asks again while it's on its way: a
+        // commit's text doesn't change.
+        const had = s.texts.get(at)
+        if ('failed' in content && had && !('failed' in had)) return
         s.texts.set(at, content)
         if (version !== undefined) s.versions.set(at, version)
         markGenerated(s, at)

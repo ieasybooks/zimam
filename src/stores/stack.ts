@@ -186,14 +186,17 @@ watch(versionsWanted, (wanted) => {
   if (client.value) void readVersionsOf(client.value, wanted)
 })
 
-/** Reads the versions not asked for yet. One GitHub couldn't give is null until it's asked for again. */
+/**
+ * Reads the versions not asked for yet. One GitHub couldn't give is null until it's asked for again, and a read that
+ * failed leaves one a later read found: a commit's version doesn't change.
+ */
 async function readVersionsOf(gh: GitHub, wanted: string[]) {
   const repo = pull.value?.ref.repo
   const fresh = wanted.filter((at) => !versionsAsked.has(at))
   if (!repo || !fresh.length) return
   for (const at of fresh) versionsAsked.add(at)
   const found = await readVersions(gh, repo, fresh)
-  if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? null)
+  if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? versions.get(at) ?? null)
 }
 
 function hasOwnTicks(key: string, path: string) {

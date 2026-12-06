@@ -78,8 +78,10 @@ vi.mock('@/lib/changes', async (original) => ({
     return { mergeBase: base, files: github.ranges.get(`${base}..${head}`) ?? [file('one.ts')], capped: false }
   },
   readTexts: async (_gh: unknown, _repo: string, at: string[]) => {
+    // GitHub fails a read or not as it's asked, however long its answer takes.
+    const down = github.textsDown
     await Promise.all(at.map((each) => github.textHolds.get(each) ?? Promise.resolve()))
-    if (github.textsDown) return at.map(() => ({ content: { failed: true }, version: undefined }))
+    if (down) return at.map(() => ({ content: { failed: true }, version: undefined }))
     return at.map((each) => ({ content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' }))
   },
   readVersions: async () => new Map(),
@@ -398,6 +400,24 @@ describe('reading the open pull request again', () => {
     expect(contentOf('h1:one.ts')).toEqual({ failed: true })
     github.textsDown = false
     await refreshPull()
+    await flushPromises()
+    expect(contentOf('h1:one.ts')).toEqual({ text: 'a\n' })
+  })
+
+  it('keeps a text a Refresh found, though an earlier Refresh fails to read it after', async () => {
+    github.textsDown = true
+    await opened(pullAt('h1'), pullAt('h1'))
+    // GitHub fails the first Refresh's read again, but slowly: the reader refreshes again, and that read finds it.
+    const slow = held()
+    github.textHolds.set('h1:one.ts', slow.promise)
+    await refreshPull()
+    await flushPromises()
+    github.textsDown = false
+    github.textHolds.delete('h1:one.ts')
+    await refreshPull()
+    await flushPromises()
+    expect(contentOf('h1:one.ts')).toEqual({ text: 'a\n' })
+    slow.open()
     await flushPromises()
     expect(contentOf('h1:one.ts')).toEqual({ text: 'a\n' })
   })
