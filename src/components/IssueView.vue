@@ -17,7 +17,7 @@ import type { Post } from '@/lib/posts'
 import { stateOf } from '@/lib/queries'
 import { issueUrl, refKey, sameRef, type IssueRef } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { displayRepo, issueRef, issueThread, items, loaded, moreComments } from '@/stores/data'
+import { displayRepo, issueRef, issueThread, items, loaded, moreComments, status } from '@/stores/data'
 import { postShown } from '@/stores/settings'
 import { closeIssue, neighborsIn, openIssue, showIssue } from '@/stores/view'
 
@@ -70,12 +70,15 @@ let loadingMoreNow: Promise<void> | null = null
 // What had the focus when the issue was opened from outside the panel. The title takes the focus over once the issue
 // loads, unless the focus has moved on since.
 let focusFrom: Element | null = null
+// Whether a refresh couldn't read the version the list has: what's shown is older, until a later sync reads it again.
+let behind = false
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function load(refresh: boolean, settle = 0) {
   const issue = props.issue
   const mine = ++ticket
+  behind = false
   if (!refresh) {
     clearTimeout(staleTimer)
     stale.value = thread.value !== null
@@ -114,7 +117,10 @@ async function load(refresh: boolean, settle = 0) {
   } catch (error) {
     if (mine !== ticket) return
     focusFrom = null
-    if (refresh && thread.value) return
+    if (refresh && thread.value) {
+      behind = true
+      return
+    }
     fresh(null)
     problem.value = error instanceof IssueMissing ? 'missing' : 'failed'
   }
@@ -135,6 +141,12 @@ watch(
     void load(!another && thread.value !== null, another && before ? 150 : 0)
   },
   { immediate: true },
+)
+watch(
+  () => status.value.syncedAt,
+  () => {
+    if (behind) void load(true)
+  },
 )
 
 function showMore() {

@@ -5,7 +5,7 @@ import IssueView from '@/components/IssueView.vue'
 import type { Thread } from '@/lib/issue'
 import type { Post } from '@/lib/posts'
 import { i18n } from '@/locale'
-import { issueThread, items, loaded, moreComments, repos } from '@/stores/data'
+import { issueThread, items, loaded, moreComments, repos, status } from '@/stores/data'
 import { openIssue } from '@/stores/view'
 import type { Item, Repo } from '@/types'
 
@@ -153,6 +153,27 @@ async function openRead() {
   await flushPromises()
   expect(comments()).toBe(PAGE)
 }
+
+describe('a newer version of the issue', () => {
+  it('is read again after the next sync when reading it failed, though the list has nothing new', async () => {
+    await openRead()
+    changeOnGitHub('second')
+    await flushPromises()
+    reads[1]?.fail()
+    await flushPromises()
+    expect(title()).toBe('The issue, first')
+    status.value.syncedAt = Date.now()
+    await flushPromises()
+    expect(reads).toHaveLength(3)
+    reads[2]?.answer(thread('second', PAGE))
+    await flushPromises()
+    expect(title()).toBe('The issue, second')
+    // Once read, the next sync reads it no more.
+    status.value.syncedAt = Date.now() + 1
+    await flushPromises()
+    expect(reads).toHaveLength(3)
+  })
+})
 
 describe('Show more while the issue is read again', () => {
   it('keeps the comments it brought when it finishes first', async () => {
