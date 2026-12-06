@@ -166,6 +166,22 @@ describe('a record shared by tabs', () => {
     })
   })
 
+  it('keeps an entry a tab took away out, though another tab heard of it later', async () => {
+    const first = sharedRecord<Entry>(keyOfTest())
+    const second = sharedRecord<Entry>(keyOfTest())
+    first.compared = { at: 1, ticked: ['a.ts'] }
+    await nextTick()
+    told()
+    await nextTick()
+    // A pull request takes a comparison's ticks once, and takes the comparison away.
+    delete first.compared
+    await nextTick()
+    told()
+    await nextTick()
+    expect(stored()).toEqual({})
+    expect(second.compared).toBeUndefined()
+  })
+
   it("doesn't write back a record another tab took away, as with its workspace", async () => {
     const record = sharedRecord<Entry>(keyOfTest())
     record.pr1 = { at: 1, ticked: ['a.ts'] }

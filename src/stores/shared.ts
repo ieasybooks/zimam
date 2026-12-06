@@ -173,8 +173,9 @@ export function sharedRecord<T extends object>(
     const picked = new Set(fit(Object.entries(next) as [string, T][]).map(([name]) => name))
     for (const at of latest.keys()) picked.add(pathOf(at)[0])
     const kept = Object.fromEntries(Object.entries(next).filter(([name]) => picked.has(name))) as Record<string, T>
+    // An entry taken away keeps when it was: a tab with an older copy would put it back.
     const when = [...latest]
-      .filter(([at]) => Object.hasOwn(kept, pathOf(at)[0]))
+      .filter(([at]) => Object.hasOwn(kept, pathOf(at)[0]) || pathOf(at).length === 1)
       .map(([at, [stamp]]): [string, Stamp] => [at, stamp])
     try {
       localStorage.setItem(key(), JSON.stringify({ ...kept, [STAMPS]: Object.fromEntries(when) }))
