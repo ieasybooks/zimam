@@ -272,12 +272,14 @@
     "count": {
       "failure": "متعثّرة: {n}",
       "pending": "جارية: {n}",
+      "cancelled": "ملغاة: {n}",
       "success": "ناجحة: {n}",
       "skipped": "متخطّاة: {n}"
     },
     "states": {
       "failure": "متعثّر",
       "pending": "جارٍ",
+      "cancelled": "ملغى",
       "success": "ناجح",
       "skipped": "متخطّى"
     }

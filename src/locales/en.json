@@ -272,12 +272,14 @@
     "count": {
       "failure": "{n} failing",
       "pending": "{n} running",
+      "cancelled": "{n} cancelled",
       "success": "{n} passing",
       "skipped": "{n} skipped"
     },
     "states": {
       "failure": "Failing",
       "pending": "Running",
+      "cancelled": "Cancelled",
       "success": "Passing",
       "skipped": "Skipped"
     }

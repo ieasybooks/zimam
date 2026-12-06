@@ -12,7 +12,7 @@ const run = (overrides: Record<string, unknown>) => ({
   status: 'COMPLETED',
   conclusion: 'SUCCESS',
   detailsUrl: 'https://github.com/acme/web/actions/runs/1',
-  checkSuite: { workflowRun: { workflow: { name: 'CI' } } },
+  checkSuite: { app: { slug: 'github-actions' }, workflowRun: { event: 'pull_request', workflow: { name: 'CI' } } },
   ...overrides,
 })
 
@@ -59,7 +59,7 @@ describe('readCheckRuns', () => {
     )
     expect(Object.fromEntries(states.map((each) => [each.name, each.state]))).toEqual({
       a: 'failure',
-      b: 'failure',
+      b: 'cancelled',
       c: 'skipped',
       d: 'skipped',
       e: 'pending',
@@ -75,14 +75,75 @@ describe('readCheckRuns', () => {
     expect((await read(status('EXPECTED')))[0].state).toBe('pending')
   })
 
-  it('lists failing checks first, then running, passing and skipped ones', async () => {
+  it('lists failing checks first, then running, cancelled, passing and skipped ones', async () => {
     const runs = await read(
       run({ name: 'b', conclusion: 'SKIPPED' }),
       run({ name: 'a' }),
+      run({ name: 'y', conclusion: 'CANCELLED' }),
       run({ name: 'c', status: 'IN_PROGRESS' }),
       run({ name: 'z', conclusion: 'FAILURE' }),
     )
-    expect(runs.map((each) => each.name)).toEqual(['z', 'c', 'a', 'b'])
+    expect(runs.map((each) => each.name)).toEqual(['z', 'c', 'y', 'a', 'b'])
+  })
+
+  it('shows each check as it last ran, as GitHub does, counting the runs before neither here nor on GitHub', async () => {
+    // A workflow started twice in a moment on the same commit: the first run is cancelled, the second passes. GitHub
+    // lists the later one first or last, as it likes.
+    const { gh } = github(
+      answer([
+        run({ databaseId: 11, name: 'Unit tests', conclusion: 'CANCELLED' }),
+        run({ databaseId: 22, name: 'Lint' }),
+        run({ databaseId: 12, name: 'Lint', conclusion: 'CANCELLED' }),
+        run({ databaseId: 21, name: 'Unit tests' }),
+        null,
+      ]),
+    )
+    expect(await readCheckRuns(gh, pr)).toEqual({
+      runs: [
+        expect.objectContaining({ name: 'Lint', state: 'success' }),
+        expect.objectContaining({ name: 'Unit tests', state: 'success' }),
+      ],
+      // The one GitHub left out is still one more on GitHub.
+      total: 3,
+    })
+    // A job re-run after it failed, and running.
+    const rerun = await read(
+      run({ databaseId: 31, name: 'e2e', conclusion: 'FAILURE' }),
+      run({ databaseId: 32, name: 'e2e', status: 'IN_PROGRESS', conclusion: null }),
+    )
+    expect(rerun.map((each) => each.state)).toEqual(['pending'])
+    // Cancelled with no run after it, it stays, as cancelled.
+    expect((await read(run({ databaseId: 41, conclusion: 'CANCELLED' })))[0].state).toBe('cancelled')
+  })
+
+  it('keeps apart checks of the same name from other workflows, events or apps, and a status of that name', async () => {
+    const runs = await read(
+      run({ databaseId: 1, name: 'build', conclusion: 'FAILURE' }),
+      run({
+        databaseId: 2,
+        name: 'build',
+        checkSuite: {
+          app: { slug: 'github-actions' },
+          workflowRun: { event: 'pull_request', workflow: { name: 'Docs' } },
+        },
+      }),
+      run({
+        databaseId: 3,
+        name: 'build',
+        checkSuite: { app: { slug: 'github-actions' }, workflowRun: { event: 'push', workflow: { name: 'CI' } } },
+      }),
+      run({ databaseId: 4, name: 'build', checkSuite: { app: { slug: 'buildkite' }, workflowRun: null } }),
+      run({ databaseId: 5, name: 'build', checkSuite: { app: { slug: 'circleci' }, workflowRun: null } }),
+      { ...status('SUCCESS'), context: 'build' },
+    )
+    expect(runs.map((each) => `${each.name} ${each.state}`)).toEqual([
+      'build failure',
+      'build success',
+      'build success',
+      'build success',
+      'build success',
+      'build success',
+    ])
   })
 
   it('asks once for the same checks within a minute, and again once they change', async () => {

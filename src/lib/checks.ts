@@ -11,8 +11,8 @@ const ROLLUP = `
       nodes {
         kind: __typename
         ... on CheckRun {
-          name status conclusion detailsUrl
-          checkSuite { workflowRun { workflow { name } } }
+          databaseId name status conclusion detailsUrl
+          checkSuite { app { slug } workflowRun { event workflow { name } } }
         }
         ... on StatusContext { context state targetUrl description }
       }
@@ -32,7 +32,7 @@ const COMMIT_RUNS = `
   }`
 
 /** How a check ended, or that it hasn't. In this order, the ones that need a look first. */
-const RUN_STATES = ['failure', 'pending', 'success', 'skipped'] as const
+const RUN_STATES = ['failure', 'pending', 'cancelled', 'success', 'skipped'] as const
 
 export type RunState = (typeof RUN_STATES)[number]
 
@@ -57,18 +57,23 @@ export interface CheckRuns {
 /** A check from GitHub: an app's check run, such as a GitHub Actions job, or a commit status from an older service. */
 interface RawContext {
   kind: 'CheckRun' | 'StatusContext'
+  /** Larger for a check run made later. */
+  databaseId?: number | null
   name?: string
   status?: string
   conclusion?: string | null
   detailsUrl?: string | null
-  checkSuite?: { workflowRun: { workflow: { name: string } } | null } | null
+  checkSuite?: {
+    app?: { slug: string } | null
+    workflowRun: { event?: string; workflow: { name: string } } | null
+  } | null
   context?: string
   state?: string
   targetUrl?: string | null
   description?: string | null
 }
 
-const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
+const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
 
 function toRun(raw: RawContext): CheckRun {
   if (raw.kind === 'StatusContext') {
@@ -88,9 +93,11 @@ function toRun(raw: RawContext): CheckRun {
         ? 'pending'
         : FAILED.has(conclusion)
           ? 'failure'
-          : conclusion === 'SUCCESS'
-            ? 'success'
-            : 'skipped',
+          : conclusion === 'CANCELLED'
+            ? 'cancelled'
+            : conclusion === 'SUCCESS'
+              ? 'success'
+              : 'skipped',
     url: raw.detailsUrl || null,
   }
 }
@@ -106,13 +113,41 @@ function sortRuns(runs: CheckRun[]): CheckRun[] {
 
 type Rollup = { statusCheckRollup: { contexts: { totalCount: number; nodes: (RawContext | null)[] } } | null } | null
 
+// What makes two check runs the same check: the app's, its workflow's and its job's names, and the event the workflow
+// ran for. A pull request's run and a push's are apart: they check different commits, the merge and the branch.
+const checkOf = (run: RawContext) =>
+  JSON.stringify([
+    run.checkSuite?.app?.slug ?? '',
+    run.checkSuite?.workflowRun?.workflow.name ?? '',
+    run.checkSuite?.workflowRun?.event ?? '',
+    run.name ?? '',
+  ])
+
+/**
+ * Each check as it last ran, as GitHub shows a commit's checks. A check can run again on the same commit: a job re-run,
+ * or a workflow started twice in a moment, as by a branch and the one it's on pushed together, where the first run is
+ * cancelled. GitHub keeps the old run's results on the commit too.
+ */
+function lastRuns(contexts: RawContext[]): RawContext[] {
+  const last = new Map<string, RawContext>()
+  for (const context of contexts) {
+    if (context.kind !== 'CheckRun') continue
+    const check = checkOf(context)
+    const before = last.get(check)
+    if (!before || (context.databaseId ?? 0) > (before.databaseId ?? 0)) last.set(check, context)
+  }
+  return contexts.filter((context) => context.kind !== 'CheckRun' || last.get(checkOf(context)) === context)
+}
+
 /** The runs of a commit's checks, as GitHub answered for them. */
 function toRuns(commit: Rollup | undefined, errors: { message: string }[]): CheckRuns {
   const contexts = commit?.statusCheckRollup?.contexts
-  const runs = (contexts?.nodes ?? []).filter((node): node is RawContext => node !== null).map(toRun)
+  const read = (contexts?.nodes ?? []).filter((node): node is RawContext => node !== null)
+  const runs = lastRuns(read).map(toRun)
   // GitHub can leave out checks the token may not read. With none left, saying there are none would be wrong.
   if (errors.length && !runs.length) throw new Error(errors[0].message)
-  return { runs: sortRuns(runs), total: contexts?.totalCount ?? runs.length }
+  // The runs a later one replaced aren't checks of their own: they count neither here nor as more on GitHub.
+  return { runs: sortRuns(runs), total: (contexts?.totalCount ?? read.length) - (read.length - runs.length) }
 }
 
 // Opening the same checks again soon after costs nothing, unless the pull request or its checks changed since. What
