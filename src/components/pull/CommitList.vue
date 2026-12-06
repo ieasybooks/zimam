@@ -3,6 +3,7 @@
 // those viewed whole. Picking one shows its changes alone in the diff, and Shift picks the run from the one picked
 // before. All the changes come first.
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CopyText from '@/components/CopyText.vue'
@@ -27,6 +28,8 @@ import {
 } from '@/stores/pull'
 
 const { t } = useI18n()
+/** Each commit's button is described by the line under its message, which isn't in it. */
+const said = useId()
 
 // Where a run picked with Shift starts: the commit shown alone, or the one a run grew from.
 let anchor: number | null = null
@@ -67,10 +70,12 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         </span>
       </button>
     </li>
+    <!-- A commit's message keeps to one line, cut short with its whole on hover. The line under it reaches under the
+         commit's checks and ID, and keeps to one line too: a long name of who made the commit is cut, never the date. -->
     <li
       v-for="(commit, index) in subject.commits"
       :key="commit.oid"
-      class="relative flex items-start gap-3 border-b border-default px-4 py-3 transition-colors"
+      class="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 border-b border-default px-4 py-3 transition-colors"
       :class="picked(index) ? 'picked' : 'hover:bg-elevated/60'"
     >
       <span
@@ -83,36 +88,42 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         picture="2xs"
         :name="false"
         tabindex="-1"
-        class="relative z-1 mt-0.5 flex shrink-0 rounded-full"
+        class="relative z-1 row-span-2 mt-0.5 flex rounded-full"
       />
       <button
         type="button"
-        class="cover min-w-0 flex-1 text-start"
+        class="cover min-w-0 text-start"
         :aria-pressed="picked(index)"
+        :aria-describedby="`${said}-${index}`"
         @click="pick(index, $event)"
       >
-        <bdi class="line-clamp-2 font-medium text-highlighted" dir="auto">{{ commit.headline }}</bdi>
-        <span class="text-muted">
-          <template v-if="commit.author.login !== usualAuthor"
-            ><bdi>{{ commit.author.login ?? commit.author.name }}</bdi> ·
-          </template>
+        <bdi class="block truncate font-medium text-highlighted" dir="auto">{{ commit.headline }}</bdi>
+      </button>
+      <span class="flex items-start gap-3">
+        <UIcon
+          v-if="commit.checks"
+          :name="CHECK_LOOKS[commit.checks].icon"
+          class="relative z-1 mt-0.5 size-4 shrink-0"
+          :class="CHECK_LOOKS[commit.checks].color"
+        />
+        <CopyText
+          :text="commit.oid"
+          :label="t('copy.commit')"
+          class="relative z-1 shrink-0 px-1.5 py-0.5 font-mono text-[12px] text-toned ring-1 ring-default ring-inset"
+          >{{ commit.short }}</CopyText
+        >
+      </span>
+      <span :id="`${said}-${index}`" class="col-[2/-1] flex min-w-0 text-muted">
+        <template v-if="commit.author.login !== usualAuthor">
+          <bdi class="truncate">{{ commit.author.login ?? commit.author.name }}</bdi>
+          <span class="shrink-0 px-1">·</span>
+        </template>
+        <span class="shrink-0 whitespace-nowrap">
           <TimeAgo :at="commit.at" />
           <span v-if="freshCommit(commit)" class="ms-1 font-medium text-primary">{{ t('pull.new') }}</span>
           <ViewedMark v-if="viewedWhole.commits.has(commit.oid)" class="ms-2" />
         </span>
-      </button>
-      <UIcon
-        v-if="commit.checks"
-        :name="CHECK_LOOKS[commit.checks].icon"
-        class="relative z-1 mt-0.5 size-4 shrink-0"
-        :class="CHECK_LOOKS[commit.checks].color"
-      />
-      <CopyText
-        :text="commit.oid"
-        :label="t('copy.commit')"
-        class="relative z-1 shrink-0 px-1.5 py-0.5 font-mono text-[12px] text-toned ring-1 ring-default ring-inset"
-        >{{ commit.short }}</CopyText
-      >
+      </span>
     </li>
     <li v-if="subject.commitCount > subject.commits.length" class="px-4 py-3 text-[12px] text-muted">
       {{ t('pull.moreCommits', { n: formatNumber(subject.commitCount - subject.commits.length) }) }}

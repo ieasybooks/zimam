@@ -239,7 +239,7 @@ const historyShown = computed(() => {
     </div>
 
     <div
-      class="flex [scrollbar-width:none] items-center gap-2 overflow-x-auto px-4 py-3 *:shrink-0 sm:flex-wrap sm:overflow-visible sm:px-6 short:flex-nowrap short:overflow-x-auto"
+      class="flex [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain px-4 py-3 *:shrink-0 sm:flex-wrap sm:overflow-visible sm:px-6 short:flex-nowrap short:overflow-x-auto"
       @wheel="keepSideways"
     >
       <ChoiceGroup
