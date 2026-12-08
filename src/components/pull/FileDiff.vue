@@ -22,7 +22,8 @@ import { scrollSideways } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
 import { headingsOf } from '@/lib/headings'
-import { languageOf, tokenize, type Token } from '@/lib/highlight'
+import { tokenize, type Token } from '@/lib/highlight'
+import { languageOf } from '@/lib/languages'
 import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
@@ -117,7 +118,6 @@ function drawIfNear() {
   else lookOut()
 }
 
-const lang = computed(() => languageOf(props.file.path))
 const oldTokens = shallowRef<Token[][] | null>(null)
 const newTokens = shallowRef<Token[][] | null>(null)
 // The code theme it's colored in. Another one colors the files near the screen at once, and the others once they come
@@ -139,12 +139,13 @@ watch(
     if (!nearNow || !value) return
     let stale = false
     onCleanup(() => (stale = true))
+    // Both sides are text once the diff is ready: a side the file doesn't have is empty.
     const old = contentOf(props.file.oldAt)
     const next = contentOf(props.file.newAt)
-    const [a, b] = await Promise.all([
-      old && 'text' in old ? tokenize(old, lang.value, colors) : null,
-      next && 'text' in next ? tokenize(next, lang.value, colors) : null,
-    ])
+    if (!old || !('text' in old) || !next || !('text' in next)) return
+    // Its first line can tell its language: the new side's, or the old one's for a removed file.
+    const lang = languageOf(props.file.path, (props.file.newAt === null ? old : next).text)
+    const [a, b] = await Promise.all([tokenize(old, lang, colors), tokenize(next, lang, colors)])
     if (stale) return
     oldTokens.value = a
     newTokens.value = b

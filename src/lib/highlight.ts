@@ -2,6 +2,7 @@
 // tool's come as `light-dark()` pairs of its light and dark kinds, which follow the color scheme Nuxt UI sets on the
 // body by Zimam's theme.
 import type { ThemedToken } from 'shiki/core'
+import type { BundledLanguage } from 'shiki/langs'
 import type { BundledTheme } from 'shiki/themes'
 
 import type { CodeTheme } from '@/types'
@@ -22,79 +23,18 @@ export const OTHER_THEMES: Record<
   gruvbox: { name: 'Gruvbox', light: 'gruvbox-light-medium', dark: 'gruvbox-dark-medium' },
 }
 
-const BY_EXTENSION: Record<string, string> = {
-  ts: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  tsx: 'tsx',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'jsx',
-  vue: 'vue',
-  json: 'json',
-  jsonc: 'jsonc',
-  json5: 'json5',
-  md: 'markdown',
-  mdc: 'markdown',
-  yaml: 'yaml',
-  yml: 'yaml',
-  css: 'css',
-  scss: 'scss',
-  html: 'html',
-  sh: 'shellscript',
-  bash: 'shellscript',
-  zsh: 'shellscript',
-  rb: 'ruby',
-  erb: 'erb',
-  py: 'python',
-  go: 'go',
-  rs: 'rust',
-  java: 'java',
-  kt: 'kotlin',
-  swift: 'swift',
-  c: 'c',
-  h: 'c',
-  cc: 'cpp',
-  cpp: 'cpp',
-  toml: 'toml',
-  sql: 'sql',
-  graphql: 'graphql',
-  gql: 'graphql',
-  xml: 'xml',
-  svg: 'xml',
-  php: 'php',
-  cs: 'csharp',
-  dart: 'dart',
-}
-
-const BY_NAME: Record<string, string> = {
-  Dockerfile: 'docker',
-  Gemfile: 'ruby',
-  Rakefile: 'ruby',
-  Makefile: 'make',
-}
-
-// Only the lists' own names count: a file called `constructor` or `toString` would find the object's own functions.
-export function languageOf(path: string): string | null {
-  const name = path.split('/').pop() ?? ''
-  if (Object.hasOwn(BY_NAME, name)) return BY_NAME[name]
-  const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
-  return Object.hasOwn(BY_EXTENSION, extension) ? BY_EXTENSION[extension] : null
-}
-
 /** What the page asks the highlighting worker: a text, in a language, in another tool's colors or Zimam's own. */
 export interface Asked {
   id: number
   text: string
-  lang: string
+  lang: BundledLanguage
   theme?: { light: BundledTheme; dark: BundledTheme }
 }
 
 /**
  * What the worker answers: each line's tokens as three numbers each, their length, their color among `colors`, and
- * their font style. Null when the language couldn't be highlighted, and `failed` when that may pass, as when its
- * grammar or theme didn't load: then the text is asked about again the next time.
+ * their font style. Null, and `failed`, when its grammar or theme didn't load: then the text is asked about again the
+ * next time.
  */
 export interface Answer {
   id: number
@@ -150,19 +90,26 @@ function spell(text: string, colors: string[], lines: number[][]): Token[][] {
 
 // Highlighting a long file holds up even the worker, and its answer the page, so files past this many lines stay plain.
 const MAX_LINES = 6000
-// Tokens last as long as their text does, in the theme last asked: a long pull request's in every theme tried would
-// take a lot of memory.
-const cache = new WeakMap<{ text: string }, { theme: CodeTheme; id: number; answer: Promise<Token[][] | null> }>()
+// Tokens last as long as their text does, in the language and theme last asked: a long pull request's in every theme
+// tried would take a lot of memory. A text is asked for in another language when the file's other side tells another.
+const cache = new WeakMap<
+  { text: string },
+  { lang: BundledLanguage; theme: CodeTheme; id: number; answer: Promise<Token[][] | null> }
+>()
 // A text whose tokens couldn't be had is asked about again the next time, unless it's been asked about since.
 function forget(content: { text: string }, id: number) {
   if (cache.get(content)?.id === id) cache.delete(content)
 }
 
 /** The tokens of each line of a text in a code theme, or null when it isn't highlighted. */
-export function tokenize(content: { text: string }, lang: string | null, theme: CodeTheme): Promise<Token[][] | null> {
-  if (!lang) return Promise.resolve(null)
+export function tokenize(
+  content: { text: string },
+  lang: BundledLanguage | null,
+  theme: CodeTheme,
+): Promise<Token[][] | null> {
+  if (!lang || !content.text) return Promise.resolve(null)
   const cached = cache.get(content)
-  if (cached?.theme === theme) return cached.answer
+  if (cached?.lang === lang && cached.theme === theme) return cached.answer
   const { text } = content
   const id = ++asked
   const answer =
@@ -176,6 +123,6 @@ export function tokenize(content: { text: string }, lang: string | null, theme: 
             [],
           )
         })
-  cache.set(content, { theme, id, answer })
+  cache.set(content, { lang, theme, id, answer })
   return answer
 }

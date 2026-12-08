@@ -9,6 +9,7 @@ import { defineConfig, type Plugin, type Rolldown } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 import { DEV_TOKEN_PATH } from './src/dev.ts'
+import { languages } from './src/lib/language-table.ts'
 import { uiIcons } from './src/ui-icons.ts'
 
 // To open `vite dev` from your other devices through `tailscale serve`, set the host name it is served on, and the
@@ -131,6 +132,7 @@ export default defineConfig(({ command }) => ({
       },
     }),
     devGitHubToken(),
+    languages(),
   ],
 }))
 
