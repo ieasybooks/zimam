@@ -233,6 +233,12 @@
   isolation: isolate;
 }
 
+/* A tooltip or a menu whose content lets the mouse through, as the tooltip of cut text does (CutText.vue), lets it
+   through the box Reka places the content in too. */
+[data-reka-popper-content-wrapper]:has(> .pointer-events-none) {
+  pointer-events: none;
+}
+
 /* Only the sidebar and the lists scroll, never the window: scrolling up or down past their ends doesn't bounce the whole
    page. Sideways, the swipe goes back or forward, so the panes leave their sideways ends alone: an
    overscroll-behavior-x of their own would stop the swipe. */
