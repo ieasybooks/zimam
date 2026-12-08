@@ -5,7 +5,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { tickLook } from '@/components/pull/looks'
-import { canTick, toggleViewed, viewedPressed, type PullFile } from '@/stores/pull'
+import { tickInPlace } from '@/components/pull/navigation'
+import { canTick, viewedPressed, type PullFile } from '@/stores/pull'
 
 const props = defineProps<{ files: PullFile[] }>()
 const { t } = useI18n()
@@ -27,7 +28,7 @@ const tickable = computed(() => canTick(props.files))
     "
     :aria-pressed="pressed"
     :disabled="!tickable"
-    @click="toggleViewed(files)"
+    @click="tickInPlace(files)"
   >
     <UIcon :name="tickLook(viewed).icon" class="size-4" :class="tickLook(viewed).color" />
     <span class="max-sm:sr-only">{{ t('pull.viewed') }}</span>

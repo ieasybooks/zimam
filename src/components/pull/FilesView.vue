@@ -24,6 +24,7 @@ import {
   scroller as diffScroller,
   fileElement,
   showFile,
+  tickInPlace,
 } from '@/components/pull/navigation'
 import { showPart } from '@/components/pull/parts'
 import ScopeCard from '@/components/pull/ScopeCard.vue'
@@ -49,7 +50,6 @@ import {
   shownFiles,
   setViewed,
   stepCommits,
-  toggleViewed,
   totals,
   viewedState,
 } from '@/stores/pull'
@@ -239,7 +239,7 @@ useKeys({
   viewed: () => {
     const file = shownFiles.value.find((each) => each.path === activeFile.value)
     if (file && one.value) viewedAndNext()
-    else if (file) toggleViewed([file])
+    else if (file) void tickInPlace([file])
   },
 })
 useMain(scroller)
