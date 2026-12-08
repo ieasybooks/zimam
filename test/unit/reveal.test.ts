@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { reveal, scroller } from '@/components/pull/navigation'
+import { reveal } from '@/components/pull/navigation'
+import { scroller } from '@/components/pull/scroller'
 
 // jsdom lays nothing out, and has no media queries and no sizes to watch: a stand-in tells of an element's growth when
 // a test says so, to whatever watches it, and the frame after comes when a test runs the timers.

@@ -527,6 +527,7 @@
     "expandUp": "Show {n} line above | Show {n} lines above",
     "expandDown": "Show {n} line below | Show {n} lines below",
     "hiddenLines": "No unchanged lines | 1 unchanged line | {n} unchanged lines",
+    "foldLines": "Fold no lines | Fold 1 line | Fold {n} lines",
     "fold": "Fold this file",
     "foldPost": "Fold this comment",
     "unfold": "Unfold this file",

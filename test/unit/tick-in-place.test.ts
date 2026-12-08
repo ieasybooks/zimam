@@ -35,7 +35,8 @@ vi.mock('@/stores/view', () => ({ openSubjectKey: computed(() => `o/r#${pull.val
 vi.mock('@/components/pull/parts', () => ({ sheetOpen: ref(false) }))
 
 const { isDiffFolded } = await import('@/components/pull/folds')
-const { foldInPlace, inView, onBring, scroller, tickInPlace } = await import('@/components/pull/navigation')
+const { foldInPlace, inView, onBring, tickInPlace } = await import('@/components/pull/navigation')
+const { scroller } = await import('@/components/pull/scroller')
 const { default: ViewedButton } = await import('@/components/pull/ViewedButton.vue')
 const { i18n } = await import('@/locale')
 

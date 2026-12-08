@@ -21,13 +21,13 @@ import {
   notePlace,
   onBring,
   reveal,
-  scroller as diffScroller,
   fileElement,
   showFile,
   tickInPlace,
 } from '@/components/pull/navigation'
 import { showPart } from '@/components/pull/parts'
 import ScopeCard from '@/components/pull/ScopeCard.vue'
+import { scroller as diffScroller } from '@/components/pull/scroller'
 import SinceVisit from '@/components/pull/SinceVisit.vue'
 import { changeTo } from '@/components/pull/steps'
 import { scrollUpDown } from '@/components/sideways'

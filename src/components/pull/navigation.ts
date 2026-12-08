@@ -5,13 +5,12 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { foldDiff } from '@/components/pull/folds'
 import { sheetOpen } from '@/components/pull/parts'
+import { scroller } from '@/components/pull/scroller'
 import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 import { fileMode, revealFile, shownFiles, showThreadsFile, toggleViewed, type PullFile } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
-/** The diff's scroller, while the files view is on screen. */
-export const scroller = shallowRef<HTMLElement | null>(null)
 /** A file's element in the diff's scroller, from FileDiff's mark. */
 export const fileElement = (path: string) =>
   scroller.value?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
