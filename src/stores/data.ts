@@ -5,6 +5,7 @@ import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
 import { stackValue, type Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
+import { readPostHtml } from '@/lib/posts'
 import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
@@ -247,6 +248,8 @@ export const issueThread = (issue: IssueRef, version?: string): Promise<Thread> 
   asking(() => readIssue(gitHub(), issue, version))
 
 export const moreComments = (thread: Thread): Promise<Thread> => asking(() => readMoreComments(gitHub(), thread))
+
+export const postHtml = (id: string): Promise<string | null> => asking(() => readPostHtml(gitHub(), id))
 
 /** Drops what this browser saved for the open workspace and fetches it again. */
 export async function reloadWorkspace() {

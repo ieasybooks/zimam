@@ -12,5 +12,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "src/ui-icons.ts", "src/dev.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "src/ui-icons.ts", "src/dev.ts", "src/lib/language-table.ts"]
 }

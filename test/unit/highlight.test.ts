@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { languageOf, tokenize, type Answer, type Asked } from '@/lib/highlight'
+import { tokenize, type Answer, type Asked } from '@/lib/highlight'
 
 // A worker that keeps what it's asked, and answers as it's told.
 const asked: Asked[] = []
@@ -17,19 +17,6 @@ vi.stubGlobal(
   },
 )
 
-describe('the language of a file', () => {
-  it('goes by its name, then its extension', () => {
-    expect(languageOf('src/app.ts')).toBe('typescript')
-    expect(languageOf('docker/Dockerfile')).toBe('docker')
-    expect(languageOf('README')).toBeNull()
-  })
-
-  it('is none for a name or extension that is also a name every object has', () => {
-    for (const path of ['constructor', 'lib/toString', 'a.constructor', 'b.hasOwnProperty', '__proto__', 'c.valueOf'])
-      expect(languageOf(path)).toBeNull()
-  })
-})
-
 describe('a text’s tokens', () => {
   it('are asked for again in another code theme, and not again in the same', () => {
     const content = { text: 'const paid = true' }
@@ -39,6 +26,17 @@ describe('a text’s tokens', () => {
       { light: 'github-light-default', dark: 'github-dark-default' },
       undefined,
     ])
+  })
+
+  it('are none for an empty text, without asking', async () => {
+    expect(await tokenize({ text: '' }, 'typescript', 'zimam')).toBeNull()
+    expect(asked.splice(0)).toEqual([])
+  })
+
+  it('are asked for again in another language', () => {
+    const content = { text: 'puts "paid"' }
+    for (const lang of ['python', 'ruby', 'ruby'] as const) void tokenize(content, lang, 'zimam')
+    expect(asked.splice(0).map((each) => each.lang)).toEqual(['python', 'ruby'])
   })
 
   it('are asked for again when the worker couldn’t give them, unless they were asked for again since', async () => {

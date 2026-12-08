@@ -4,6 +4,7 @@ import { clean, direction } from '@/lib/clean'
 
 const VIDEO = { href: 'https://github.com/acme/web/issues/1#issuecomment-1', label: 'Watch the video on GitHub' }
 const IMAGE = 'https://private-user-images.githubusercontent.com/1/2.png?jwt=abc'
+const CLIP = 'https://private-user-images.githubusercontent.com/1/3-clip.mp4?jwt=abc'
 
 function html(dirty: string): string {
   const box = document.createElement('div')
@@ -72,12 +73,25 @@ describe('clean', () => {
     expect(html('<img src="/relative.png" alt="Here">')).toBe('Here')
   })
 
-  it('turns a video into a link to where it can be watched on GitHub', () => {
+  it('keeps a video GitHub holds, to play with the browser’s controls, muted, loading only its first frame', () => {
     // As GitHub sends an uploaded video.
-    const upload = `<details open class="details-reset border rounded-2"><summary class="px-3 py-2"><svg class="octicon"><path d="M0"></path></svg><span class="m-1">clip.mp4</span></summary><video src="${IMAGE}" controls="controls" muted="muted" class="d-block" style="max-height:640px"></video></details>`
-    expect(html(upload)).toBe(
-      `<details open=""><summary><span>clip.mp4</span></summary><p><a href="${VIDEO.href}" target="_blank" rel="noopener noreferrer">${VIDEO.label}</a></p></details>`,
-    )
+    const upload = `<details open class="details-reset border rounded-2"><summary class="px-3 py-2"><svg class="octicon"><path d="M0"></path></svg><span class="m-1">clip.mp4</span></summary><video src="${CLIP}" data-canonical-src="${CLIP}" controls="controls" muted="muted" autoplay loop poster="https://evil.example/p.png" title="t" class="d-block" style="max-height:640px"></video></details>`
+    const box = document.createElement('div')
+    box.append(clean(upload, { video: VIDEO }))
+    const video = box.querySelector('video')!
+    expect(box.querySelector('summary')!.outerHTML).toBe('<summary><span>clip.mp4</span></summary>')
+    expect(video.getAttributeNames().toSorted()).toEqual(['controls', 'playsinline', 'preload', 'src'])
+    expect([video.src, video.controls, video.preload]).toEqual([CLIP, true, 'metadata'])
+    // Muted by Zimam, whatever GitHub's markup says.
+    expect(video.muted).toBe(true)
+    expect(clean(`<video src="${CLIP}"></video>`, { video: VIDEO }).querySelector('video')!.muted).toBe(true)
+  })
+
+  it('turns a video from anywhere else into a link to where it can be watched on GitHub', () => {
+    for (const src of ['https://evil.example/clip.mp4', 'http://user-images.githubusercontent.com/1/clip.mp4', ''])
+      expect(html(`<video src="${src}" controls></video>`)).toBe(
+        `<p><a href="${VIDEO.href}" target="_blank" rel="noopener noreferrer">${VIDEO.label}</a></p>`,
+      )
   })
 
   it("moves the text's headings two levels down, under the panel's title", () => {
