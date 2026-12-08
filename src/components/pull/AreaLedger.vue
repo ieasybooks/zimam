@@ -12,10 +12,10 @@ import LineCounts from '@/components/LineCounts.vue'
 import AreaBar from '@/components/pull/AreaBar.vue'
 import { reasonOf } from '@/components/pull/areas'
 import { areaColor, areaName, tickLook } from '@/components/pull/looks'
-import { activeFile, showFile } from '@/components/pull/navigation'
+import { activeFile, showFile, tickInPlace } from '@/components/pull/navigation'
 import { formatNumber } from '@/locale'
 import { counted, leftOut, openedAreas, ranked, type Share } from '@/stores/areas'
-import { areasState, canTick, filesState, onlyArea, showOnly, toggleViewed, viewedState } from '@/stores/pull'
+import { areasState, canTick, filesState, onlyArea, showOnly, viewedState } from '@/stores/pull'
 import type { Area } from '@/types'
 
 const { t } = useI18n()
@@ -153,7 +153,7 @@ function onKey(event: KeyboardEvent) {
               :aria-pressed="viewedState(file) === 'viewed'"
               :title="t('pull.viewed')"
               :disabled="!canTick([file])"
-              @click="toggleViewed([file])"
+              @click="tickInPlace([file])"
             >
               <UIcon :name="tickLook(viewedState(file) === 'viewed').icon" class="size-4" />
             </button>

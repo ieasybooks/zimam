@@ -13,7 +13,7 @@ import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS } from '@/components/pull/looks'
-import { asked, reveal, scroller, showEnd, showFile } from '@/components/pull/navigation'
+import { asked, foldInPlace, reveal, scroller, showEnd, showFile } from '@/components/pull/navigation'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
@@ -464,7 +464,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
           size="xs"
           :aria-label="folded ? t('pull.unfold') : t('pull.fold')"
           :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
-          @click="folded = !folded"
+          @click="foldInPlace(file, !folded)"
         />
       </component>
       <component :is="tip" :text="t(`pull.status.${file.status}`)">

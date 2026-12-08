@@ -4,7 +4,7 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CopyText from '@/components/CopyText.vue'
@@ -28,14 +28,35 @@ const place = computed(() => {
     : t('pull.scope.range', { from: formatNumber(at.from + 1), to: formatNumber(at.to + 1), of })
 })
 
-// A long message shows its first lines until asked for the rest: long by its lines, or by a long paragraph's length.
+// A long message shows its first lines until asked for the rest: long once it takes more lines than those as it's laid
+// out, at the width it has. A paragraph fits a wide screen in a few lines, and a phone's in many more. It's measured
+// again as the width changes, for another commit, and once a font loads: cut, the message keeps the height of its first
+// lines, though the font it comes in wraps it anew.
 const LINES = 4
-const LONG = 320
 const whole = ref(false)
 watch(single, () => (whole.value = false))
-const long = computed(() => {
-  const body = single.value?.body ?? ''
-  return body.split('\n').length > LINES || body.length > LONG
+const message = useTemplateRef<HTMLElement>('message')
+const long = ref(false)
+function measure() {
+  const text = message.value
+  long.value = !!text && text.scrollHeight > LINES * parseFloat(getComputedStyle(text).lineHeight) + 1
+}
+let sizes: ResizeObserver | null = null
+watch(message, (text) => {
+  sizes?.disconnect()
+  sizes = null
+  if (!text) return
+  sizes = new ResizeObserver(measure)
+  sizes.observe(text)
+})
+watch(
+  () => single.value?.body,
+  () => nextTick(measure),
+)
+document.fonts?.addEventListener('loadingdone', measure)
+onBeforeUnmount(() => {
+  sizes?.disconnect()
+  document.fonts?.removeEventListener('loadingdone', measure)
 })
 </script>
 
@@ -61,6 +82,7 @@ const long = computed(() => {
       <p class="mt-2 font-medium break-words text-highlighted" dir="auto">{{ single.headline }}</p>
       <p
         v-if="single.body"
+        ref="message"
         class="mt-1 font-mono text-[12px] leading-5 break-words whitespace-pre-wrap text-toned"
         :class="!whole && 'line-clamp-(--lines)'"
         :style="{ '--lines': LINES }"

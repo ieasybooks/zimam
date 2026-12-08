@@ -361,7 +361,7 @@
       "back": "Back to the list",
       "pulls": "Next or previous pull request, or branch",
       "commits": "Previous or next commit",
-      "layers": "Pull request below or above in the stack",
+      "layers": "Previous or next pull request in the stack",
       "allChanges": "Show all changes",
       "folders": "Fold every folder in the files tree, or unfold them all",
       "changes": "Next or previous change",

@@ -16,7 +16,7 @@ import { areaOf, placeName, reasonOf, sectionName } from '@/components/pull/area
 import { tagOf } from '@/components/pull/fileCard'
 import { openPicked } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
-import { activeFile, showFile } from '@/components/pull/navigation'
+import { activeFile, showFile, tickInPlace } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
 import { filter, foldAll, groups, isFolded, ownRow, toggleFold, type Folder } from '@/components/pull/tree'
 import { formatNumber } from '@/locale'
@@ -26,7 +26,6 @@ import {
   textsDone,
   textsTotal,
   threadsByPath,
-  toggleViewed,
   viewedPressed,
   awaitingAreas,
   headed,
@@ -178,7 +177,7 @@ useKeys(
   {
     viewed: () => {
       const row = rowOf(document.activeElement)
-      if (row && canTick(row.files)) toggleViewed(row.files)
+      if (row && canTick(row.files)) void tickInPlace(row.files)
     },
     // The page's keys fold the folders too, but not from the phone's sheet: in a dialog, only what's in it answers.
     folders: [() => foldAll(true), () => foldAll(false)],
@@ -315,7 +314,7 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           :title="t('pull.viewed')"
           :disabled="!canTick(row.files)"
           @mousedown.prevent
-          @click="toggleViewed(row.files)"
+          @click="tickInPlace(row.files)"
         >
           <UIcon :name="tickLook(row.viewed).icon" class="size-4" />
         </button>

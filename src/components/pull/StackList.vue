@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The stack part: the stack's layers from the top down to its base, the open one picked, each with how much of it the
-// reader viewed; then what merging the open layer merges with it, and what keeps them from merging. Zimam only shows
-// the stack: GitHub merges and restacks it.
+// The stack part: the stack's base, then its layers up to the top, read down the page as the commits are, oldest first,
+// the open one picked, each with how much of it the reader viewed; then what merging the open layer merges with it, and
+// what keeps them from merging. Zimam only shows the stack: GitHub merges and restacks it.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
@@ -19,10 +19,10 @@ import { openLayer, openStack, progress, showLayer, viewedIn } from '@/stores/st
 
 const { t } = useI18n()
 
-// The layers from the top down, each with its review where it says something, and how much of it the reader viewed:
+// The layers from the base up, each with its review where it says something, and how much of it the reader viewed:
 // still being read, or none to show for one merged or closed, or one GitHub didn't list whole.
 const rows = computed(() =>
-  (openStack.value?.layers ?? []).toReversed().map((layer) => ({
+  (openStack.value?.layers ?? []).map((layer) => ({
     layer,
     review: toldReview(layer.review),
     viewed: progress.value.get(layer.position) ?? null,
@@ -53,15 +53,28 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
 <template>
   <div v-if="openStack" class="text-[13px]">
     <ol class="relative py-1" :aria-label="t('pull.stack.layers', { n: formatHash(openStack.number) })">
+      <li class="relative flex items-center gap-3 px-4 py-3 text-muted">
+        <span class="relative grid w-5 shrink-0 place-items-center self-stretch" aria-hidden="true">
+          <span class="absolute start-[9.5px] top-1/2 -bottom-3 w-px bg-accented" />
+          <UIcon name="i-octicon-git-branch-16" class="relative size-3.5 bg-default" />
+        </span>
+        <code class="rounded-sm bg-elevated px-1.5 py-0.5 font-mono text-[12px] text-toned" dir="ltr">{{
+          openStack.base
+        }}</code>
+        <span>{{ t('pull.stack.base') }}</span>
+      </li>
       <li
         v-for="({ layer, review, viewed }, index) in rows"
         :key="layer.id"
         class="relative flex gap-3 ps-4 pe-4 transition-colors"
         :class="layer === openLayer ? 'picked' : 'hover:bg-elevated/60'"
       >
-        <!-- The rail joins the layers, from the top one's node down to the base. -->
+        <!-- The rail joins the layers, from the base down to the top one's node. -->
         <span class="relative w-5 shrink-0" aria-hidden="true">
-          <span class="absolute start-[9.5px] bottom-0 w-px bg-accented" :class="index ? 'top-0' : 'top-[22px]'" />
+          <span
+            class="absolute start-[9.5px] top-0 w-px bg-accented"
+            :class="index < rows.length - 1 ? 'bottom-0' : 'h-[22px]'"
+          />
           <span
             class="absolute top-3 grid size-5 place-items-center rounded-full font-mono text-[11px] tabular-nums"
             :class="
@@ -117,16 +130,6 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             }}</span>
           </span>
         </a>
-      </li>
-      <li class="relative flex items-center gap-3 px-4 py-3 text-muted">
-        <span class="relative grid size-5 shrink-0 place-items-center self-stretch" aria-hidden="true">
-          <span class="absolute start-[9.5px] -top-3 h-[calc(50%+0.75rem)] w-px bg-accented" />
-          <UIcon name="i-octicon-git-branch-16" class="relative size-3.5 bg-default" />
-        </span>
-        <code class="rounded-sm bg-elevated px-1.5 py-0.5 font-mono text-[12px] text-toned" dir="ltr">{{
-          openStack.base
-        }}</code>
-        <span>{{ t('pull.stack.base') }}</span>
       </li>
     </ol>
 

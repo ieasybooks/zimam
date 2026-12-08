@@ -5,16 +5,19 @@ import { cloneVNode, defineComponent, h, nextTick, ref } from 'vue'
 import { SHOWS_WHOLE, useWholeText } from '@/components/cut'
 import CutText from '@/components/CutText.vue'
 
-// Nuxt UI's tooltip needs its Vite plugin. A stand-in does here: while open, it says what its content slot holds.
+// Nuxt UI's tooltip needs its Vite plugin. A stand-in does here: while open, it says what its content slot holds, in
+// the look asked of its content.
 vi.mock('@nuxt/ui/components/Tooltip.vue', async () => {
   const vue = await import('vue')
   return {
     default: vue.defineComponent({
-      props: { open: Boolean },
+      props: { open: Boolean, ui: { type: Object, default: () => ({}) } },
       setup:
         (props, { slots }) =>
         () =>
-          props.open ? vue.h('div', { 'data-tip': '' }, slots.content?.({ ui: { text: () => '' } })) : null,
+          props.open
+            ? vue.h('div', { 'data-tip': '', class: props.ui.content }, slots.content?.({ ui: { text: () => '' } }))
+            : null,
     }),
   }
 })
@@ -171,6 +174,13 @@ describe('cut-off text', () => {
     pointer('pointerover', span)
     link.setAttribute('data-grace-area-trigger', '')
     expect(await shown()).toBeNull()
+  })
+
+  it('lets the mouse through to the row under it, as it can cover the line under the text', async () => {
+    const { span } = row()
+    pointer('pointerover', span)
+    expect(await shown()).toBe(WHOLE)
+    expect(document.querySelector('[data-tip]')!.classList).toContain('pointer-events-none')
   })
 
   it('shows whole in a menu', async () => {

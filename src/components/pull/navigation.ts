@@ -3,10 +3,11 @@
 // on screen opens its threads.
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
+import { foldDiff } from '@/components/pull/folds'
 import { sheetOpen } from '@/components/pull/parts'
 import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
-import { fileMode, revealFile, shownFiles, showThreadsFile } from '@/stores/pull'
+import { fileMode, revealFile, shownFiles, showThreadsFile, toggleViewed, type PullFile } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
 /** The diff's scroller, while the files view is on screen. */
@@ -72,13 +73,30 @@ export function notePlace() {
   }
 }
 
-/** Changes what the diff shows, and shows it with the file being read where it was. */
+/** Changes what the diff shows, and gives it the screen, with the file being read where it was. */
 export async function keepPlace(change: () => void) {
+  await holdPlace(() => {
+    change()
+    toDiff()
+  })
+}
+
+/** Changes what the diff shows, with the file being read where it was, and leaves the screen as it is. */
+async function holdPlace(change: () => void) {
   const back = notePlace()
   change()
-  toDiff()
   await back()
 }
+
+/**
+ * Ticks files viewed, or unticks them, from the diff, the files tree or the areas beside it, which stay on screen. A
+ * viewed file's diff folds, and the file being read stays where it was. When that's the file that folds, as when it's
+ * ticked from its header stuck at the top, it comes to the top, folded, with the next file right under it: left alone,
+ * the files after it would move up past the screen.
+ */
+export const tickInPlace = (files: PullFile[]) => holdPlace(() => toggleViewed(files))
+/** Folds a file's diff by hand, or opens it, with the file being read where it was, as ticking it does. */
+export const foldInPlace = (file: PullFile, folded: boolean) => holdPlace(() => foldDiff(file, folded))
 
 /**
  * Lines asked for, until their file, once on screen, shows them: a thread's, from the conversation, or a move's other

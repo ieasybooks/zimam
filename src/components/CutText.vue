@@ -2,6 +2,10 @@
 // Text the page cuts off with "…" shows whole in a tooltip, wherever it is, once a mouse rests on it or the keyboard
 // reaches it. One tooltip for the whole app, placed under the text it shows, so a list of hundreds of rows pays for
 // none. Touch shows none, as with every tooltip.
+//
+// The tooltip lets the mouse through to the page under it. A row's cut text shows from anywhere on the row, and the
+// tooltip under the text can cover the row's next line, where the mouse rests: were the mouse on the tooltip, it would
+// have left the row, and the tooltip would close, to open again a moment later, and again.
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
@@ -102,7 +106,7 @@ onBeforeUnmount(() => {
     :open="open"
     :reference="tip?.el"
     :content="{ side: 'bottom', align: 'start', hideWhenDetached: true }"
-    :ui="{ content: WHOLE_TEXT_TIP.content }"
+    :ui="{ content: `${WHOLE_TEXT_TIP.content} pointer-events-none` }"
     @update:open="(value) => value || hide()"
   >
     <template #content="{ ui }">
