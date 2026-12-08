@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "Viewed" in a line of text, for a diff whose files are all viewed: all the changes, or a commit's.
+// "Viewed" in a line of text, for a diff whose files are all viewed: all the changes, or a stack's layer.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 

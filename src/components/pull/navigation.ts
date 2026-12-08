@@ -8,7 +8,15 @@ import { sheetOpen } from '@/components/pull/parts'
 import { scroller } from '@/components/pull/scroller'
 import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
-import { fileMode, revealFile, shownFiles, showThreadsFile, toggleViewed, type PullFile } from '@/stores/pull'
+import {
+  commitTick,
+  fileMode,
+  revealFile,
+  shownFiles,
+  showThreadsFile,
+  toggleViewed,
+  type PullFile,
+} from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
 /** A file's element in the diff's scroller, from FileDiff's mark. */
@@ -94,6 +102,11 @@ async function holdPlace(change: () => void) {
  * the files after it would move up past the screen.
  */
 export const tickInPlace = (files: PullFile[]) => holdPlace(() => toggleViewed(files))
+/** Ticks a commit's files viewed from the commits list, or unticks them, with the file being read where it was. */
+export async function tickCommitInPlace(oid: string) {
+  const tick = await commitTick(oid)
+  if (tick) await holdPlace(tick)
+}
 /** Folds a file's diff by hand, or opens it, with the file being read where it was, as ticking it does. */
 export const foldInPlace = (file: PullFile, folded: boolean) => holdPlace(() => foldDiff(file, folded))
 

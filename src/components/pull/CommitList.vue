@@ -1,22 +1,26 @@
 <script setup lang="ts">
 // The pull request's commits, or the branch's, newest last, with their checks, what's new since the last visit, and
 // those viewed whole. Picking one shows its changes alone in the diff, and Shift picks the run from the one picked
-// before. All the changes come first.
+// before. Its tick, as a file's in the files tree, marks its files viewed without showing it. All the changes come
+// first.
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import { useId } from 'vue'
+import { useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CopyText from '@/components/CopyText.vue'
-import { roving } from '@/components/keys'
+import { roving, useKeys } from '@/components/keys'
 import LineCounts from '@/components/LineCounts.vue'
 import { CHECK_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
-import { toDiff } from '@/components/pull/navigation'
+import { tickLook } from '@/components/pull/looks'
+import { tickCommitInPlace, toDiff } from '@/components/pull/navigation'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { formatNumber } from '@/locale'
 import {
+  commitBusy,
+  commitTickable,
   freshCommit,
   scope,
   showAllChanges,
@@ -49,13 +53,24 @@ function all() {
   showAllChanges()
   toDiff()
 }
-const arrows = roving('button[aria-pressed]')
+const arrows = roving('.cover')
+const list = useTemplateRef<HTMLElement>('list')
+// `v` ticks the commit focused, as it does a row of the files tree.
+useKeys(
+  {
+    viewed: () => {
+      const oid = document.activeElement?.closest<HTMLElement>('[data-commit]')?.dataset.commit
+      if (oid) void tickCommitInPlace(oid)
+    },
+  },
+  { level: 'focus', root: list },
+)
 const picked = (index: number) => !!scope.value && index >= scope.value.from && index <= scope.value.to
 </script>
 
 <template>
   <SkeletonLines v-if="!subject" :lines="8" :label="t('pull.loading')" class="p-4" />
-  <ul v-else class="pb-6 text-[13px]" @keydown="arrows">
+  <ul v-else ref="list" class="pb-6 text-[13px]" @keydown="arrows">
     <li
       class="relative flex items-center gap-3 border-b border-default px-4 py-3 transition-colors"
       :class="!scope ? 'picked' : 'hover:bg-elevated/60'"
@@ -75,8 +90,9 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
     <li
       v-for="(commit, index) in subject.commits"
       :key="commit.oid"
-      class="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 border-b border-default px-4 py-3 transition-colors"
+      class="group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-x-3 border-b border-default px-4 py-3 transition-colors"
       :class="picked(index) ? 'picked' : 'hover:bg-elevated/60'"
+      :data-commit="commit.oid"
     >
       <span
         v-if="freshCommit(commit)"
@@ -113,7 +129,26 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
           >{{ commit.short }}</CopyText
         >
       </span>
-      <span :id="`${said}-${index}`" class="col-[2/-1] flex min-w-0 text-muted">
+      <!-- Out of the Tab order, as a file's tick in the files tree: arrows go from commit to commit, and `v` ticks one. -->
+      <button
+        type="button"
+        tabindex="-1"
+        class="relative z-1 row-span-2 grid size-6 shrink-0 place-items-center self-center rounded-sm transition-opacity disabled:opacity-50 pointer-coarse:size-10"
+        :class="[
+          tickLook(viewedWhole.commits.has(commit.oid)).color,
+          !viewedWhole.commits.has(commit.oid) && 'reveal hover:text-highlighted',
+          !commitTickable(commit.oid) && 'invisible',
+        ]"
+        :aria-label="t('pull.commitViewed', { name: commit.short })"
+        :aria-pressed="viewedWhole.commits.has(commit.oid)"
+        :title="t('pull.viewed')"
+        :disabled="commitBusy(commit.oid)"
+        @mousedown.prevent
+        @click="tickCommitInPlace(commit.oid)"
+      >
+        <UIcon :name="tickLook(viewedWhole.commits.has(commit.oid)).icon" class="size-4" />
+      </button>
+      <span :id="`${said}-${index}`" class="col-[2/4] flex min-w-0 text-muted">
         <template v-if="commit.author.login !== usualAuthor">
           <bdi class="truncate">{{ commit.author.login ?? commit.author.name }}</bdi>
           <span class="shrink-0 px-1">·</span>
@@ -121,7 +156,6 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         <span class="shrink-0 whitespace-nowrap">
           <TimeAgo :at="commit.at" />
           <span v-if="freshCommit(commit)" class="ms-1 font-medium text-primary">{{ t('pull.new') }}</span>
-          <ViewedMark v-if="viewedWhole.commits.has(commit.oid)" class="ms-2" />
         </span>
       </span>
     </li>

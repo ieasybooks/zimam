@@ -51,7 +51,7 @@ import {
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { subjectsOf } from '@/lib/subjects'
-import { BASE, onAllChanges, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
+import { BASE, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import { AREAS, type Area, type FileMode, type FileOrder, type Item } from '@/types'
 
 import { branchOpened } from './branches'
@@ -126,8 +126,10 @@ interface Session {
   asked: Set<string>
   /** Files' versions by `commit:path`: read with their texts, or alone for the commits list's ticks. */
   versions: Map<string, string>
-  /** Whether the commits list's reads have started. */
-  commitsRead: boolean
+  /** The head whose commits the commits list read, or is reading: null till then, and after GitHub couldn't answer. */
+  commitsReadAt: string | null
+  /** Commits whose tick from the commits list waits on reading what they changed. */
+  ticking: Set<string>
   textsDone: number
   textsTotal: number
   /**
@@ -199,7 +201,8 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     texts: shallowReactive(new Map()),
     asked: new Set(),
     versions: shallowReactive(new Map()),
-    commitsRead: false,
+    commitsReadAt: null,
+    ticking: shallowReactive(new Set()),
     textsDone: 0,
     textsTotal: 0,
     newSides: new Map(),
@@ -267,13 +270,9 @@ async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   pullFound(subject)
   if (!hasDiff(subject)) return
   readRuns(s, subject)
-  // What the address shows first, then all the changes, which the marks since the last visit count in, then what the
-  // commits list needs for its ticks, where the reader ticks commits.
+  // What the address shows first, then all the changes, which the marks since the last visit count in.
   if (scope.value) void runChanges(s, scope.value)
-  const onCommits = ticksCommits(s)
-  void readWhole(s, subject).then(() => {
-    if (onCommits) void readCommits(s, subject)
-  })
+  void readWhole(s, subject)
 }
 
 /** Tells the list two branches compared have a pull request now, so the head's row gives way to the pull request's. */
@@ -347,11 +346,28 @@ function readRuns(s: Session, subject: Subject) {
   )
 }
 
-// Whether the reader ticked files in a run of commits, which the commits list's ticks need read.
-const ticksCommits = (s: Session) =>
-  !Object.values(seenAll[s.key]?.ticked ?? {})
-    .flat()
-    .every(onAllChanges)
+/** Whether the commits list is on screen: only then does it read what each commit changed, for its ticks. */
+export const commitsOnScreen = shallowRef(false)
+// Whether anything in the pull request is viewed: till then no commit is viewed whole.
+function anyViewed(s: Session, read: Subject) {
+  if (Object.keys(seenAll[s.key]?.ticked ?? {}).length) return true
+  return isPull(read) && read.files.some((file) => file.viewedOnGitHub === 'VIEWED')
+}
+// It reads them once anything is viewed, after the page's own list of changes, and again after each read of the pull
+// request: a push brings new commits, and a read GitHub couldn't answer is tried again.
+watch(
+  () => {
+    const s = session.value
+    const read = s?.subject
+    if (!s || !read || read === 'failed' || !commitsOnScreen.value) return null
+    const all = s.changes.get(ALL)
+    return anyViewed(s, read) && all && all !== 'failed' ? `${read.headOid} ${s.readAt}` : null
+  },
+  (now) => {
+    const read = session.value?.subject
+    if (now && read && read !== 'failed') void readCommits(session.value!, read)
+  },
+)
 
 export function reloadPull() {
   const ref = openSubject.value
@@ -417,11 +433,6 @@ async function readAgain(s: Session): Promise<boolean> {
       if (s.foldersFailed && wantedFolders.value) void readFolders(s, wantedFolders.value, true)
       const run = scope.value
       if (run && s.changes.get(run.key) === 'failed') void runChanges(s, run)
-      // New commits need their changes read for the commits list's ticks too, as do those GitHub couldn't give.
-      if ((heads.moved || !s.commitsRead) && ticksCommits(s)) {
-        s.commitsRead = false
-        void readCommits(s, next)
-      }
     }
     return session.value === s
   } catch {
@@ -554,27 +565,41 @@ function markGenerated(s: Session, at: string) {
 }
 
 /**
- * What each commit changed and its files' first versions, for the commits list's ticks: once a session, a commit at a
- * time, then the versions without their texts, or again on a refresh after GitHub couldn't give some. Commits GitHub
- * listed only some files of never read viewed whole. Stops once another pull request opens.
+ * What each commit changed and its files' first versions, for the commits list's ticks: once a head, a commit at a
+ * time, then the versions without their texts. Commits GitHub listed only some files of never read viewed whole. Stops
+ * once another pull request opens, or another head comes.
  */
 async function readCommits(s: Session, subject: Subject) {
-  if (s.commitsRead) return
-  s.commitsRead = true
+  const head = subject.headOid
+  if (s.commitsReadAt === head) return
+  s.commitsReadAt = head
+  const current = () => session.value === s && s.commitsReadAt === head
   let failed = false
   const firsts: string[] = []
   const coming = (at: string) => s.asked.has(at) && !s.texts.has(at)
-  for (const run of subject.commits.flatMap((_, index) => runOf(subject.commits, index, index) ?? [])) {
-    if (session.value !== s) return
+  for (const [, run] of ownRuns(subject.commits)) {
+    if (!run) continue
+    if (!current()) return
     const found = await runChanges(s, run)
     failed ||= !found
-    for (const file of found && !found.capped ? toFiles(s, found, run.head) : [])
-      if (file.oldAt && !s.versions.has(file.oldAt) && !coming(file.oldAt)) firsts.push(file.oldAt)
+    if (found) firsts.push(...firstsOf(s, found, run.head).filter((at) => !coming(at)))
   }
-  if (session.value !== s) return
-  const versions = await readVersions(s.gh, s.ref.repo, firsts)
-  for (const [at, version] of versions) s.versions.set(at, version)
-  if (failed || firsts.some((at) => !versions.has(at))) s.commitsRead = false
+  if (!current()) return
+  const versions = await readFirsts(s, firsts)
+  if (current() && (failed || firsts.some((at) => !versions.has(at)))) s.commitsReadAt = null
+}
+
+/** The first versions of a run's files that aren't known: none for a run GitHub listed only some files of. */
+const firstsOf = (s: Session, found: Changes, head: string) =>
+  found.capped
+    ? []
+    : toFiles(s, found, head).flatMap((file) => (file.oldAt && !s.versions.has(file.oldAt) ? [file.oldAt] : []))
+
+/** Reads files' versions without their texts. */
+async function readFirsts(s: Session, at: string[]) {
+  const versions = at.length ? await readVersions(s.gh, s.ref.repo, at) : new Map<string, string>()
+  for (const [each, version] of versions) s.versions.set(each, version)
+  return versions
 }
 
 /** The expressions not read yet, or not to be had, of those asked for. */
@@ -800,6 +825,11 @@ const keyOf = (run: Scope | null) => run?.key ?? ALL
 
 /** Where a run starting at the `from`th commit starts: the commit before it. A root commit has none. */
 const baseOf = (commits: Commit[], from: number) => commits[from].parent ?? commits[from - 1]?.oid ?? null
+
+/** Each commit's own run, by its oid: null for one with no parent to diff it against. */
+const ownRuns = (commits: Commit[]) =>
+  new Map(commits.map((commit, index) => [commit.oid, runOf(commits, index, index)]))
+const commitRuns = computed(() => ownRuns(subject.value?.commits ?? []))
 
 /** The run of commits from the `from`th to the `to`th, or null from a root commit. */
 function runOf(commits: Commit[], from: number, to: number): Scope | null {
@@ -1197,12 +1227,19 @@ export const viewedState = (file: PullFile): Reading => readings.value.get(file.
 /** Whether files of the diff shown all take a tick: once their first versions are known, in a run of commits. */
 export const canTick = (found: PullFile[]) => found.every((file) => readings.value.get(file.path) !== undefined)
 
-/** Ticks files of the diff shown viewed, or unticks them. A tick on a commit starts the commits list's reads. */
+/** Ticks files of the diff shown viewed, or unticks them. */
 export function setViewed(picked: PullFile[], on: boolean) {
   const s = session.value
-  const seen = seenNow.value
-  const run = scope.value
-  if (!s || !seen) return
+  if (s) tickIn(s, scope.value, picked, on)
+}
+
+/** Unticks files of the diff shown when they're all viewed, and ticks them otherwise. */
+export const toggleViewed = (picked: PullFile[]) => setViewed(picked, !allViewed(picked))
+
+/** Ticks files of a run's diff, or all the changes' (null), viewed, or unticks them. */
+function tickIn(s: Session, run: Scope | null, picked: PullFile[], on: boolean) {
+  const seen = seenAll[s.key]
+  if (!seen) return
   for (const file of picked) {
     const change = changeOf(s, file, run)
     if (!change) continue
@@ -1210,11 +1247,39 @@ export function setViewed(picked: PullFile[], on: boolean) {
     keep(seen.ticked, file.path, next.ticked)
     keep(seen.unticked, file.path, next.unticked)
   }
-  if (on && run && subject.value) void readCommits(s, subject.value)
 }
 
-/** Unticks files of the diff shown when they're all viewed, and ticks them otherwise. */
-export const toggleViewed = (picked: PullFile[]) => setViewed(picked, !allViewed(picked))
+/** Whether a commit's tick from the commits list waits on reading what it changed. */
+export const commitBusy = (oid: string) => !!session.value?.ticking.has(oid)
+/** Whether a commit takes a tick from the commits list: not one with no parent, nor one GitHub listed only some files of. */
+export function commitTickable(oid: string) {
+  const run = commitRuns.value.get(oid)
+  return !!run && !cappedOf(run)
+}
+
+/**
+ * Reads what ticking a commit from the commits list needs, without showing it: what it changed and its files' first
+ * versions. Gives back its tick, which marks its files viewed, or unmarks them once it's viewed whole; null for a commit
+ * that takes none, or once another pull request opens.
+ */
+export async function commitTick(oid: string): Promise<(() => void) | null> {
+  const s = session.value
+  const run = commitRuns.value.get(oid)
+  if (!s || !run || s.ticking.has(oid)) return null
+  s.ticking.add(oid)
+  try {
+    const found = await runChanges(s, run)
+    if (!found || found.capped || session.value !== s) return null
+    await readFirsts(s, firstsOf(s, found, run.head))
+    if (session.value !== s) return null
+  } finally {
+    s.ticking.delete(oid)
+  }
+  return () => {
+    const changed = filesOf(run)
+    if (session.value === s && Array.isArray(changed)) tickIn(s, run, changed, !viewedThrough(run))
+  }
+}
 
 // A file without ticks leaves no trace.
 function keep(record: Record<string, string[]>, path: string, ticks: readonly string[]) {
@@ -1226,11 +1291,11 @@ function keep(record: Record<string, string[]>, path: string, ticks: readonly st
 const allOf = (found: PullFile[], read: (file: PullFile) => Reading | undefined) =>
   found.length > 0 && found.every((file) => read(file) === 'viewed')
 
-/** Whether files of the diff shown all read viewed, as a folder's. */
-export const allViewed = (found: PullFile[]) => allOf(found, viewedState)
+/** Whether files of the diff shown all read viewed, as a folder's, leaving generated ones out as the count does. */
+export const allViewed = (found: PullFile[]) => allOf(ticksCount(found), viewedState)
 /** How a Viewed toggle for files of the diff shown reads: all viewed, some of them ('mixed'), or none. */
 export const viewedPressed = (found: PullFile[]): boolean | 'mixed' =>
-  allViewed(found) || (found.some((file) => viewedState(file) === 'viewed') && 'mixed')
+  allViewed(found) || (ticksCount(found).some((file) => viewedState(file) === 'viewed') && 'mixed')
 
 /**
  * How many of the pull request's files read viewed in all its changes, of how many, leaving generated ones out, as a
@@ -1278,12 +1343,8 @@ function viewedThrough(run: Scope | null) {
 
 /** Whether all the changes are viewed, and the commits viewed whole, of those whose changes are read. */
 export const viewedWhole = computed(() => {
-  const commits = subject.value?.commits ?? []
-  const done = commits.filter((_, index) => {
-    const run = runOf(commits, index, index)
-    return !!run && viewedThrough(run)
-  })
-  return { all: viewedThrough(null), commits: new Set(done.map((commit) => commit.oid)) }
+  const done = [...commitRuns.value].flatMap(([oid, run]) => (run && viewedThrough(run) ? [oid] : []))
+  return { all: viewedThrough(null), commits: new Set(done) }
 })
 
 /** One file at a time, or all in one scroll: this pull request's choice, or the setting. */

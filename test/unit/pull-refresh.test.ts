@@ -8,6 +8,9 @@ import type { Pull } from '@/lib/pull'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
+  commitsOnScreen,
+  commitTick,
+  commitTickable,
   contentOf,
   filesState,
   generatedByText,
@@ -17,8 +20,11 @@ import {
   pull,
   refreshPull,
   runs,
+  setViewed,
   shownFiles,
   viewedOfAll,
+  viewedPressed,
+  viewedWhole,
 } from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullPart, pullScope } from '@/stores/view'
@@ -48,6 +54,10 @@ const github = vi.hoisted(() => ({
   textsDown: false,
   // The repository's .gitattributes at each head.
   attributes: new Map<string, string>(),
+  // Files' versions, by `commit:path`, as read without their texts.
+  versions: new Map<string, string>(),
+  // The runs of commits GitHub lists only some files of, by `base..head`.
+  capped: new Set<string>(),
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
@@ -75,7 +85,8 @@ vi.mock('@/lib/changes', async (original) => ({
   readRange: async (_gh: unknown, _repo: string, base: string, head: string) => {
     github.changeReads.push(`${base}..${head}`)
     if (github.failing.has(`${base}..${head}`)) throw new Error('network')
-    return { mergeBase: base, files: github.ranges.get(`${base}..${head}`) ?? [file('one.ts')], capped: false }
+    const run = `${base}..${head}`
+    return { mergeBase: base, files: github.ranges.get(run) ?? [file('one.ts')], capped: github.capped.has(run) }
   },
   readTexts: async (_gh: unknown, _repo: string, at: string[]) => {
     // GitHub fails a read or not as it's asked, however long its answer takes.
@@ -84,7 +95,8 @@ vi.mock('@/lib/changes', async (original) => ({
     if (down) return at.map(() => ({ content: { failed: true }, version: undefined }))
     return at.map((each) => ({ content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' }))
   },
-  readVersions: async () => new Map(),
+  readVersions: async (_gh: unknown, _repo: string, at: string[]) =>
+    new Map(at.flatMap((each) => (github.versions.has(each) ? [[each, github.versions.get(each)!]] : []))),
 }))
 vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
@@ -199,11 +211,14 @@ beforeEach(() => {
   github.textHolds = new Map()
   github.textsDown = false
   github.attributes = new Map()
+  github.versions = new Map()
+  github.capped = new Set()
   settings.rules = []
   github.pullFails = 0
   github.pullHold = null
   openPull.value = null
   pullScope.value = null
+  commitsOnScreen.value = false
   github.failing = new Set()
   client.value = {} as GitHub
   items.value = new Map()
@@ -430,6 +445,7 @@ describe('reading the open pull request again', () => {
     const commits = [commit('c1', 'base'), commit('c2', 'c1')]
     github.changes.set('c2', { mergeBase: 'base', files: [file('one.ts')], capped: false })
     github.failing.add('c1..c2')
+    commitsOnScreen.value = true
     await opened(pullAt('c2', { commits, commitCount: 2 }))
     const asked = () => github.changeReads.filter((read) => read === 'c1..c2').length
     expect(asked()).toBe(1)
@@ -1020,5 +1036,120 @@ describe('a pull request in a stack', () => {
     await opened(pullAt('h1', { stack, files: [{ path: 'two.ts', viewedOnGitHub: 'VIEWED' }] }))
     expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
     expect(generatedByText.value).toEqual({ head: 'h1', paths: new Set(['gen.ts']) })
+  })
+})
+
+// The reads of what a run of commits changed.
+const commitReads = () => github.changeReads.filter((read) => read.includes('..'))
+
+/** A click on a commit's tick in the commits list. */
+const tick = async (oid: string) => (await commitTick(oid))?.()
+
+describe('ticking commits in the commits list', () => {
+  // Two commits, each adding a file, in a pull request of their own each time: the ticks of the tests before stay.
+  const commits = [commit('c1', 'base'), commit('c2', 'c1')]
+  let number = 10
+  async function twoCommits(extra: Partial<Pull> = {}) {
+    github.ranges.set('base..c1', [file('one.ts')])
+    github.ranges.set('c1..c2', [file('two.ts')])
+    github.changes.set('c2', { mergeBase: 'base', files: [file('one.ts'), file('two.ts')], capped: false })
+    const ref = { ...REF, number: number++ }
+    github.pulls = [pullAt('c2', { id: `P${ref.number}`, ref, commits, commitCount: 2, ...extra })]
+    github.pullReads = 0
+    github.changeReads = []
+    openPull.value = ref
+    await flushPromises()
+    return ref
+  }
+
+  it("ticks a commit's files viewed without showing it, and unticks them", async () => {
+    await twoCommits()
+    await tick('c1')
+    expect([...viewedWhole.value.commits]).toEqual(['c1'])
+    // A commit's tick counts for all the changes, where only that commit changed the file.
+    expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
+    await tick('c1')
+    expect([...viewedWhole.value.commits]).toEqual([])
+    expect(viewedOfAll.value).toEqual({ n: 0, of: 2 })
+  })
+
+  it('reads the versions a commit changes its files from, to tick them', async () => {
+    await twoCommits()
+    github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }])
+    github.versions.set('c1:one.ts', 'one.ts')
+    await tick('c2')
+    expect([...viewedWhole.value.commits]).toEqual(['c2'])
+  })
+
+  it('takes no tick from a commit GitHub listed only some files of', async () => {
+    await twoCommits()
+    github.capped.add('base..c1')
+    expect(commitTickable('c1')).toBe(true)
+    expect(await commitTick('c1')).toBe(null)
+    expect(commitTickable('c1')).toBe(false)
+    expect(viewedOfAll.value).toEqual({ n: 0, of: 2 })
+  })
+
+  it("reads what each commit changed only while the list is on screen, once anything's viewed", async () => {
+    await twoCommits()
+    commitsOnScreen.value = true
+    await flushPromises()
+    // Nothing viewed, no commit is: nothing to read.
+    expect(commitReads()).toEqual([])
+    commitsOnScreen.value = false
+    setViewed(listedFiles.value, true)
+    await flushPromises()
+    expect(commitReads()).toEqual([])
+    commitsOnScreen.value = true
+    await flushPromises()
+    expect(commitReads()).toEqual(['base..c1', 'c1..c2'])
+    expect([...viewedWhole.value.commits]).toEqual(['c1', 'c2'])
+  })
+
+  it("reads them after the page's own list of changes", async () => {
+    const whole = held()
+    github.holds.set('c2', whole.promise)
+    commitsOnScreen.value = true
+    await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED' }] })
+    expect(commitReads()).toEqual([])
+    whole.open()
+    await flushPromises()
+    expect(commitReads()).toEqual(['base..c1', 'c1..c2'])
+  })
+
+  it('counts a file viewed on GitHub as something viewed', async () => {
+    commitsOnScreen.value = true
+    await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED' }] })
+    expect(commitReads()).toEqual(['base..c1', 'c1..c2'])
+    expect([...viewedWhole.value.commits]).toEqual(['c1'])
+  })
+
+  it('reads the commits a push brings, though the list was out of sight as it came', async () => {
+    const ref = await twoCommits()
+    setViewed(listedFiles.value, true)
+    commitsOnScreen.value = true
+    await flushPromises()
+    commitsOnScreen.value = false
+    github.ranges.set('c2..c3', [file('three.ts')])
+    github.changes.set('c3', {
+      mergeBase: 'base',
+      files: [file('one.ts'), file('two.ts'), file('three.ts')],
+      capped: false,
+    })
+    const pushed = [...commits, commit('c3', 'c2')]
+    github.pulls.push(pullAt('c3', { id: `P${ref.number}`, ref, commits: pushed, commitCount: 3 }))
+    await refreshPull()
+    await flushPromises()
+    commitsOnScreen.value = true
+    await flushPromises()
+    expect(commitReads()).toContain('c2..c3')
+  })
+
+  it('leaves generated files out of whether the files shown read viewed, as the count does', async () => {
+    settings.rules = [{ id: 'gen', kind: 'generated', pattern: 'two.ts', repo: null, value: true }]
+    await twoCommits()
+    setViewed([listedFiles.value.find((each) => each.path === 'one.ts')!], true)
+    expect(viewedOfAll.value).toEqual({ n: 1, of: 1 })
+    expect(viewedPressed(listedFiles.value)).toBe(true)
   })
 })

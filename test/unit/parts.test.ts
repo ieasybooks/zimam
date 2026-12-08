@@ -5,6 +5,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { useKeys } from '@/components/keys'
 import { columnOpen } from '@/components/pull/column'
 import { sheetOpen, showPart, toggleColumn } from '@/components/pull/parts'
+import { commitsOnScreen } from '@/stores/pull'
 import { stackOnScreen } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { openPull, pullPart } from '@/stores/view'
@@ -37,6 +38,17 @@ it("tells the stack it's on screen while its part is, in the column or on a phon
   await nextTick()
   expect(stackOnScreen.value).toBe(false)
   sheetOpen.value = false
+})
+
+it("tells the commits list it's on screen while its part is", async () => {
+  openPull.value = { repo: 'acme/web', number: 1 }
+  large.value = true
+  showPart('commits')
+  await nextTick()
+  expect(commitsOnScreen.value).toBe(true)
+  pullPart.value = 'files'
+  await nextTick()
+  expect(commitsOnScreen.value).toBe(false)
 })
 
 // The command key and b, pressed where `target` is.

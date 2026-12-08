@@ -8,7 +8,18 @@ import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
 import type { PullPart } from '@/lib/refs'
 import { shares } from '@/stores/areas'
-import { countedOf, freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
+import {
+  commitsOnScreen,
+  countedOf,
+  freshCounts,
+  pageParts,
+  pull,
+  runs,
+  shownEntries,
+  shownFiles,
+  subject,
+  viewed,
+} from '@/stores/pull'
 import { openStack, stackOnScreen, viewedIn } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
@@ -34,10 +45,13 @@ export function showPart(part: PullPart) {
 
 /** The part on screen: the open one, while its column, or on a phone its sheet, is open. */
 export const shownPart = computed(() => (columnShown.value ? pullPart.value : null))
-// The stack reads its other layers while it's on screen.
+// The stack reads its other layers while it's on screen, and the commits list what each commit changed.
 watch(
-  () => shownPart.value === 'stack',
-  (now) => (stackOnScreen.value = now),
+  shownPart,
+  (part) => {
+    stackOnScreen.value = part === 'stack'
+    commitsOnScreen.value = part === 'commits'
+  },
   { immediate: true },
 )
 

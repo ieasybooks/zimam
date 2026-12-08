@@ -30,6 +30,7 @@ import ScopeCard from '@/components/pull/ScopeCard.vue'
 import { scroller as diffScroller } from '@/components/pull/scroller'
 import SinceVisit from '@/components/pull/SinceVisit.vue'
 import { changeTo } from '@/components/pull/steps'
+import ViewedButton from '@/components/pull/ViewedButton.vue'
 import { scrollUpDown } from '@/components/sideways'
 import { formatNumber } from '@/locale'
 import {
@@ -373,6 +374,7 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
         />
       </UTooltip>
       <span class="flex-1" />
+      <ViewedButton v-if="shownFiles.length" :files="shownFiles" :aria-label="t('pull.diffViewed')" />
       <UTooltip :text="t('keys.title')" :kbds="kbds('help')">
         <UButton
           color="neutral"
