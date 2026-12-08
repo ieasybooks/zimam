@@ -16,14 +16,20 @@ const { t } = useI18n()
 const root = useTemplateRef<HTMLElement>('root')
 const watchOn = () => ({ href: props.link, label: t('issue.video') })
 
+// For each video, the link that failed while its post is read for a fresh one, and when it last took a fresh link from
+// such a read: see renew.
+const reading = new WeakMap<HTMLVideoElement, string>()
+const renewed = new WeakMap<HTMLVideoElement, number>()
+
 // GitHub signs its links to uploaded files anew in every answer. Read again with nothing new but those signatures, a
 // post takes the fresh links in place, and nothing else changes, so what the reader did stays: a section opened, the
 // focus, a selection. New text replaces what's shown, but an image or a video that has loaded stays: loading it again
-// would make it flash, or start the video over.
+// would make it flash, or start the video over. So does a video given a fresh link by a read of its own post (see
+// renew), which may still be loading it to play on from where it was.
 const loaded = (media: Element) =>
   media instanceof HTMLImageElement
     ? media.complete && media.naturalWidth > 0
-    : media instanceof HTMLVideoElement && media.readyState > 0
+    : media instanceof HTMLVideoElement && (media.readyState > 0 || renewed.has(media))
 
 const sameness = (media: Element) =>
   JSON.stringify([...media.attributes].map(({ name, value }) => [name, name === 'src' ? unsigned(value) : value]))
@@ -90,23 +96,22 @@ onMounted(render)
 watch([() => props.html, () => props.link, () => t('issue.video')], render)
 
 // A video's signed link stops working in a while: see uploads.ts. A fresh read of its post won't help a link GitHub
-// doesn't sign, or a fresh link that failed within a minute.
+// doesn't sign, or a link such a read gave it that failed within a minute.
 const AGAIN = 60_000
-// When each video last took a fresh link, or null while its post is read.
-const renewed = new WeakMap<HTMLVideoElement, number | null>()
 async function renew(event: Event) {
   const video = event.target
   if (!(video instanceof HTMLVideoElement) || !video.isConnected) return
-  const last = renewed.get(video)
-  if (last === null) return
   const src = video.getAttribute('src') ?? ''
+  if (reading.get(video) === src) return
+  const last = renewed.get(video)
   if (!signed(src) || (last !== undefined && Date.now() - last < AGAIN)) return giveWay(video)
   // Where it was, and whether it played: a browser can pause a video that failed.
   const { currentTime, paused } = video
-  renewed.set(video, null)
+  reading.set(video, src)
   const html = await postHtml(props.id).catch(() => null)
-  // Gone from the page meanwhile, closed or read anew, it stays as it is.
-  if (!video.isConnected) return
+  if (reading.get(video) === src) reading.delete(video)
+  // Gone from the page meanwhile, closed or read anew, or given a fresh link with the rest of its post: that stands.
+  if (!video.isConnected || video.getAttribute('src') !== src) return
   const fresh =
     html &&
     [...clean(html, { video: watchOn() }).querySelectorAll('video')]

@@ -200,6 +200,13 @@ const fail = async (media: Element) => {
   await flushPromises()
 }
 
+// A read of the post that answers when the test says.
+function hold() {
+  const reading: { answer?: (html: string | null) => void } = {}
+  postHtml.mockReturnValueOnce(new Promise((resolve) => (reading.answer = resolve)))
+  return (html: string | null) => reading.answer!(html)
+}
+
 describe('a video', () => {
   let clock = 0
   beforeEach(() => {
@@ -252,13 +259,12 @@ describe('a video', () => {
   })
 
   it('is read for once while its post is read, and not once its text is closed', async () => {
-    const reading: { answer?: (html: string) => void } = {}
-    postHtml.mockReturnValue(new Promise((resolve) => (reading.answer = resolve)))
+    const answer = hold()
     const text = show(clip('expired'))
     const video = playing(text)
     video.dispatchEvent(new Event('error'))
     video.dispatchEvent(new Event('error'))
-    reading.answer!(clip('fresh'))
+    answer(clip('fresh'))
     await flushPromises()
     expect(postHtml).toHaveBeenCalledOnce()
     expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresh`)
@@ -270,17 +276,21 @@ describe('a video', () => {
     expect(postHtml).toHaveBeenCalledOnce()
   })
 
-  it('gives way to a link to GitHub when its fresh link fails within a minute', async () => {
-    postHtml.mockResolvedValue(clip('fresh'))
-    const text = show(clip('expired'))
-    const video = playing(text)
-    await fail(video)
-    clock += 30_000
-    await fail(video)
-    expect(postHtml).toHaveBeenCalledOnce()
-    expect(text.find('video').exists()).toBe(false)
-    expect(text.find('details a').attributes('href')).toBe(LINK)
-    expect(text.find('details a').text()).toBe('Watch the video on GitHub')
+  it('gives way to a link to GitHub when its fresh link fails within a minute, even the same link', async () => {
+    // GitHub can sign the same link twice within a second, and a link can fail for more than its age.
+    for (const jwt of ['fresh', 'failed']) {
+      postHtml.mockResolvedValueOnce(clip(jwt))
+      const text = show(clip('failed'))
+      const video = playing(text)
+      await fail(video)
+      clock += 30_000
+      await fail(video)
+      expect(text.find('video').exists()).toBe(false)
+      expect(text.find('details a').attributes('href')).toBe(LINK)
+      expect(text.find('details a').text()).toBe('Watch the video on GitHub')
+      wrapper?.unmount()
+    }
+    expect(postHtml).toHaveBeenCalledTimes(2)
   })
 
   it('gives way to a link to GitHub at once when GitHub doesn’t sign its link', async () => {
@@ -305,16 +315,62 @@ describe('a video', () => {
   })
 
   it('that left the page while its post was read stays as it was', async () => {
-    const reading: { answer?: (html: string) => void } = {}
-    postHtml.mockReturnValue(new Promise((resolve) => (reading.answer = resolve)))
+    const answer = hold()
     const text = show(clip('expired'))
     const video = playing(text)
     video.dispatchEvent(new Event('error'))
     text.unmount()
-    reading.answer!(clip('fresh'))
+    answer(clip('fresh'))
     await flushPromises()
     expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=expired`)
     expect(play).not.toHaveBeenCalled()
+  })
+
+  it('that took a fresh link with the rest of its post while its own read ran keeps it, whatever that read answers', async () => {
+    for (const late of [null, clip('stale')]) {
+      const answer = hold()
+      const text = show(clip('expired'))
+      const video = playing(text)
+      await fail(video)
+      await text.setProps({ html: clip('fresh') })
+      // Played on since.
+      video.currentTime = 12
+      answer(late)
+      await flushPromises()
+      expect(text.find('video').element).toBe(video)
+      expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresh`)
+      expect(video.currentTime).toBe(12)
+      expect(play).not.toHaveBeenCalled()
+      wrapper?.unmount()
+    }
+  })
+
+  it('whose fresh link, taken with the rest of its post while its own read ran, fails too is read for again', async () => {
+    const answer = hold()
+    postHtml.mockResolvedValueOnce(clip('fresher'))
+    const text = show(clip('expired'))
+    const video = playing(text)
+    await fail(video)
+    await text.setProps({ html: clip('fresh') })
+    await fail(video)
+    expect(postHtml).toHaveBeenCalledTimes(2)
+    expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresher`)
+    answer(clip('stale'))
+    await flushPromises()
+    expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresher`)
+  })
+
+  it('keeps the fresh link of its own read, and its place, while it loads it and its post is read again', async () => {
+    postHtml.mockResolvedValue(clip('fresh'))
+    const text = show(clip('expired'))
+    const video = playing(text, { at: 42 })
+    await fail(video)
+    for (const html of [clip('fresher'), `<p>Edited since</p>${clip('freshest')}`]) {
+      await text.setProps({ html })
+      expect(text.find('video').element).toBe(video)
+      expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresh`)
+      expect(video.currentTime).toBe(42)
+    }
   })
 
   it('that gave way to a link takes no fresh link when its post is read again', async () => {
