@@ -1,9 +1,11 @@
 import DOMPurify from 'dompurify'
 
+import { fromGitHub } from './uploads'
+
 const words = (text: string) => text.trim().split(/\s+/)
 
-// What issue text keeps of GitHub's HTML: text, links, images, code, tables and lists. Nothing that runs, restyles the
-// page, sends a form or frames another page. A video becomes a link to GitHub, below.
+// What issue text keeps of GitHub's HTML: text, links, images, videos, code, tables and lists. Nothing that runs,
+// restyles the page, sends a form or frames another page.
 const TAGS = words(`
   p br hr h1 h2 h3 h4 h5 h6 div span blockquote details summary
   strong b em i del s ins mark sub sup small code pre kbd samp var
@@ -18,7 +20,7 @@ const SAFE = words('dir width height align aria-label hidden type checked disabl
 // Which attributes stay, by element. The rest are dropped after DOMPurify, which allows the same ones on all.
 const ONLY_ON: Record<string, string[]> = {
   href: ['A'],
-  src: ['IMG'],
+  src: ['IMG', 'VIDEO'],
   width: ['IMG'],
   height: ['IMG'],
   align: ['P', 'DIV', 'TH', 'TD', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'],
@@ -49,19 +51,30 @@ const purify = DOMPurify(window)
 export const ADDRESSED = [...ONLY_ON.href, ...ONLY_ON.src].join(', ')
 export const addressOf = (element: Element) => (ONLY_ON.src.includes(element.tagName) ? 'src' : 'href')
 
-/** Images come only from GitHub, which also proxies the outside images people link to. The CSP allows the same. */
-function fromGitHub(src: string | null): boolean {
-  try {
-    const url = new URL(src ?? '')
-    return url.protocol === 'https:' && url.hostname.endsWith('.githubusercontent.com') && !url.username
-  } catch {
-    return false
-  }
+interface VideoLink {
+  href: string
+  label: string
 }
 
 interface CleanOptions {
-  /** Where to watch a video, and the words that say so. */
-  video: { href: string; label: string }
+  /** Where to watch a video that can't play here, and the words that say so. */
+  video: VideoLink
+}
+
+// A link opens in a new tab that can't reach Zimam's page.
+function opensApart(link: Element) {
+  link.setAttribute('target', '_blank')
+  link.setAttribute('rel', 'noopener noreferrer')
+}
+
+export function videoLink(document: Document, { href, label }: VideoLink): HTMLParagraphElement {
+  const link = document.createElement('a')
+  link.href = href
+  link.textContent = label
+  opensApart(link)
+  const line = document.createElement('p')
+  line.append(link)
+  return line
 }
 
 /**
@@ -102,10 +115,7 @@ export function clean(html: string, { video }: CleanOptions): DocumentFragment {
     if (element.hasAttribute('dir') && !DIRECTIONS.has(element.getAttribute('dir')!)) element.removeAttribute('dir')
   }
 
-  for (const link of fragment.querySelectorAll('a[href]')) {
-    link.setAttribute('target', '_blank')
-    link.setAttribute('rel', 'noopener noreferrer')
-  }
+  for (const link of fragment.querySelectorAll('a[href]')) opensApart(link)
 
   for (const image of fragment.querySelectorAll('img')) {
     if (fromGitHub(image.getAttribute('src'))) continue
@@ -119,15 +129,20 @@ export function clean(html: string, { video }: CleanOptions): DocumentFragment {
     else input.remove()
   }
 
+  // A video plays with the browser's own controls, as on GitHub, muted till the reader turns it up. Only what shows its
+  // first frame loads before it's played: a thread can hold many.
   for (const each of fragment.querySelectorAll('video')) {
-    const link = document.createElement('a')
-    link.href = video.href
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.textContent = video.label
-    const line = document.createElement('p')
-    line.append(link)
-    each.replaceWith(line)
+    const src = each.getAttribute('src')
+    if (!fromGitHub(src)) {
+      each.replaceWith(videoLink(document, video))
+      continue
+    }
+    for (const name of each.getAttributeNames()) each.removeAttribute(name)
+    each.src = src!
+    each.controls = true
+    each.muted = true
+    each.setAttribute('playsinline', '')
+    each.preload = 'metadata'
   }
 
   return fragment

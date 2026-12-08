@@ -77,7 +77,7 @@ const ago = computed(() => relativeTime(Date.parse(props.post.createdAt), now.va
           />
         </UTooltip>
       </div>
-      <IssueText v-if="post.html" class="mt-2" :html="post.html" :link="post.url" />
+      <IssueText v-if="post.html" class="mt-2" :html="post.html" :link="post.url" :id="post.id" />
       <slot />
     </template>
   </div>

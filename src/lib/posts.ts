@@ -1,6 +1,7 @@
 // What someone wrote: an issue's or a pull request's description, a comment, a review, a comment in a review's thread.
 import type { Person } from '@/types'
 
+import type { GitHub } from './github'
 import { PERSON } from './queries'
 
 /** How the author of a post is tied to the repository, where GitHub says so. */
@@ -82,3 +83,17 @@ export const toPost = (raw: RawComment): Post => ({
   html: raw.bodyHTML,
   hidden: toHidden(raw),
 })
+
+// Issues, pull requests, their comments, reviews and review comments all have GitHub's Comment interface.
+const HTML = `
+  query($id: ID!) {
+    node(id: $id) {
+      ... on Comment { bodyHTML }
+    }
+  }`
+
+/** A post's text as GitHub renders it now, its uploads' links signed afresh, for one point. Null once it's gone. */
+export async function readPostHtml(gh: GitHub, id: string): Promise<string | null> {
+  const { data } = await gh.request<{ node: { bodyHTML?: string } | null }>(HTML, { id })
+  return data.node?.bodyHTML ?? null
+}

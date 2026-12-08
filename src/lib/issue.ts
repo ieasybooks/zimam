@@ -4,22 +4,7 @@ import type { GitHub } from './github'
 import { DESCRIPTION_FIELDS, POST_FIELDS, toPost, type Post, type RawAuthor, type RawComment } from './posts'
 import { ASSIGNEES, closedAs, LABELS } from './queries'
 import { refKey, type IssueRef } from './refs'
-
-// GitHub signs the links to the files people upload, on this host, anew in every answer. Each lasts five minutes.
-const SIGNED_HOST = 'private-user-images.githubusercontent.com'
-const SIGNED_FOR = 5 * 60_000
-
-/** The address without its signature, should it be one of GitHub's signed links. */
-export function unsigned(address: string): string {
-  try {
-    const url = new URL(address)
-    if (url.hostname !== SIGNED_HOST) return address
-    url.searchParams.delete('jwt')
-    return url.href
-  } catch {
-    return address
-  }
-}
+import { SIGNED_FOR } from './uploads'
 
 /** Whether the signed links in this thread stop working within a minute. */
 export const expiring = (thread: Thread) => Date.now() - thread.readAt > SIGNED_FOR - 60_000
