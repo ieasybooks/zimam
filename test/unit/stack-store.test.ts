@@ -62,7 +62,11 @@ vi.mock('@/stores/pull', async () => {
   store.viewedOfAll = shallowRef(null)
   store.generatedByText = shallowRef(null)
   store.seen = reactive<Record<string, Record<string, string[]>>>({})
+  // The stack the page before showed, which the page keeps while one of its layers opens.
+  store.carried = shallowRef(null)
+  const { computed } = await import('vue')
   return {
+    pageStack: computed(() => (store.pull.value ? store.pull.value.stack : store.carried.value)),
     pull: store.pull,
     viewedOfAll: store.viewedOfAll,
     generatedByText: store.generatedByText,
@@ -75,17 +79,22 @@ vi.mock('@/stores/rules', async () => {
   return { generatedIn: (_repo: string, attributes: string | null) => generatedRules(attributes, () => null) }
 })
 vi.mock('@/stores/view', async () => {
-  const { ref } = await import('vue')
+  const { computed, ref } = await import('vue')
   const pullPart = ref('stack')
+  // The pull request the address opens: the one read, unless a test opens another, which is then on its way.
+  store.opening = ref(null)
+  const openPull = computed(() => store.opening.value ?? (store.pull.value as { ref: unknown } | null)?.ref ?? null)
   type Opened = { ref: { repo: string; number: number }; part: string }
   return {
+    openPull,
     pullPart,
     placeLink: (opened: Opened) => `/${opened.ref.repo}/pull/${opened.ref.number}/${opened.part}`,
     showPlace: (opened: Opened) => fake.opened.push({ number: opened.ref.number, part: opened.part }),
   }
 })
 
-const { layerLink, progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } = await import('@/stores/stack')
+const { layerLink, openLayer, openStack, progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } =
+  await import('@/stores/stack')
 const { pullPart } = await import('@/stores/view')
 
 const REPO = 'acme/web'
@@ -506,6 +515,57 @@ describe('moving through a stack', () => {
     ])
     store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
     expect([stepLayer(-1), stepLayer(1)]).toEqual([false, false])
+  })
+
+  it('keeps the stack while another of its layers opens, with that one marked at once', async () => {
+    const layers = [layer(1), layer(2), layer(3)]
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 3, base: 'main', layers } }
+    await nextTick()
+    // Layer 3 opens, and its page is on its way.
+    store.opening.value = layer(3).ref
+    store.carried.value = store.pull.value.stack
+    store.pull.value = null
+    await nextTick()
+    expect([openStack.value?.layers, openLayer.value?.position]).toEqual([layers, 3])
+    // A pull request outside the stack opens: no stack until its page says.
+    store.opening.value = { repo: REPO, number: 99 }
+    store.carried.value = null
+    expect([openStack.value, openLayer.value]).toEqual([null, null])
+    store.opening.value = null
+  })
+
+  it('shows what the layer before showed while it is read anew, beside the layer now opening', async () => {
+    const layers = [layer(1), layer(2), layer(3)]
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 3, base: 'main', layers } }
+    store.viewedOfAll.value = { n: 1, of: 2 }
+    await nextTick()
+    expect(progress.value.get(2)).toEqual({ n: 1, of: 2 })
+    store.opening.value = layer(3).ref
+    store.carried.value = store.pull.value.stack
+    store.pull.value = null
+    store.viewedOfAll.value = 'reading'
+    await nextTick()
+    expect(progress.value.get(2)).toEqual({ n: 1, of: 2 })
+    store.opening.value = null
+    store.carried.value = null
+  })
+
+  it('counts a layer opening by its own page only once that page is read', async () => {
+    const layers = [layer(1), layer(2), layer(3)]
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 3, base: 'main', layers } }
+    store.viewedOfAll.value = { n: 1, of: 2 }
+    await nextTick()
+    // The address moves first: counted then, layer 3 doesn't take the page's count, which is still layer 2's.
+    store.opening.value = layer(3).ref
+    expect(progress.value.get(3)).toBe('reading')
+    store.carried.value = store.pull.value.stack
+    store.pull.value = null
+    store.viewedOfAll.value = 'reading'
+    await nextTick()
+    const three = progress.value.get(3)
+    store.opening.value = null
+    store.carried.value = null
+    expect(three).toBe('reading')
   })
 
   it('links each layer to its page in Zimam, on the part open, as stepping opens it', () => {

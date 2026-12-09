@@ -9,20 +9,21 @@ import { baseLayer, isOpen, type Layer } from '@/lib/stack'
 import { BASE, readTicked, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
-import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
+import { generatedByText, pageStack, pull, ticksIn, viewedOfAll } from './pull'
 import { generatedIn } from './rules'
-import { placeLink, pullPart, showPlace } from './view'
+import { openPull, placeLink, pullPart, showPlace } from './view'
 
 /**
  * The open pull request's stack, as its page read it: the page reads itself again when the list hears news of any of
- * its layers, as one merged or with checks that failed since.
+ * its layers, as one merged or with checks that failed since. While another of its layers opens, it's the stack as the
+ * layer before read it, so the Stack part stays as it is.
  */
-export const openStack = computed(() => pull.value?.stack ?? null)
+export const openStack = pageStack
 
-/** The open pull request, as its stack lists it. */
+/** The open pull request, as its stack lists it, from the moment it opens. */
 export const openLayer = computed(() => {
-  const open = pull.value
-  return (open && openStack.value?.layers.find((layer) => sameRef(layer.ref, open.ref))) ?? null
+  const open = openPull.value
+  return (open && openStack.value?.layers.find((layer) => sameRef(layer.ref, open))) ?? null
 })
 
 /** The layer the open one goes into, while that one isn't merged. */
@@ -54,7 +55,8 @@ export function stepLayer(by: -1 | 1): boolean {
 // with GitHub's ticks, and their .gitattributes for which are generated. Where the reader ticked files in Zimam, those
 // files' versions at both ends are read too, as the ticks hold versions. A file only its text marks as generated counts
 // until its layer opens, which reads the texts, and the stack remembers it from then on. GitHub's ticks are read again
-// as the reader asks for GitHub's news, and a layer's own page, read after, brings them as they are now.
+// as the reader asks for GitHub's news, and a layer's own page, read after, brings them as they are now. What a layer
+// showed stays while it's read anew, as when it opens, or leaves its page for another layer's.
 
 /** How many of a layer's files read viewed in all its changes, of how many, leaving generated ones out. */
 interface Progress {
@@ -78,6 +80,8 @@ const filesReads = new Map<string, object>()
 // Files' versions by `commit:path`, null where GitHub couldn't give one: what a commit holds never changes.
 const versions = shallowReactive(new Map<string, string | null>())
 const versionsAsked = new Set<string>()
+// What each layer last showed, by its two ends.
+const lastShown = new Map<string, Progress | null>()
 // The files only their texts mark as generated, by the head of the layer they're in, once it opened.
 const generatedAt = shallowReactive(new Map<string, ReadonlySet<string>>())
 // A layer opened again starts with none of its texts read: at one head, what they mark only grows.
@@ -98,6 +102,7 @@ watch(pull, (shown) => {
 
 // What one token sees, GitHub's ticks above all, isn't another's.
 watch(client, () => {
+  lastShown.clear()
   layerFiles.clear()
   filesAsked.clear()
   versions.clear()
@@ -235,7 +240,8 @@ function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined 
  */
 function progressOf(layer: Layer): Progress | 'reading' | null {
   if (!isOpen(layer)) return null
-  if (layer === openLayer.value) return viewedOfAll.value
+  // The page's own count is its read's: the layer the address names counts so once its page is read.
+  if (pull.value && sameRef(layer.ref, pull.value.ref)) return viewedOfAll.value
   const read = layerFiles.get(filesKey(layer))
   if (read === undefined) return 'reading'
   if (read === 'failed' || !read.whole) return null
@@ -255,7 +261,15 @@ function progressOf(layer: Layer): Progress | 'reading' | null {
 
 /** Each layer's progress, by position. */
 export const progress = computed(
-  () => new Map((openStack.value?.layers ?? []).map((layer) => [layer.position, progressOf(layer)])),
+  () =>
+    new Map(
+      (openStack.value?.layers ?? []).map((layer) => {
+        const key = filesKey(layer)
+        const found = progressOf(layer)
+        if (found !== 'reading') lastShown.set(key, found)
+        return [layer.position, found === 'reading' && lastShown.has(key) ? lastShown.get(key)! : found]
+      }),
+    ),
 )
 
 /** How many files of these layers' open ones are viewed, of how many, once that's known of each of them. */

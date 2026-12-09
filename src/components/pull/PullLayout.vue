@@ -23,7 +23,7 @@ import { formatNumber, sides } from '@/locale'
 import { onlyArea, showAllChanges, stepCommits } from '@/stores/pull'
 import { stepLayer } from '@/stores/stack'
 import { large } from '@/stores/ui'
-import { pullPart } from '@/stores/view'
+import { openSubjectKey, pullPart } from '@/stores/view'
 
 const { t } = useI18n()
 useKeys({
@@ -133,7 +133,7 @@ watchPostEffect(() => {
         </PartColumn>
       </aside>
       <ColumnEdge v-if="large" />
-      <FilesView class="min-w-0 flex-1" />
+      <FilesView :key="openSubjectKey ?? ''" class="min-w-0 flex-1" />
     </div>
 
     <nav

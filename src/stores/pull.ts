@@ -50,6 +50,7 @@ import {
   type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
+import type { Stack } from '@/lib/stack'
 import { subjectsOf } from '@/lib/subjects'
 import { BASE, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import { AREAS, type Area, type FileMode, type FileOrder, type Item } from '@/types'
@@ -181,6 +182,8 @@ interface Session {
   pullForm: boolean
   /** How many times its checks were asked for: only the last answer counts. */
   runsAsked: number
+  /** Until its own read says, the stack the page before showed, when this pull request is one of its layers. */
+  stack: Stack | null
 }
 
 const ALL = 'all'
@@ -223,6 +226,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     readAt: 0,
     pullForm: false,
     runsAsked: 0,
+    stack: null,
   })
 }
 
@@ -247,6 +251,14 @@ async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise
 // Every step writes into the session it started in: once another pull request opens, nothing reads that one again.
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   const s = newSession(ref, gh)
+  const was = session.value
+  const shown =
+    was?.gh === gh
+      ? was.subject && was.subject !== 'failed' && isPull(was.subject)
+        ? was.subject.stack
+        : was.stack
+      : null
+  if (isPullRef(ref) && shown?.layers.some((layer) => sameRef(layer.ref, ref))) s.stack = shown
   session.value = s
   const own = isPullRef(ref) ? listCopy(ref) : undefined
   if (own) s.listed = listedOf(withStack(own))
@@ -676,6 +688,8 @@ const current = <T>(read: (s: Session) => T, otherwise: T) =>
 /** The open pull request, or the two branches compared: what the diff, the commits and the checks are of. */
 export const subject = current((s) => (s.subject === 'failed' ? null : s.subject), null)
 export const pull = computed(() => (subject.value && isPull(subject.value) ? subject.value : null))
+/** The stack the page shows: the pull request's, or while it's read, the one the page before showed it in. */
+export const pageStack = computed(() => (pull.value ? pull.value.stack : (session.value?.stack ?? null)))
 export const comparison = computed(() => (subject.value && !isPull(subject.value) ? subject.value : null))
 
 /**
@@ -686,7 +700,7 @@ export const comparison = computed(() => (subject.value && !isPull(subject.value
 export const pageParts = computed<readonly PullPart[]>(() => {
   if (openCompare.value) return PULL_PARTS.filter((part) => part !== 'conversation' && part !== 'stack')
   const ref = openPull.value
-  const stacked = pull.value ? !!pull.value.stack : !!ref && (!!listCopy(ref)?.stack || pullPart.value === 'stack')
+  const stacked = !!pageStack.value || (!pull.value && !!ref && (!!listCopy(ref)?.stack || pullPart.value === 'stack'))
   return stacked ? PULL_PARTS : PULL_PARTS.filter((part) => part !== 'stack')
 })
 export const problem = current((s) => s.problem, null)
