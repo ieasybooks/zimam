@@ -4,12 +4,12 @@ import { computed, ref, shallowReactive, watch } from 'vue'
 import { blobAt, readTexts, readVersions } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
-import { sameRef, subjectKey, type Place } from '@/lib/refs'
+import { sameRef, subjectKey, type IssueRef, type Place } from '@/lib/refs'
 import { baseLayer, isOpen, type Layer } from '@/lib/stack'
 import { BASE, readTicked, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
-import { generatedByText, pageStack, pull, ticksIn, viewedOfAll } from './pull'
+import { generatedByText, pageStack, pull, scope, showCommits, subject, ticksIn, viewedOfAll } from './pull'
 import { generatedIn } from './rules'
 import { openPull, placeLink, pullPart, showPlace } from './view'
 
@@ -44,10 +44,57 @@ export function showLayer(layer: Layer) {
 
 /** Opens the layer below the open one, or above it: false at either end. */
 export function stepLayer(by: -1 | 1): boolean {
-  const at = openLayer.value
-  const next = at && openStack.value?.layers.find((layer) => layer.position === at.position + by)
+  const next = layerBeside(by)
   if (next) showLayer(next)
   return !!next
+}
+
+/** The layer below the open one, or above it: null at either end, or outside a stack. */
+function layerBeside(by: -1 | 1): Layer | null {
+  const at = openLayer.value
+  return (at && openStack.value?.layers.find((layer) => layer.position === at.position + by)) ?? null
+}
+
+// --- Stepping through the commits ---------------------------------------------------------------------------------
+// `[` and `]` show the commit before or after those shown: from all the changes, `]` shows the first. In a stack, past
+// a layer's first or last, they open the layer below at its last commit or the layer above at its first, so the
+// commits read on down the stack.
+
+/** Where `[` or `]` goes: one of the open page's commits, by its place, or a layer beside it. */
+type CommitStep = { commit: number } | { layer: Layer }
+
+function stepTo(at: number, by: -1 | 1): CommitStep | null {
+  if (at >= 0 && at < (subject.value?.commits.length ?? 0)) return { commit: at }
+  const layer = layerBeside(by)
+  return layer && { layer }
+}
+
+/** Where `[` and `]` go from the commits shown: null at either end. */
+export const commitSteps = computed<{ previous: CommitStep | null; next: CommitStep | null }>(() => {
+  const shown = scope.value
+  if (!shown) return { previous: null, next: subject.value?.commits.length ? { commit: 0 } : null }
+  return { previous: stepTo(shown.from - 1, -1), next: stepTo(shown.to + 1, 1) }
+})
+
+// The layer a step past another's commits opened, and the end of its commits it shows once its page reads them.
+// Opening anything else first drops it.
+let steppedInto: { ref: IssueRef; at: 'first' | 'last' } | null = null
+watch(openPull, (open) => {
+  if (steppedInto && !(open && sameRef(open, steppedInto.ref))) steppedInto = null
+})
+watch(pull, (read) => {
+  if (!read || !steppedInto || !sameRef(read.ref, steppedInto.ref)) return
+  showCommits(steppedInto.at === 'first' ? 0 : read.commits.length - 1)
+  steppedInto = null
+})
+
+/** Shows the commit before or after those shown, or opens the layer beside at its nearest commit. */
+export function stepCommits(by: -1 | 1) {
+  const step = by === 1 ? commitSteps.value.next : commitSteps.value.previous
+  if (!step) return
+  if ('commit' in step) return showCommits(step.commit)
+  steppedInto = { ref: step.layer.ref, at: by === 1 ? 'first' : 'last' }
+  showLayer(step.layer)
 }
 
 // --- How much of each layer the reader viewed ----------------------------------------------------------------------

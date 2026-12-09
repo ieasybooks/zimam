@@ -865,19 +865,6 @@ export function showAllChanges() {
   pullScope.value = null
 }
 
-/** The commits `[` and `]` show: the one before or after those shown, alone. From all the changes, the first. */
-export const commitSteps = computed(() => {
-  const count = subject.value?.commits.length ?? 0
-  const shown = scope.value
-  const previous = shown ? shown.from - 1 : -1
-  const next = shown ? shown.to + 1 : 0
-  return { previous: previous >= 0 ? previous : null, next: next < count ? next : null }
-})
-export function stepCommits(by: -1 | 1) {
-  const to = by === 1 ? commitSteps.value.next : commitSteps.value.previous
-  if (to !== null) showCommits(to)
-}
-
 /** The files the diff can show: the pull request's, or those the commits shown changed. */
 const files = computed(() => filesOf(scope.value))
 
