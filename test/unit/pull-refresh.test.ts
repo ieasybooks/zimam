@@ -5,6 +5,7 @@ import { triggerRef } from 'vue'
 import type { Changes, Heads } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
+import { subjectKey } from '@/lib/refs'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
@@ -22,6 +23,7 @@ import {
   runs,
   setViewed,
   shownFiles,
+  ticksIn,
   viewedOfAll,
   viewedPressed,
   viewedWhole,
@@ -34,7 +36,7 @@ import type { Item, Repo } from '@/types'
 const github = vi.hoisted(() => ({
   pulls: [] as Pull[],
   changes: new Map<string, Changes>(),
-  // A read of what changed, held until let go, to look at the page meanwhile: any of them, or one head's.
+  // A read of what changed, held until let go, to look at the page meanwhile: any of them, or one head's or run's.
   hold: null as Promise<void> | null,
   holds: new Map<string, Promise<void>>(),
   // The checks of each head, held the same way.
@@ -83,9 +85,10 @@ vi.mock('@/lib/changes', async (original) => ({
     return { changes: github.changes.get(heads.headOid)!, attributes: github.attributes.get(heads.headOid) ?? null }
   },
   readRange: async (_gh: unknown, _repo: string, base: string, head: string) => {
-    github.changeReads.push(`${base}..${head}`)
-    if (github.failing.has(`${base}..${head}`)) throw new Error('network')
     const run = `${base}..${head}`
+    github.changeReads.push(run)
+    await github.holds.get(run)
+    if (github.failing.has(run)) throw new Error('network')
     return { mergeBase: base, files: github.ranges.get(run) ?? [file('one.ts')], capped: github.capped.has(run) }
   },
   readTexts: async (_gh: unknown, _repo: string, at: string[]) => {
@@ -1076,6 +1079,34 @@ describe('ticking commits in the commits list', () => {
   it('reads the versions a commit changes its files from, to tick them', async () => {
     await twoCommits()
     github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }])
+    github.versions.set('c1:one.ts', 'one.ts')
+    await tick('c2')
+    expect([...viewedWhole.value.commits]).toEqual(['c2'])
+  })
+
+  it('does what its tick showed as it was clicked, though the commit read viewed once its changes came', async () => {
+    const run = held()
+    github.holds.set('base..c1', run.promise)
+    const ref = await twoCommits()
+    // All the changes ticked, the first commit is viewed with them, but the list can't tell until it reads the commit.
+    setViewed(listedFiles.value, true)
+    commitsOnScreen.value = true
+    await flushPromises()
+    expect([...viewedWhole.value.commits]).toEqual([])
+    const clicked = tick('c1')
+    run.open()
+    await clicked
+    await flushPromises()
+    expect([...viewedWhole.value.commits]).toEqual(['c1', 'c2'])
+    expect(ticksIn(subjectKey(ref), 'one.ts').unticked).toEqual([])
+  })
+
+  it("ticks none of a commit's files when GitHub can't give the version one changed from", async () => {
+    await twoCommits()
+    github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }, file('two.ts')])
+    await tick('c2')
+    expect(viewedOfAll.value).toEqual({ n: 0, of: 2 })
+    // Once GitHub gives it, the tick reads it again and ticks them all.
     github.versions.set('c1:one.ts', 'one.ts')
     await tick('c2')
     expect([...viewedWhole.value.commits]).toEqual(['c2'])

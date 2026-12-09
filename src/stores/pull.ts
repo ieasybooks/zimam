@@ -1259,25 +1259,30 @@ export function commitTickable(oid: string) {
 
 /**
  * Reads what ticking a commit from the commits list needs, without showing it: what it changed and its files' first
- * versions. Gives back its tick, which marks its files viewed, or unmarks them once it's viewed whole; null for a commit
- * that takes none, or once another pull request opens.
+ * versions. Gives back its tick, which does what the commit's tick showed as it was asked for: marks its files viewed,
+ * or unmarks them if it showed the commit viewed whole. Null for a commit that takes none, for one GitHub couldn't give
+ * all that, as a tick on only some of its files would read as done, or once another pull request opens.
  */
 export async function commitTick(oid: string): Promise<(() => void) | null> {
   const s = session.value
   const run = commitRuns.value.get(oid)
   if (!s || !run || s.ticking.has(oid)) return null
+  // Until what the commit changed is read, its tick shows it unviewed, though its files may be viewed in all the
+  // changes: the reader asked to mark it, whatever the read finds.
+  const on = !viewedWhole.value.commits.has(oid)
   s.ticking.add(oid)
   try {
     const found = await runChanges(s, run)
     if (!found || found.capped || session.value !== s) return null
-    await readFirsts(s, firstsOf(s, found, run.head))
-    if (session.value !== s) return null
+    const wanted = firstsOf(s, found, run.head)
+    const versions = await readFirsts(s, wanted)
+    if (session.value !== s || wanted.some((at) => !versions.has(at))) return null
   } finally {
     s.ticking.delete(oid)
   }
   return () => {
     const changed = filesOf(run)
-    if (session.value === s && Array.isArray(changed)) tickIn(s, run, changed, !viewedThrough(run))
+    if (session.value === s && Array.isArray(changed)) tickIn(s, run, changed, on)
   }
 }
 
