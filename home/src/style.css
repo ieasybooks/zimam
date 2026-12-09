@@ -1544,6 +1544,17 @@ mark {
   margin: 0 auto;
   padding: 0 var(--gut);
 }
+/* What the page says: nothing here, or, while forward.js sends a GitHub address on to the app, that it's opening it. */
+.lost .here {
+  display: contents;
+}
+.lost .away,
+.forwarding .lost .here {
+  display: none;
+}
+.forwarding .lost .away {
+  display: contents;
+}
 .lost .word-sm {
   max-width: 240px;
   justify-self: start;

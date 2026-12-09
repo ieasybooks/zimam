@@ -2,10 +2,13 @@
 import { onMounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { opensHere } from '@/components/keys'
 import { keepSideways } from '@/components/sideways'
 import { addressOf, ADDRESSED, clean, direction, videoLink } from '@/lib/clean'
+import { parseLink } from '@/lib/refs'
 import { signed, unsigned } from '@/lib/uploads'
 import { postHtml } from '@/stores/data'
+import { placeLink, showPlace } from '@/stores/view'
 
 /**
  * The text of an issue or a comment, as GitHub renders it, cleaned. `link` is where it is on GitHub, and `id` its ID
@@ -15,6 +18,18 @@ const props = defineProps<{ html: string; link: string; id: string }>()
 const { t } = useI18n()
 const root = useTemplateRef<HTMLElement>('root')
 const watchOn = () => ({ href: props.link, label: t('issue.video') })
+// A link to a pull request, an issue or two branches compared leads to its page in Zimam, as Zimam's own links do.
+function here(href: string) {
+  const place = parseLink(href)
+  return place && placeLink(place)
+}
+const options = () => ({ video: watchOn(), here })
+
+function follow(event: MouseEvent) {
+  const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]')
+  const place = link && parseLink(link.href)
+  if (place && opensHere(event)) showPlace(place)
+}
 
 // For each video, the link that failed while its post is read for a fresh one, and when it last took a fresh link from
 // such a read: see renew.
@@ -53,7 +68,7 @@ let addressed: Element[] = []
 function render() {
   const element = root.value
   if (!element) return
-  const fragment = clean(props.html, { video: watchOn() })
+  const fragment = clean(props.html, options())
   const now = gist(fragment)
   if (now === placed) {
     const fresh = fragment.querySelectorAll(ADDRESSED)
@@ -114,7 +129,7 @@ async function renew(event: Event) {
   if (!video.isConnected || video.getAttribute('src') !== src) return
   const fresh =
     html &&
-    [...clean(html, { video: watchOn() }).querySelectorAll('video')]
+    [...clean(html, options()).querySelectorAll('video')]
       .map((each) => each.getAttribute('src')!)
       .find((each) => unsigned(each) === unsigned(src))
   if (!fresh) return giveWay(video)
@@ -128,5 +143,5 @@ const giveWay = (video: HTMLVideoElement) => video.replaceWith(videoLink(documen
 </script>
 
 <template>
-  <div ref="root" class="issue-text" @wheel="keepSideways" @error.capture="renew" />
+  <div ref="root" class="issue-text" @click="follow" @wheel="keepSideways" @error.capture="renew" />
 </template>

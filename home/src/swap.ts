@@ -41,14 +41,16 @@ export function mountSwap(form: HTMLFormElement) {
   // A pasted link keeps only its path: github.com/owner/repo/pull/1 becomes /owner/repo/pull/1.
   input.addEventListener('input', () => {
     const m = input.value.match(
-      /^\s*(?:https?:\/\/)?(?:www\.)?(?:github\.com|app\.zimam\.codes|zimam\.ieasybooks\.com)(\/.*)$/i,
+      /^\s*(?:https?:\/\/)?(?:www\.)?(?:github\.com|(?:app\.)?zimam\.codes|zimam\.ieasybooks\.com)(\/.*)$/i,
     )
     if (m) input.value = m[1]!
   })
   form.addEventListener('submit', (e) => {
     e.preventDefault()
     const path = input.value.trim().replace(/^\/?/, '/')
-    if (!/^\/[\w.-]+\/[\w.-]+\/(pull\/\d+|compare\/\S+)/.test(path)) {
+    // A repository's address or one below it, as the 404 page sends on (forward.js): the app opens its page, or
+    // GitHub's.
+    if (!/^\/[\w.-]+\/[\w.-]+(\/|$)/.test(path)) {
       input.focus()
       input.select()
       return

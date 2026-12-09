@@ -3,7 +3,7 @@
 // page, before their pull request is opened.
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
-import { computed, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { kbds, opensHere, useKeys, useMain } from '@/components/keys'
@@ -13,7 +13,7 @@ import PullLayout from '@/components/pull/PullLayout.vue'
 import { formatNumber } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
-import { readLayersAgain } from '@/stores/stack'
+import { openLayer, readLayersAgain } from '@/stores/stack'
 import { openSettings } from '@/stores/ui'
 import {
   activeView,
@@ -52,6 +52,12 @@ const steps = computed(() =>
     : { previous: t('pull.previous'), next: t('pull.next') },
 )
 const repo = computed(() => openPull.value?.repo ?? openCompare.value?.repo ?? '')
+// Each pull request opens on a page of its own, but another layer of the stack shown opens on the same: its Stack part
+// stays as it is, and the rest starts afresh, as the parts and the diff do for each pull request.
+const layout = ref(openSubjectKey.value)
+watch(openSubjectKey, (key) => {
+  if (!openLayer.value) layout.value = key
+})
 const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
 </script>
 
@@ -145,8 +151,8 @@ const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
         />
       </div>
     </div>
-    <PullLayout v-else-if="openSubjectKey" :key="openSubjectKey" class="enter">
-      <template #header><PullHeader /></template>
+    <PullLayout v-else-if="openSubjectKey" :key="layout ?? ''" class="enter">
+      <template #header><PullHeader :key="openSubjectKey" /></template>
     </PullLayout>
   </div>
 </template>

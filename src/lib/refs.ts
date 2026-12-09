@@ -37,11 +37,15 @@ export interface Run {
   last: string
 }
 
-/** Where a pull request page is: the pull request, the part beside its diff, and the commits the diff shows. */
-export interface PullAddress {
-  ref: IssueRef
+/** The part a page of its own shows beside its diff, and the commits the diff shows. */
+export interface At {
   part: PullPart
   run: Run | null
+}
+
+/** Where a pull request page is: the pull request, the part beside its diff, and the commits the diff shows. */
+export interface PullAddress extends At {
+  ref: IssueRef
 }
 
 // The files and the commits can name the commits the diff shows, as GitHub's do: one commit, `/commits/<sha>`, or the
@@ -53,18 +57,19 @@ const RUN = `(?:(${SHA})\\.\\.)?(${SHA})`
 const runAt = (before: string | undefined, last: string | undefined): Run | null =>
   last ? { before: before ?? null, last } : null
 const runText = ({ before, last }: Run) => `${before ? `${before}..` : ''}${last}`
+// GitHub's newer page for a pull request's files is `/changes`, which names the commits shown as `/files` does.
 const PULL_PATH = new RegExp(
-  `^/(${REPO})/pull/(${NUMBER})(?:/(${PULL_PARTS.filter((part) => part !== 'conversation').join('|')})(?:/${RUN})?)?/?$`,
+  `^/(${REPO})/pull/(${NUMBER})(?:/(${[...PULL_PARTS.filter((part) => part !== 'conversation'), 'changes'].join('|')})(?:/${RUN})?)?/?$`,
 )
 
 // The app's own base, under which its addresses go.
 const BASE = import.meta.env.BASE_URL.slice(0, -1)
 
-/** The pull request page a path names, or null. */
-export function parsePullPath(path: string): PullAddress | null {
-  const match = PULL_PATH.exec(path.slice(BASE.length))
+/** The pull request page a path names, without the app's base, or null. */
+function parsePull(path: string): PullAddress | null {
+  const match = PULL_PATH.exec(path)
   if (!match) return null
-  const part = (match[3] as PullPart | undefined) ?? 'conversation'
+  const part = match[3] === 'changes' ? 'files' : ((match[3] as PullPart | undefined) ?? 'conversation')
   return {
     ref: { repo: match[1], number: Number(match[2]) },
     part,
@@ -127,9 +132,6 @@ function parseCompare(path: string): CompareAddress | null {
   return { repo, base, head: ownHead(repo, head) ? splitHead(repo, head).branch : head }
 }
 
-/** The compare page a path names, or null. */
-export const parseComparePath = (path: string) => parseCompare(path.slice(BASE.length))
-
 /** A compare page's path on its host, as GitHub writes it: without a head, the page that asks for one. */
 function compareRoute({ repo, base, head }: CompareAddress): string {
   const named = head ? `/${base ? `${encodeBranch(base)}...` : ''}${encodeBranch(head)}` : ''
@@ -147,7 +149,7 @@ const RUN_PARAM = 'commits'
 const RUN_ALONE = new RegExp(`^${RUN}$`)
 
 /** The part and the commits a comparison's query names. */
-export function parseCompareQuery(search: string): { part: PullPart; run: Run | null } {
+function parseCompareQuery(search: string): At {
   const params = new URLSearchParams(search)
   const part = PULL_PARTS.find((each) => each === params.get(PART_PARAM)) ?? 'files'
   const run = RUN_ALONE.exec(params.get(RUN_PARAM) ?? '')
@@ -155,23 +157,99 @@ export function parseCompareQuery(search: string): { part: PullPart; run: Run | 
 }
 
 /** A comparison's query, after its path. Beside a part that doesn't name them, the commits shown stay out. */
-export function compareQuery(part: PullPart, run: Run | null): string {
+export function compareQuery({ part, run }: At): string {
   const params = new URLSearchParams()
   if (part !== 'files') params.set(PART_PARAM, part)
   if (run && namesRun(part)) params.set(RUN_PARAM, runText(run))
   return `${params}`
 }
 
-/** The compare page a link names, GitHub's or Zimam's own, as one pasted would be. */
-export function parseCompareLink(text: string): CompareAddress | null {
+// --- What an address on Zimam's host shows: GitHub's address of a page Zimam has, or one of Zimam's own ---
+
+const ISSUE_PATH = new RegExp(`^/(${REPO})/issues/(${NUMBER})/?$`)
+
+/** The issue GitHub's address of it names, without the app's base, or null. */
+function parseIssue(path: string): IssueRef | null {
+  const match = ISSUE_PATH.exec(path)
+  return match ? { repo: match[1], number: Number(match[2]) } : null
+}
+
+/** An issue's address on Zimam's host, GitHub's: it opens beside the list. */
+export const issuePath = (issue: IssueRef) => `${BASE}/${issue.repo}/issues/${issue.number}`
+
+/** The list's address names the issue read beside it in its query, as `?issue=owner/name#number`. */
+export const ISSUE_PARAM = 'issue'
+/** The workspace's repositories, a page of their own beside the list's. */
+export const REPOS_PATH = '/repos'
+
+/** A page of Zimam's a link can open: a pull request's, two branches compared, or an issue beside the list. */
+export type Place =
+  | ({ page: 'pull' } & PullAddress)
+  | ({ page: 'compare'; compare: CompareAddress } & At)
+  | { page: 'issue'; issue: IssueRef }
+
+/** What an address on Zimam's host shows: the list, the workspace's repositories, or a place. */
+export type Route = { page: 'items' } | { page: 'repos' } | Place
+
+/** Whether what an address shows is a place a link can open, not the list alone or the repositories. */
+export const isPlace = (route: Route): route is Place => route.page !== 'items' && route.page !== 'repos'
+
+/** The page of Zimam's GitHub's address names, without the app's base. A comparison's query names its part. */
+function placeOf(path: string, search: string): Place | null {
+  const pull = parsePull(path)
+  if (pull) return { page: 'pull', ...pull }
+  const issue = parseIssue(path)
+  if (issue) return { page: 'issue', issue }
+  const compare = parseCompare(path)
+  return compare && { page: 'compare', compare, ...parseCompareQuery(search) }
+}
+
+/**
+ * What an address on Zimam's host shows. Null for an address of GitHub's that Zimam has no page for, with its host
+ * swapped for Zimam's: it goes on to GitHub.
+ */
+export function routeAt(path: string, search: string): Route | null {
+  const own = path.slice(BASE.length)
+  if (own === '' || own === '/') {
+    const issue = parseRef(new URLSearchParams(search).get(ISSUE_PARAM))
+    return issue ? { page: 'issue', issue } : { page: 'items' }
+  }
+  if (own === REPOS_PATH || own === `${REPOS_PATH}/`) return { page: 'repos' }
+  return placeOf(own, search)
+}
+
+/** The repository a place is in. */
+export function placeRepo(place: Place): string {
+  if (place.page === 'pull') return place.ref.repo
+  return place.page === 'compare' ? place.compare.repo : place.issue.repo
+}
+
+// GitHub's addresses, and Zimam's: its home page sends an address of GitHub's on to the app, query and all.
+const GITHUB_HOSTS = ['github.com', 'www.github.com']
+const ZIMAM_HOSTS = ['app.zimam.codes', 'zimam.codes']
+
+/**
+ * The page of Zimam's a link names, GitHub's or Zimam's own: a pull request, an issue or two branches compared. Null
+ * for a link elsewhere, or to a page Zimam doesn't have. GitHub's query is its own, and means nothing here.
+ */
+export function parseLink(text: string): Place | null {
   let url: URL
   try {
     url = new URL(text.trim())
   } catch {
     return null
   }
-  if (url.host === 'github.com' || url.host === 'www.github.com') return parseCompare(url.pathname)
-  return url.origin === location.origin ? parseComparePath(url.pathname) : null
+  const route = GITHUB_HOSTS.includes(url.host)
+    ? placeOf(url.pathname, '')
+    : url.origin === location.origin || ZIMAM_HOSTS.includes(url.host)
+      ? routeAt(url.pathname, url.search)
+      : null
+  return route && isPlace(route) ? route : null
+}
+
+/** GitHub's page for an address on Zimam's host that isn't one of Zimam's: the same address on GitHub. Null otherwise. */
+export function gitHubAt({ pathname, search, hash }: Pick<Location, 'pathname' | 'search' | 'hash'>): string | null {
+  return routeAt(pathname, search) ? null : `https://github.com${pathname.slice(BASE.length)}${search}${hash}`
 }
 
 /** Whether two `owner/name`s are the same repository: GitHub doesn't mind their case. */

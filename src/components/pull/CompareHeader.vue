@@ -4,6 +4,7 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { opensHere } from '@/components/keys'
@@ -13,12 +14,16 @@ import ComparePickers from '@/components/pull/ComparePickers.vue'
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
 import StatePill from '@/components/pull/StatePill.vue'
 import StatusChips from '@/components/pull/StatusChips.vue'
-import { newPullUrl, pullUrl } from '@/lib/refs'
+import { newPullUrl, type Place } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { comparison, openedPullForm } from '@/stores/pull'
-import { showPull } from '@/stores/view'
+import { placeLink, showPlace } from '@/stores/view'
 
 const { t } = useI18n()
+const reviewed = computed<Place | null>(() => {
+  const ref = comparison.value?.pull
+  return ref ? { page: 'pull', ref, part: 'files', run: null } : null
+})
 </script>
 
 <template>
@@ -27,12 +32,12 @@ const { t } = useI18n()
       <ComparePickers class="flex-1" />
       <template v-if="comparison">
         <UButton
-          v-if="comparison.pull"
-          :to="pullUrl(comparison.pull)"
+          v-if="comparison.pull && reviewed"
+          :to="placeLink(reviewed)"
           color="neutral"
           icon="i-octicon-git-pull-request-16"
           :label="t('compare.reviewPull', { n: comparison.pull.number })"
-          @click="opensHere($event) && showPull(comparison.pull, 'files')"
+          @click="opensHere($event) && showPlace(reviewed)"
         />
         <UButton
           v-else

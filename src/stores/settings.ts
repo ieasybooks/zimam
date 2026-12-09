@@ -1,7 +1,7 @@
 import { computed, reactive, watch } from 'vue'
 
 import { defaultFilters, fromQuery, toQuery, type Filters } from '@/lib/filters'
-import { parsePullPath } from '@/lib/refs'
+import { isPlace, placeRepo, routeAt } from '@/lib/refs'
 import { COUNTS } from '@/lib/repos'
 import { ruleKey } from '@/lib/rules'
 import { belongsTo } from '@/lib/sources'
@@ -236,13 +236,16 @@ function save() {
 // couldn't be read are left alone.
 if (loaded) save()
 
-// The address picks the workspace: the one it names, or, for a pull request's page alone, one that brings its
-// repository.
+// The address picks the workspace: the one it names, if this browser has it. For a page in a repository, the one open
+// stays if it brings the repository, or else the first that does.
 const requested = new URLSearchParams(globalThis.location?.search).get(WORKSPACE_PARAM)
-const pullRepo = parsePullPath(globalThis.location?.pathname ?? '')?.ref.repo
-const picked = requested
-  ? settings.workspaces.find((ws) => ws.id === requested)
-  : pullRepo && settings.workspaces.find((ws) => ws.sources.some((source) => belongsTo(pullRepo, source)))
+const route = globalThis.location && routeAt(location.pathname, location.search)
+const placedIn = route && isPlace(route) ? placeRepo(route) : null
+const brings = (ws: Workspace) => !!placedIn && ws.sources.some((source) => belongsTo(placedIn, source))
+const current = settings.workspaces.find((ws) => ws.id === settings.activeWorkspaceId)
+const picked =
+  settings.workspaces.find((ws) => ws.id === requested) ??
+  (current && brings(current) ? current : settings.workspaces.find(brings))
 if (picked) settings.activeWorkspaceId = picked.id
 
 watch(settings, save, { deep: true })

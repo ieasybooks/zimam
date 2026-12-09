@@ -15,18 +15,48 @@ import { MERGE_LOOKS } from '@/components/pull/looks'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
 import { mergeOf, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
-import { openLayer, openStack, progress, showLayer, viewedIn } from '@/stores/stack'
+import { layerLink, openLayer, openStack, progress, showLayer, viewedIn } from '@/stores/stack'
 
 const { t } = useI18n()
 
-// The layers from the base up, each with its review where it says something, and how much of it the reader viewed:
-// still being read, or none to show for one merged or closed, or one GitHub didn't list whole.
+/** A mark on a layer's second line: an icon, with its word beside it, or for screen readers alone. */
+interface Mark {
+  icon: string
+  color: string
+  size: string
+  text: string
+  shown: boolean
+}
+
+// What a layer's second line says before its conflicts and its line counts: its state, but for an open one, its checks
+// and its review, where it says something.
+function marksOf(layer: Layer): Mark[] {
+  const review = toldReview(layer.review)
+  return [
+    layer.state !== 'open' && {
+      ...PULL_LOOKS[layer.state],
+      size: 'size-3.5',
+      text: t(`pull.states.${layer.state}`),
+      shown: true,
+    },
+    layer.checks && {
+      ...CHECK_LOOKS[layer.checks],
+      size: 'size-4',
+      text: t(`filters.checks.${layer.checks}`),
+      shown: false,
+    },
+    review && { ...REVIEW_LOOKS[review], size: 'size-3.5', text: t(`filters.review.${review}`), shown: true },
+  ].filter((mark): mark is Mark => !!mark)
+}
+
+// The layers from the base up, each with its marks, and how much of it the reader viewed: still being read, or none to
+// show for one merged or closed, or one GitHub didn't list whole.
 const rows = computed(() =>
-  (openStack.value?.layers ?? []).map((layer) => ({
-    layer,
-    review: toldReview(layer.review),
-    viewed: progress.value.get(layer.position) ?? null,
-  })),
+  (openStack.value?.layers ?? []).map((layer) => {
+    const viewed = progress.value.get(layer.position) ?? null
+    const counted = viewed === 'reading' ? null : viewed
+    return { layer, marks: marksOf(layer), viewed, whole: !!counted?.of && counted.n === counted.of }
+  }),
 )
 const number = (layer: Layer) => formatHash(layer.ref.number)
 const numbers = (layers: Layer[]) => formatList(layers.map(number))
@@ -64,7 +94,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
         <span>{{ t('pull.stack.base') }}</span>
       </li>
       <li
-        v-for="({ layer, review, viewed }, index) in rows"
+        v-for="({ layer, marks, viewed, whole }, index) in rows"
         :key="layer.id"
         class="relative flex gap-3 ps-4 pe-4 transition-colors"
         :class="layer === openLayer ? 'picked' : 'hover:bg-elevated/60'"
@@ -84,8 +114,8 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
           >
         </span>
         <a
-          :href="layer.url"
-          class="cover min-w-0 flex-1 py-3 text-start"
+          :href="layerLink(layer)"
+          class="@container cover min-w-0 flex-1 py-3 text-start"
           :aria-current="layer === openLayer ? 'page' : undefined"
           @click="opensHere($event) && showLayer(layer)"
         >
@@ -93,39 +123,41 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             <span class="shrink-0 font-mono text-[12px] text-muted">{{ number(layer) }}</span>
             <bdi class="truncate font-medium text-highlighted" dir="auto">{{ layer.title }}</bdi>
           </span>
-          <span class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-muted">
-            <span v-if="layer.state !== 'open'" class="inline-flex items-center gap-1">
-              <UIcon :name="PULL_LOOKS[layer.state].icon" class="size-3.5" :class="PULL_LOOKS[layer.state].color" />
-              {{ t(`pull.states.${layer.state}`) }}
-            </span>
-            <UTooltip v-if="layer.checks" :text="t(`filters.checks.${layer.checks}`)">
-              <span class="flex">
-                <UIcon :name="CHECK_LOOKS[layer.checks].icon" class="size-4" :class="CHECK_LOOKS[layer.checks].color" />
-                <span class="sr-only">{{ t(`filters.checks.${layer.checks}`) }}</span>
+          <!-- Each layer keeps to its lines. The line counts are never cut, and the words before them give way first: cut
+               short, or left to their icons in a narrow column, whose tooltips say them. -->
+          <span class="mt-1 flex items-center gap-x-2.5 text-[12px] text-muted">
+            <UTooltip v-for="mark in marks" :key="mark.icon" :text="mark.text">
+              <span class="inline-flex min-w-0 items-center gap-1">
+                <UIcon :name="mark.icon" class="shrink-0" :class="[mark.size, mark.color]" />
+                <span class="truncate" :class="mark.shown ? '@max-[14rem]:sr-only' : 'sr-only'">{{ mark.text }}</span>
               </span>
             </UTooltip>
-            <span v-if="review" class="inline-flex items-center gap-1">
-              <UIcon :name="REVIEW_LOOKS[review!].icon" class="size-3.5" :class="REVIEW_LOOKS[review!].color" />
-              {{ t(`filters.review.${review}`) }}
-            </span>
-            <span v-if="layer.merge === 'conflicts'" class="tag text-error">{{ t('pull.stack.conflicts') }}</span>
-            <LineCounts :additions="layer.additions" :deletions="layer.deletions" />
+            <template v-if="layer.merge === 'conflicts'">
+              <span class="tag text-error @max-[14rem]:hidden">{{ t('pull.stack.conflicts') }}</span>
+              <UTooltip :text="t('pull.stack.conflicts')">
+                <span class="hidden shrink-0 text-error @max-[14rem]:flex">
+                  <UIcon :name="MERGE_LOOKS.conflicts.icon" class="size-3.5" />
+                  <span class="sr-only">{{ t('pull.stack.conflicts') }}</span>
+                </span>
+              </UTooltip>
+            </template>
+            <LineCounts :additions="layer.additions" :deletions="layer.deletions" class="ms-auto ps-1" />
           </span>
           <!-- A layer viewed whole says so, as a commit does. One still being counted keeps its line. -->
-          <span v-if="viewed === 'reading'" class="mt-2 flex items-center gap-2 text-[12px]">
-            <span class="h-0.5 w-24 shrink-0 rounded-full bg-accented" />
-            <USkeleton class="h-3 w-20" />
-            <span class="sr-only">{{ t('pull.stack.reading') }}</span>
-          </span>
-          <ViewedMark v-else-if="viewed && viewed.of && viewed.n === viewed.of" class="mt-2 block text-[12px]" />
+          <ViewedMark v-if="whole" class="mt-2 block text-[12px]" />
           <span v-else-if="viewed" class="mt-2 flex items-center gap-2 text-[12px] text-muted">
-            <span class="h-0.5 w-24 shrink-0 overflow-hidden rounded-full bg-accented">
+            <span class="h-0.5 w-24 min-w-4 overflow-hidden rounded-full bg-accented">
               <span
+                v-if="viewed !== 'reading'"
                 class="block h-full origin-left rounded-full bg-primary transition-transform duration-300 rtl:origin-right"
                 :style="{ transform: `scaleX(${viewed.n / Math.max(viewed.of, 1)})` }"
               />
             </span>
-            <span class="font-mono tabular-nums">{{
+            <template v-if="viewed === 'reading'">
+              <USkeleton class="h-3 w-20" />
+              <span class="sr-only">{{ t('pull.stack.reading') }}</span>
+            </template>
+            <span v-else class="font-mono whitespace-nowrap tabular-nums">{{
               t('pull.viewedOf', { n: formatNumber(viewed.n), of: formatNumber(viewed.of) })
             }}</span>
           </span>

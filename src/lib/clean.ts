@@ -59,6 +59,8 @@ interface VideoLink {
 interface CleanOptions {
   /** Where to watch a video that can't play here, and the words that say so. */
   video: VideoLink
+  /** Zimam's address for a link to a page it has, which then opens in Zimam: null for any other link. */
+  here: (href: string) => string | null
 }
 
 // A link opens in a new tab that can't reach Zimam's page.
@@ -82,7 +84,7 @@ export function videoLink(document: Document, { href, label }: VideoLink): HTMLP
  * token. GitHub cleans it too; this doesn't rely on that. The fragment belongs to a document of its own, so nothing in
  * it loads until it is placed in the page.
  */
-export function clean(html: string, { video }: CleanOptions): DocumentFragment {
+export function clean(html: string, { video, here }: CleanOptions): DocumentFragment {
   const fragment = purify.sanitize(html, {
     ALLOWED_TAGS: TAGS,
     ALLOWED_ATTR: ATTRS,
@@ -115,7 +117,11 @@ export function clean(html: string, { video }: CleanOptions): DocumentFragment {
     if (element.hasAttribute('dir') && !DIRECTIONS.has(element.getAttribute('dir')!)) element.removeAttribute('dir')
   }
 
-  for (const link of fragment.querySelectorAll('a[href]')) opensApart(link)
+  for (const link of fragment.querySelectorAll('a[href]')) {
+    const own = here(link.getAttribute('href')!)
+    if (own) link.setAttribute('href', own)
+    else opensApart(link)
+  }
 
   for (const image of fragment.querySelectorAll('img')) {
     if (fromGitHub(image.getAttribute('src'))) continue

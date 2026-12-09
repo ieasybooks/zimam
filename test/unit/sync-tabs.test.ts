@@ -96,6 +96,9 @@ function gitHub(closed: Promise<void>, asked: () => void): GitHub {
     restKept: () => Promise.reject(new Error('unused')),
     scopes: () => ['repo'],
     rate: () => null,
+    first() {
+      return this
+    },
   }
 }
 
@@ -108,6 +111,7 @@ const waiting: GitHub = {
   restKept: () => Promise.reject(new Error('unused')),
   scopes: () => null,
   rate: () => null,
+  first: () => waiting,
 }
 
 const storeOf = (): SyncStore => ({
@@ -144,6 +148,9 @@ const world = (found: RawItem[]): GitHub => {
     restKept: () => Promise.reject(new Error('unused')),
     scopes: () => ['repo'],
     rate: () => null,
+    first() {
+      return this
+    },
   }
 }
 const changedNow = (id: string) => ({ ...issue(id, 'OPEN'), updatedAt: new Date().toISOString() })

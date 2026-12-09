@@ -10,7 +10,9 @@ import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
   commitsOnScreen,
+  commitBusy,
   commitTick,
+  commitTicked,
   commitTickable,
   contentOf,
   filesState,
@@ -35,6 +37,8 @@ import type { Item, Repo } from '@/types'
 // GitHub as the pull request page reads it: the pull request, what it changed, and its files' texts.
 const github = vi.hoisted(() => ({
   pulls: [] as Pull[],
+  // Each read of what a run changed and of files' versions, and the lane it went in.
+  lanes: [] as string[],
   changes: new Map<string, Changes>(),
   // A read of what changed, held until let go, to look at the page meanwhile: any of them, or one head's or run's.
   hold: null as Promise<void> | null,
@@ -84,9 +88,10 @@ vi.mock('@/lib/changes', async (original) => ({
     if (github.failing.has(heads.headOid)) throw new Error('network')
     return { changes: github.changes.get(heads.headOid)!, attributes: github.attributes.get(heads.headOid) ?? null }
   },
-  readRange: async (_gh: unknown, _repo: string, base: string, head: string) => {
+  readRange: async (gh: { lane?: string }, _repo: string, base: string, head: string) => {
     const run = `${base}..${head}`
     github.changeReads.push(run)
+    github.lanes.push(`${run} ${gh.lane ?? 'rest'}`)
     await github.holds.get(run)
     if (github.failing.has(run)) throw new Error('network')
     return { mergeBase: base, files: github.ranges.get(run) ?? [file('one.ts')], capped: github.capped.has(run) }
@@ -98,8 +103,10 @@ vi.mock('@/lib/changes', async (original) => ({
     if (down) return at.map(() => ({ content: { failed: true }, version: undefined }))
     return at.map((each) => ({ content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' }))
   },
-  readVersions: async (_gh: unknown, _repo: string, at: string[]) =>
-    new Map(at.flatMap((each) => (github.versions.has(each) ? [[each, github.versions.get(each)!]] : []))),
+  readVersions: async (gh: { lane?: string }, _repo: string, at: string[]) => {
+    github.lanes.push(`${at.join(' ')} ${gh.lane ?? 'rest'}`)
+    return new Map(at.flatMap((each) => (github.versions.has(each) ? [[each, github.versions.get(each)!]] : [])))
+  },
 }))
 vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
@@ -223,7 +230,9 @@ beforeEach(() => {
   pullScope.value = null
   commitsOnScreen.value = false
   github.failing = new Set()
-  client.value = {} as GitHub
+  // A client whose reads say which lane they went in: ahead of the others, or in turn.
+  client.value = { first: () => ({ lane: 'first' }) } as unknown as GitHub
+  github.lanes = []
   items.value = new Map()
   github.hold = null
   github.holds = new Map()
@@ -1046,7 +1055,7 @@ describe('a pull request in a stack', () => {
 const commitReads = () => github.changeReads.filter((read) => read.includes('..'))
 
 /** A click on a commit's tick in the commits list. */
-const tick = async (oid: string) => (await commitTick(oid))?.()
+const tick = (oid: string) => commitTick(oid)
 
 describe('ticking commits in the commits list', () => {
   // Two commits, each adding a file, in a pull request of their own each time: the ticks of the tests before stay.
@@ -1104,7 +1113,7 @@ describe('ticking commits in the commits list', () => {
   it("ticks none of a commit's files when GitHub can't give the version one changed from", async () => {
     await twoCommits()
     github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }, file('two.ts')])
-    await tick('c2')
+    expect(await tick('c2')).toBe(false)
     expect(viewedOfAll.value).toEqual({ n: 0, of: 2 })
     // Once GitHub gives it, the tick reads it again and ticks them all.
     github.versions.set('c1:one.ts', 'one.ts')
@@ -1112,11 +1121,58 @@ describe('ticking commits in the commits list', () => {
     expect([...viewedWhole.value.commits]).toEqual(['c2'])
   })
 
+  it('shows the tick as asked at once, reading what it needs ahead of the page’s other reads', async () => {
+    await twoCommits()
+    const read = held()
+    github.holds.set('base..c1', read.promise)
+    github.lanes = []
+    const ticking = tick('c1')
+    expect([commitTicked('c1'), commitBusy('c1'), viewedWhole.value.commits.has('c1')]).toEqual([true, true, false])
+    read.open()
+    expect(await ticking).toBe(true)
+    expect([commitTicked('c1'), commitBusy('c1'), [...viewedWhole.value.commits]]).toEqual([true, false, ['c1']])
+    expect(github.lanes).toEqual(['base..c1 first'])
+  })
+
+  it('reads the versions its files changed from ahead too, and unmarks at once', async () => {
+    await twoCommits()
+    github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }, file('two.ts')])
+    github.versions.set('c1:one.ts', 'one.ts')
+    github.lanes = []
+    expect(await tick('c2')).toBe(true)
+    expect(github.lanes).toEqual(['c1..c2 first', 'c1:one.ts first'])
+    const read = held()
+    github.holds.set('c1..c2', read.promise)
+    const unticking = tick('c2')
+    expect([commitTicked('c2'), viewedWhole.value.commits.has('c2')]).toEqual([false, true])
+    read.open()
+    await unticking
+    expect([commitTicked('c2'), viewedWhole.value.commits.has('c2')]).toEqual([false, false])
+  })
+
+  it('leaves the page alone, and says nothing failed, once another pull request opens meanwhile', async () => {
+    await twoCommits()
+    const read = held()
+    github.holds.set('base..c1', read.promise)
+    const ticking = tick('c1')
+    await twoCommits()
+    read.open()
+    expect(await ticking).toBe(true)
+    expect(viewedWhole.value.commits.size).toBe(0)
+  })
+
+  it('shows the tick as it was again when GitHub can’t give what it needs', async () => {
+    await twoCommits()
+    github.failing.add('base..c1')
+    expect(await tick('c1')).toBe(false)
+    expect([commitTicked('c1'), commitBusy('c1')]).toEqual([false, false])
+  })
+
   it('takes no tick from a commit GitHub listed only some files of', async () => {
     await twoCommits()
     github.capped.add('base..c1')
     expect(commitTickable('c1')).toBe(true)
-    expect(await commitTick('c1')).toBe(null)
+    expect(await commitTick('c1')).toBe(false)
     expect(commitTickable('c1')).toBe(false)
     expect(viewedOfAll.value).toEqual({ n: 0, of: 2 })
   })

@@ -30,7 +30,7 @@ export const SHORTCUTS = {
   rows: { group: 'list', keys: ['j', 'k'] },
   rowsArrows: { group: 'list', keys: ['↓', '↑'], native: true },
   open: { group: 'list', keys: ['Enter'], native: true },
-  openOnGitHub: { group: 'list', keys: ['meta+Enter'], native: true },
+  newTab: { group: 'list', keys: ['meta+Enter'], native: true },
   find: { group: 'list', keys: ['meta+f'] },
   issues: { group: 'issue', keys: ['j', 'k'] },
   close: { group: 'issue', keys: ['Esc'], native: true },

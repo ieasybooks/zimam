@@ -62,7 +62,17 @@ vi.mock('@/stores/pull', async () => {
   store.viewedOfAll = shallowRef(null)
   store.generatedByText = shallowRef(null)
   store.seen = reactive<Record<string, Record<string, string[]>>>({})
+  // The commits shown, as a test sets them, and those the store shows.
+  store.scope = shallowRef(null)
+  store.shownCommits = [] as number[]
+  // The stack the page before showed, which the page keeps while one of its layers opens.
+  store.carried = shallowRef(null)
+  const { computed } = await import('vue')
   return {
+    pageStack: computed(() => (store.pull.value ? store.pull.value.stack : store.carried.value)),
+    subject: store.pull,
+    scope: store.scope,
+    showCommits: (from: number) => store.shownCommits.push(from),
     pull: store.pull,
     viewedOfAll: store.viewedOfAll,
     generatedByText: store.generatedByText,
@@ -75,15 +85,33 @@ vi.mock('@/stores/rules', async () => {
   return { generatedIn: (_repo: string, attributes: string | null) => generatedRules(attributes, () => null) }
 })
 vi.mock('@/stores/view', async () => {
-  const { ref } = await import('vue')
+  const { computed, ref } = await import('vue')
   const pullPart = ref('stack')
+  // The pull request the address opens: the one read, unless a test opens another, which is then on its way.
+  store.opening = ref(null)
+  const openPull = computed(() => store.opening.value ?? (store.pull.value as { ref: unknown } | null)?.ref ?? null)
+  type Opened = { ref: { repo: string; number: number }; part: string }
   return {
+    openPull,
     pullPart,
-    showPull: (opened: { number: number }, part: string) => fake.opened.push({ number: opened.number, part }),
+    placeLink: (opened: Opened) => `/${opened.ref.repo}/pull/${opened.ref.number}/${opened.part}`,
+    showPlace: (opened: Opened) => fake.opened.push({ number: opened.ref.number, part: opened.part }),
   }
 })
 
-const { progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } = await import('@/stores/stack')
+const {
+  commitSteps,
+  layerLink,
+  openLayer,
+  openStack,
+  progress,
+  readLayersAgain,
+  stackOnScreen,
+  stepCommits,
+  stepLayer,
+  viewedIn,
+} = await import('@/stores/stack')
+const { pullPart } = await import('@/stores/view')
 
 const REPO = 'acme/web'
 
@@ -503,5 +531,146 @@ describe('moving through a stack', () => {
     ])
     store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
     expect([stepLayer(-1), stepLayer(1)]).toEqual([false, false])
+  })
+
+  it('keeps the stack while another of its layers opens, with that one marked at once', async () => {
+    const layers = [layer(1), layer(2), layer(3)]
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 3, base: 'main', layers } }
+    await nextTick()
+    // Layer 3 opens, and its page is on its way.
+    store.opening.value = layer(3).ref
+    store.carried.value = store.pull.value.stack
+    store.pull.value = null
+    await nextTick()
+    expect([openStack.value?.layers, openLayer.value?.position]).toEqual([layers, 3])
+    // A pull request outside the stack opens: no stack until its page says.
+    store.opening.value = { repo: REPO, number: 99 }
+    store.carried.value = null
+    expect([openStack.value, openLayer.value]).toEqual([null, null])
+    store.opening.value = null
+  })
+
+  it('shows what the layer before showed while it is read anew, beside the layer now opening', async () => {
+    const layers = [layer(1), layer(2), layer(3)]
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 3, base: 'main', layers } }
+    store.viewedOfAll.value = { n: 1, of: 2 }
+    await nextTick()
+    expect(progress.value.get(2)).toEqual({ n: 1, of: 2 })
+    store.opening.value = layer(3).ref
+    store.carried.value = store.pull.value.stack
+    store.pull.value = null
+    store.viewedOfAll.value = 'reading'
+    await nextTick()
+    expect(progress.value.get(2)).toEqual({ n: 1, of: 2 })
+    store.opening.value = null
+    store.carried.value = null
+  })
+
+  it('counts a layer opening by its own page only once that page is read', async () => {
+    const layers = [layer(1), layer(2), layer(3)]
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 3, base: 'main', layers } }
+    store.viewedOfAll.value = { n: 1, of: 2 }
+    await nextTick()
+    // The address moves first: counted then, layer 3 doesn't take the page's count, which is still layer 2's.
+    store.opening.value = layer(3).ref
+    expect(progress.value.get(3)).toBe('reading')
+    store.carried.value = store.pull.value.stack
+    store.pull.value = null
+    store.viewedOfAll.value = 'reading'
+    await nextTick()
+    const three = progress.value.get(3)
+    store.opening.value = null
+    store.carried.value = null
+    expect(three).toBe('reading')
+  })
+
+  it('links each layer to its page in Zimam, on the part open, as stepping opens it', () => {
+    expect(layerLink(layer(2))).toBe('/acme/web/pull/12/stack')
+    pullPart.value = 'checks'
+    expect(layerLink(layer(2))).toBe('/acme/web/pull/12/checks')
+    pullPart.value = 'stack'
+  })
+})
+
+const stackOf3 = () => ({ number: 9, size: 3, base: 'main', layers: [layer(1), layer(2), layer(3)] })
+const commits = (n: number) => Array.from({ length: n }, (_, index) => ({ oid: `c${index}` }))
+
+// A layer the address opens, its page carrying the stack the page before showed, and read once a test says so.
+async function opens(position: number) {
+  store.opening.value = layer(position).ref
+  store.carried.value = store.pull.value?.stack ?? store.carried.value
+  store.pull.value = null
+  await nextTick()
+}
+async function layerRead(position: number, count: number, stack: Stack | null = stackOf3()) {
+  store.pull.value = { ref: layer(position).ref, stack, commits: commits(count) }
+  store.opening.value = null
+  store.carried.value = null
+  await nextTick()
+}
+
+describe('stepping through the commits', () => {
+  beforeEach(() => {
+    store.shownCommits.length = 0
+    store.opening.value = null
+  })
+
+  it('steps through the open layer’s commits, and past its last to the layer above’s first once that one is read', async () => {
+    await layerRead(2, 2)
+    store.scope.value = { from: 0, to: 0 }
+    stepCommits(1)
+    expect(store.shownCommits).toEqual([1])
+    store.scope.value = { from: 1, to: 1 }
+    expect(commitSteps.value.next).toEqual({ layer: layer(3) })
+    stepCommits(1)
+    expect(fake.opened).toEqual([{ number: 13, part: 'stack' }])
+    await opens(3)
+    await layerRead(3, 3)
+    expect(store.shownCommits).toEqual([1, 0])
+    // A refresh of it leaves the commits shown as they are.
+    await layerRead(3, 4)
+    expect(store.shownCommits).toEqual([1, 0])
+  })
+
+  it('steps back past the first to the layer below’s last', async () => {
+    await layerRead(2, 2)
+    store.scope.value = { from: 0, to: 0 }
+    stepCommits(-1)
+    await opens(1)
+    await layerRead(1, 4)
+    expect(store.shownCommits).toEqual([3])
+  })
+
+  it('forgets the step once another page opens before the layer is read', async () => {
+    await layerRead(2, 2)
+    store.scope.value = { from: 1, to: 1 }
+    stepCommits(1)
+    await opens(3)
+    // The reader leaves, or opens layer 1, before layer 3 is read: it opens later as any other page does.
+    store.opening.value = { repo: REPO, number: 99 }
+    await nextTick()
+    await layerRead(1, 4)
+    await opens(3)
+    await layerRead(3, 3)
+    expect(store.shownCommits).toEqual([])
+  })
+
+  it('steps from all the changes into the open layer’s commits only, and stops at the stack’s top and outside one', async () => {
+    await layerRead(2, 2)
+    store.scope.value = null
+    expect(commitSteps.value).toEqual({ previous: null, next: { commit: 0 } })
+    await layerRead(3, 2)
+    store.scope.value = { from: 1, to: 1 }
+    expect(commitSteps.value).toEqual({ previous: { commit: 0 }, next: null })
+    await layerRead(2, 2, null)
+    expect(commitSteps.value).toEqual({ previous: { commit: 0 }, next: null })
+  })
+
+  it('steps nowhere while the open layer is read', async () => {
+    await layerRead(2, 2)
+    await opens(3)
+    store.scope.value = null
+    expect(openLayer.value?.position).toBe(3)
+    expect(commitSteps.value).toEqual({ previous: null, next: null })
   })
 })

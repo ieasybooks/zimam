@@ -102,11 +102,11 @@ async function holdPlace(change: () => void) {
  * the files after it would move up past the screen.
  */
 export const tickInPlace = (files: PullFile[]) => holdPlace(() => toggleViewed(files))
-/** Ticks a commit's files viewed from the commits list, or unticks them, with the file being read where it was. */
-export async function tickCommitInPlace(oid: string) {
-  const tick = await commitTick(oid)
-  if (tick) await holdPlace(tick)
-}
+/**
+ * Ticks a commit's files viewed from the commits list, or unticks them, with the file being read where it was. False
+ * when GitHub couldn't give what the tick needs, so nothing changed.
+ */
+export const tickCommitInPlace = (oid: string) => commitTick(oid, holdPlace)
 /** Folds a file's diff by hand, or opens it, with the file being read where it was, as ticking it does. */
 export const foldInPlace = (file: PullFile, folded: boolean) => holdPlace(() => foldDiff(file, folded))
 

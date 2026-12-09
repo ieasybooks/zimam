@@ -1,18 +1,7 @@
-import './style.css'
-import { _api } from '@iconify/vue'
-import ui from '@nuxt/ui/vue-plugin'
-import { createApp } from 'vue'
+import { gitHubAt } from './lib/refs'
 
-import App from './App.vue'
-import { i18n } from './locale'
-
-// Icons only come from the build's bundle. Without this, @iconify/vue loads any other icon from the public Iconify API.
-_api.setAPIModule('', {
-  prepare: (_provider, prefix, icons) => {
-    console.warn(`Icons aren't in the bundle: ${icons.map((icon) => `${prefix}:${icon}`).join(', ')}`)
-    return []
-  },
-  send: () => {},
-})
-
-createApp(App).use(ui).use(i18n).mount('#app')
+// A GitHub address with its host swapped for Zimam's opens the same page here. One Zimam has no page for goes on to
+// GitHub before the app loads: loading it makes the address the list's.
+const away = gitHubAt(location)
+if (away) location.replace(away)
+else void import('./app')

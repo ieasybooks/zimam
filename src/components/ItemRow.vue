@@ -21,9 +21,9 @@ import StackChip from '@/components/StackChip.vue'
 import { pullState, stateOf } from '@/lib/queries'
 import { formatHash, formatList, formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { FRESH_MS, itemBranches, itemRef, stackOf, waitingOn } from '@/stores/data'
+import { FRESH_MS, stackOf, waitingOn } from '@/stores/data'
 import { settings } from '@/stores/settings'
-import { showCompare, showIssue, showPull } from '@/stores/view'
+import { itemPlace, placeLink, showPlace } from '@/stores/view'
 import type { ListItem } from '@/types'
 
 const props = defineProps<{ item: ListItem; repoName: string; archived?: boolean; fresh?: boolean; opened?: boolean }>()
@@ -80,18 +80,14 @@ const moreLabels = computed(() => props.item.labels.slice(LABELS).map((label) =>
 
 // An issue opens in Zimam's issue panel, a pull request on its own page, at its files, and a branch compared with
 // its repository's default branch on the same kind of page. Clicked with a key held or the middle button, each opens
-// on GitHub in a new tab.
+// in a new tab. One whose repository isn't loaded yet opens on GitHub.
+const place = computed(() => itemPlace(props.item))
+const linkTo = computed(() =>
+  place.value ? { href: placeLink(place.value) } : { href: props.item.url, target: '_blank', rel: 'noopener' },
+)
 function read(event: MouseEvent): boolean {
-  if (!plainClick(event)) return false
-  const branches = itemBranches(props.item)
-  if (branches) {
-    showCompare(branches)
-    return true
-  }
-  const where = itemRef(props.item)
-  if (!where) return false
-  if (props.item.kind === 'pr') showPull(where, 'files')
-  else showIssue(where)
+  if (!plainClick(event) || !place.value) return false
+  showPlace(place.value)
   return true
 }
 
@@ -100,7 +96,7 @@ function read(event: MouseEvent): boolean {
 function follow(event: MouseEvent) {
   if (event.button > 1 || (event.target as Element).closest('a, button')) return
   if (getSelection()?.toString()) return
-  if (!read(event)) window.open(props.item.url, '_blank', 'noopener')
+  if (!read(event)) window.open(linkTo.value.href, '_blank', 'noopener')
 }
 
 function clickTitle(event: MouseEvent) {
@@ -153,9 +149,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
              doesn't count, and neither would a title in <bdi>. -->
         <a
           ref="link"
-          :href="item.url"
-          target="_blank"
-          rel="noopener"
+          v-bind="linkTo"
           data-row
           :aria-current="opened || undefined"
           class="leading-6 font-medium text-highlighted transition-colors group-hover:text-primary focus-visible:outline-none"

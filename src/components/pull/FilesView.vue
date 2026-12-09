@@ -32,11 +32,10 @@ import SinceVisit from '@/components/pull/SinceVisit.vue'
 import { changeTo } from '@/components/pull/steps'
 import ViewedButton from '@/components/pull/ViewedButton.vue'
 import { scrollUpDown } from '@/components/sideways'
-import { formatNumber } from '@/locale'
+import { formatHash, formatNumber } from '@/locale'
 import {
   awaitingAreas,
   canTick,
-  commitSteps,
   fileMode,
   filesCapped,
   filesState,
@@ -50,14 +49,27 @@ import {
   setFileMode,
   shownFiles,
   setViewed,
-  stepCommits,
   totals,
   viewedState,
 } from '@/stores/pull'
 import { settings } from '@/stores/settings'
+import { commitSteps, stepCommits } from '@/stores/stack'
 import { openKeys, phone } from '@/stores/ui'
 
 const { t } = useI18n()
+const stepText = computed(() => {
+  const { previous, next } = commitSteps.value
+  return {
+    previous:
+      previous && 'layer' in previous
+        ? t('pull.scope.previousLayer', { n: formatHash(previous.layer.ref.number) })
+        : t('pull.scope.previous'),
+    next:
+      next && 'layer' in next
+        ? t('pull.scope.nextLayer', { n: formatHash(next.layer.ref.number) })
+        : t('pull.scope.next'),
+  }
+})
 
 // GitHub's count of a pull request's files says how many there are, unless it's no more than the list: a push since
 // made more. Two branches compared have no count.
@@ -277,25 +289,25 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
             </span>
           </UButton>
         </UTooltip>
-        <UTooltip :text="t('pull.scope.previous')" :kbds="kbds('commits')">
+        <UTooltip :text="stepText.previous" :kbds="kbds('commits')">
           <UButton
             color="neutral"
             variant="ghost"
             size="sm"
             icon="i-octicon-chevron-left-16"
-            :aria-label="t('pull.scope.previous')"
+            :aria-label="stepText.previous"
             :disabled="commitSteps.previous === null"
             :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
             @click="stepCommits(-1)"
           />
         </UTooltip>
-        <UTooltip :text="t('pull.scope.next')" :kbds="kbds('commits', 1)">
+        <UTooltip :text="stepText.next" :kbds="kbds('commits', 1)">
           <UButton
             color="neutral"
             variant="ghost"
             size="sm"
             icon="i-octicon-chevron-right-16"
-            :aria-label="t('pull.scope.next')"
+            :aria-label="stepText.next"
             :disabled="commitSteps.next === null"
             :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
             @click="stepCommits(1)"

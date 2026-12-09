@@ -50,6 +50,7 @@ import {
   type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
+import type { Stack } from '@/lib/stack'
 import { subjectsOf } from '@/lib/subjects'
 import { BASE, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import { AREAS, type Area, type FileMode, type FileOrder, type Item } from '@/types'
@@ -128,8 +129,8 @@ interface Session {
   versions: Map<string, string>
   /** The head whose commits the commits list read, or is reading: null till then, and after GitHub couldn't answer. */
   commitsReadAt: string | null
-  /** Commits whose tick from the commits list waits on reading what they changed. */
-  ticking: Set<string>
+  /** Commits whose tick from the commits list is on its way, and whether it marks them viewed. */
+  ticking: Map<string, boolean>
   textsDone: number
   textsTotal: number
   /**
@@ -181,6 +182,8 @@ interface Session {
   pullForm: boolean
   /** How many times its checks were asked for: only the last answer counts. */
   runsAsked: number
+  /** Until its own read says, the stack the page before showed, when this pull request is one of its layers. */
+  stack: Stack | null
 }
 
 const ALL = 'all'
@@ -202,7 +205,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     asked: new Set(),
     versions: shallowReactive(new Map()),
     commitsReadAt: null,
-    ticking: shallowReactive(new Set()),
+    ticking: shallowReactive(new Map()),
     textsDone: 0,
     textsTotal: 0,
     newSides: new Map(),
@@ -223,6 +226,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     readAt: 0,
     pullForm: false,
     runsAsked: 0,
+    stack: null,
   })
 }
 
@@ -247,6 +251,14 @@ async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise
 // Every step writes into the session it started in: once another pull request opens, nothing reads that one again.
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   const s = newSession(ref, gh)
+  const was = session.value
+  const shown =
+    was?.gh === gh
+      ? was.subject && was.subject !== 'failed' && isPull(was.subject)
+        ? was.subject.stack
+        : was.stack
+      : null
+  if (isPullRef(ref) && shown?.layers.some((layer) => sameRef(layer.ref, ref))) s.stack = shown
   session.value = s
   const own = isPullRef(ref) ? listCopy(ref) : undefined
   if (own) s.listed = listedOf(withStack(own))
@@ -454,8 +466,8 @@ function headsOf(read: PullHeads | Comparison): Heads {
 /** What all the changes from `heads` changed, with the repository's .gitattributes there: null when it can't be read. */
 const allChanges = (s: Session, heads: Heads) => readOnce(s, ALL, () => readChanges(s.gh, heads))
 /** What a run of commits changed: null when it can't be read. */
-const runChanges = (s: Session, run: Scope) =>
-  readOnce(s, run.key, () => readRange(s.gh, s.ref.repo, run.base, run.head).then((changes) => ({ changes })))
+const runChanges = (s: Session, run: Scope, gh = s.gh) =>
+  readOnce(s, run.key, () => readRange(gh, s.ref.repo, run.base, run.head).then((changes) => ({ changes })))
 /** What the diff shows changed: a run of commits, or all the changes (null). */
 const shownChanges = (s: Session, subject: Subject, run: Scope | null) =>
   run ? runChanges(s, run) : allChanges(s, headsOf(subject))
@@ -596,8 +608,8 @@ const firstsOf = (s: Session, found: Changes, head: string) =>
     : toFiles(s, found, head).flatMap((file) => (file.oldAt && !s.versions.has(file.oldAt) ? [file.oldAt] : []))
 
 /** Reads files' versions without their texts. */
-async function readFirsts(s: Session, at: string[]) {
-  const versions = at.length ? await readVersions(s.gh, s.ref.repo, at) : new Map<string, string>()
+async function readFirsts(s: Session, at: string[], gh = s.gh) {
+  const versions = at.length ? await readVersions(gh, s.ref.repo, at) : new Map<string, string>()
   for (const [each, version] of versions) s.versions.set(each, version)
   return versions
 }
@@ -676,6 +688,8 @@ const current = <T>(read: (s: Session) => T, otherwise: T) =>
 /** The open pull request, or the two branches compared: what the diff, the commits and the checks are of. */
 export const subject = current((s) => (s.subject === 'failed' ? null : s.subject), null)
 export const pull = computed(() => (subject.value && isPull(subject.value) ? subject.value : null))
+/** The stack the page shows: the pull request's, or while it's read, the one the page before showed it in. */
+export const pageStack = computed(() => (pull.value ? pull.value.stack : (session.value?.stack ?? null)))
 export const comparison = computed(() => (subject.value && !isPull(subject.value) ? subject.value : null))
 
 /**
@@ -686,7 +700,7 @@ export const comparison = computed(() => (subject.value && !isPull(subject.value
 export const pageParts = computed<readonly PullPart[]>(() => {
   if (openCompare.value) return PULL_PARTS.filter((part) => part !== 'conversation' && part !== 'stack')
   const ref = openPull.value
-  const stacked = pull.value ? !!pull.value.stack : !!ref && (!!listCopy(ref)?.stack || pullPart.value === 'stack')
+  const stacked = !!pageStack.value || (!pull.value && !!ref && (!!listCopy(ref)?.stack || pullPart.value === 'stack'))
   return stacked ? PULL_PARTS : PULL_PARTS.filter((part) => part !== 'stack')
 })
 export const problem = current((s) => s.problem, null)
@@ -849,19 +863,6 @@ export function showCommits(from: number, to = from) {
 }
 export function showAllChanges() {
   pullScope.value = null
-}
-
-/** The commits `[` and `]` show: the one before or after those shown, alone. From all the changes, the first. */
-export const commitSteps = computed(() => {
-  const count = subject.value?.commits.length ?? 0
-  const shown = scope.value
-  const previous = shown ? shown.from - 1 : -1
-  const next = shown ? shown.to + 1 : 0
-  return { previous: previous >= 0 ? previous : null, next: next < count ? next : null }
-})
-export function stepCommits(by: -1 | 1) {
-  const to = by === 1 ? commitSteps.value.next : commitSteps.value.previous
-  if (to !== null) showCommits(to)
 }
 
 /** The files the diff can show: the pull request's, or those the commits shown changed. */
@@ -1249,7 +1250,9 @@ function tickIn(s: Session, run: Scope | null, picked: PullFile[], on: boolean) 
   }
 }
 
-/** Whether a commit's tick from the commits list waits on reading what it changed. */
+/** How a commit's tick shows: as the reader asked while its tick is on its way, and viewed or not after. */
+export const commitTicked = (oid: string) => session.value?.ticking.get(oid) ?? viewedWhole.value.commits.has(oid)
+/** Whether a commit's tick from the commits list is on its way. */
 export const commitBusy = (oid: string) => !!session.value?.ticking.has(oid)
 /** Whether a commit takes a tick from the commits list: not one with no parent, nor one GitHub listed only some files of. */
 export function commitTickable(oid: string) {
@@ -1258,31 +1261,36 @@ export function commitTickable(oid: string) {
 }
 
 /**
- * Reads what ticking a commit from the commits list needs, without showing it: what it changed and its files' first
- * versions. Gives back its tick, which does what the commit's tick showed as it was asked for: marks its files viewed,
- * or unmarks them if it showed the commit viewed whole. Null for a commit that takes none, for one GitHub couldn't give
- * all that, as a tick on only some of its files would read as done, or once another pull request opens.
+ * Ticks a commit from the commits list as its tick showed when clicked: marks its files viewed, or unmarks them if it
+ * showed the commit viewed whole. It first reads, ahead of the page's other reads, what the commit changed and its
+ * files' first versions; meanwhile its tick shows as the reader asked. `apply` makes the change, as the diff wants it
+ * made. False when GitHub couldn't give all that, and nothing changed: a tick on only some of its files would read as
+ * done.
  */
-export async function commitTick(oid: string): Promise<(() => void) | null> {
+export async function commitTick(oid: string, apply = (change: () => void): unknown => change()): Promise<boolean> {
   const s = session.value
   const run = commitRuns.value.get(oid)
-  if (!s || !run || s.ticking.has(oid)) return null
-  // Until what the commit changed is read, its tick shows it unviewed, though its files may be viewed in all the
-  // changes: the reader asked to mark it, whatever the read finds.
+  if (!s || !run || s.ticking.has(oid)) return true
+  // Until what the commit changed is read, it isn't viewed whole, though its files may be viewed in all the changes:
+  // the reader asked to mark it, whatever the read finds.
   const on = !viewedWhole.value.commits.has(oid)
-  s.ticking.add(oid)
+  s.ticking.set(oid, on)
   try {
-    const found = await runChanges(s, run)
-    if (!found || found.capped || session.value !== s) return null
+    const gh = s.gh.first()
+    const found = await runChanges(s, run, gh)
+    if (session.value !== s) return true
+    if (!found || found.capped) return false
     const wanted = firstsOf(s, found, run.head)
-    const versions = await readFirsts(s, wanted)
-    if (session.value !== s || wanted.some((at) => !versions.has(at))) return null
+    const versions = await readFirsts(s, wanted, gh)
+    if (session.value !== s) return true
+    if (wanted.some((at) => !versions.has(at))) return false
+    await apply(() => {
+      const changed = filesOf(run)
+      if (session.value === s && Array.isArray(changed)) tickIn(s, run, changed, on)
+    })
+    return true
   } finally {
     s.ticking.delete(oid)
-  }
-  return () => {
-    const changed = filesOf(run)
-    if (session.value === s && Array.isArray(changed)) tickIn(s, run, changed, on)
   }
 }
 

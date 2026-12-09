@@ -16,7 +16,7 @@ import TimeAgo from '@/components/TimeAgo.vue'
 import { headLabel } from '@/lib/pull'
 import { formatHash, formatNumber } from '@/locale'
 import { pull } from '@/stores/pull'
-import { layerBelow, showLayer } from '@/stores/stack'
+import { layerBelow, layerLink, showLayer } from '@/stores/stack'
 
 const { t } = useI18n()
 
@@ -25,7 +25,6 @@ const standing = computed(() => ({ look: PULL_LOOKS[state.value], text: t(`pull.
 const head = computed(() => pull.value && headLabel(pull.value))
 const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pull.value?.post.author) ?? null)
 
-// The layer below opens here; with a key held, or the middle button, on GitHub.
 function openBelow(event: MouseEvent) {
   if (layerBelow.value && opensHere(event)) showLayer(layerBelow.value)
 }
@@ -51,7 +50,7 @@ function openBelow(event: MouseEvent) {
           <template #base
             ><a
               v-if="layerBelow"
-              :href="layerBelow.url"
+              :href="layerLink(layerBelow)"
               class="me-1 rounded-sm font-mono text-[12px] text-primary focus-ring hover:underline"
               dir="ltr"
               :aria-label="t('pull.stack.under', { n: formatHash(layerBelow.ref.number) })"

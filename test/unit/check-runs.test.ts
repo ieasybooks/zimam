@@ -19,6 +19,15 @@ vi.mock('@/components/CheckRow.vue', async () => {
   }
 })
 
+// The pull request's page, at its checks.
+const { showPlace } = vi.hoisted(() => ({ showPlace: vi.fn() }))
+vi.mock('@/stores/view', () => ({
+  itemPlace: (item: { kind: string }, part: string) =>
+    item.kind === 'pr' ? { page: 'pull', ref: { repo: 'acme/web', number: 1 }, part, run: null } : null,
+  placeLink: ({ part }: { part: string }) => `/acme/web/pull/1/${part}`,
+  showPlace,
+}))
+
 // GitHub's answers about the checks, each held until a test lets it go.
 const answers = vi.hoisted(
   () => [] as { item: { checks: string | null }; answer: (runs: unknown) => void; fail: () => void }[],
@@ -30,7 +39,6 @@ vi.mock('@/stores/data', async () => {
   sync.status = vue.shallowRef(vue.reactive({ syncedAt: null as number | null }))
   return {
     status: sync.status,
-    checksPage: (item: { url: string }) => `${item.url}/checks`,
     checkRuns: (item: { checks: string | null }) =>
       new Promise((resolve, reject) =>
         answers.push({ item: { checks: item.checks }, answer: resolve, fail: () => reject(new Error('network')) }),
@@ -86,6 +94,35 @@ afterEach(() => vi.restoreAllMocks())
 enableAutoUnmount(afterEach)
 
 describe('the checks popover', () => {
+  it('leads to the checks on the pull request’s page in Zimam, in place or, with a key held, in a new tab', async () => {
+    const popover = mount(CheckRuns, { props: { item: pull('failure') }, global: { plugins: [i18n] } })
+    answers[0].answer(runs('failure'))
+    await flushPromises()
+    const link = popover.get('a[href="/acme/web/pull/1/checks"]')
+    expect(link.attributes('target')).toBeUndefined()
+    await link.trigger('click', { metaKey: true })
+    expect(showPlace).not.toHaveBeenCalled()
+    await link.trigger('click')
+    expect(showPlace).toHaveBeenCalledWith({
+      page: 'pull',
+      ref: { repo: 'acme/web', number: 1 },
+      part: 'checks',
+      run: null,
+    })
+    popover.unmount()
+  })
+
+  it('leads nowhere while the page isn’t known, as before its repository loads', async () => {
+    const popover = mount(CheckRuns, {
+      props: { item: { ...pull('failure'), kind: 'issue' } },
+      global: { plugins: [i18n] },
+    })
+    answers[0].answer(runs('failure'))
+    await flushPromises()
+    expect(popover.find('a').exists()).toBe(false)
+    popover.unmount()
+  })
+
   it('reads the checks again when they change while it is open, keeping the last answer only', async () => {
     const popover = mount(CheckRuns, { props: { item: pull('pending') }, global: { plugins: [i18n] } })
     answers[0].answer(runs('pending'))

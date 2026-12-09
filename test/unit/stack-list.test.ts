@@ -32,6 +32,7 @@ vi.mock('@/stores/stack', () => ({
   progress: ref(new Map()),
   showLayer: () => {},
   viewedIn: () => null,
+  layerLink: (each: Layer) => `/${each.ref.repo}/pull/${each.ref.number}/stack`,
 }))
 
 const { default: StackList } = await import('@/components/pull/StackList.vue')
@@ -69,6 +70,12 @@ describe('the stack part', () => {
       'Layer 1',
       'Layer 2',
       'Layer 3',
+    ])
+    // Each layer is a link to its page in Zimam, which a new tab opens too.
+    expect(rows.slice(1).map((row) => row.find('a').attributes('href'))).toEqual([
+      '/o/r/pull/11/stack',
+      '/o/r/pull/12/stack',
+      '/o/r/pull/13/stack',
     ])
     // The rail runs from the base down to the top layer's node, and no further.
     const rails = rows.slice(1).map((row) => row.find('[aria-hidden] > span').classes())

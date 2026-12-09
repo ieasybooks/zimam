@@ -18,7 +18,7 @@ import StackList from '@/components/pull/StackList.vue'
 import type { PullPart } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { large } from '@/stores/ui'
-import { pullPart } from '@/stores/view'
+import { openSubjectKey, pullPart } from '@/stores/view'
 
 const { t } = useI18n()
 /**
@@ -34,6 +34,9 @@ const PANES: Record<PullPart, { pane: Component; scrolls: boolean; menu?: Compon
   stack: { pane: StackList, scrolls: true },
 }
 const open = computed(() => parts.value.find((each) => each.part === pullPart.value)!)
+// Each part's pane starts afresh for each pull request, but the stack's, which every layer of the stack shares: it stays
+// as it is, scrolled where it was, while another layer opens.
+const paneKey = (part: PullPart) => (part === 'stack' ? part : `${part} ${openSubjectKey.value}`)
 </script>
 
 <template>
@@ -63,7 +66,7 @@ const open = computed(() => parts.value.find((each) => each.part === pullPart.va
     <div
       v-for="each in parts"
       v-show="each.part === pullPart"
-      :key="each.part"
+      :key="paneKey(each.part)"
       class="enter absolute inset-0"
       :class="PANES[each.part].scrolls && 'overflow-y-auto'"
     >

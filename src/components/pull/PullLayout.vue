@@ -20,10 +20,10 @@ import PartMark from '@/components/pull/PartMark.vue'
 import { fileFilter, parts, pickPart, sheetOpen, showPart, toggleColumn } from '@/components/pull/parts'
 import { foldAll } from '@/components/pull/tree'
 import { formatNumber, sides } from '@/locale'
-import { onlyArea, showAllChanges, stepCommits } from '@/stores/pull'
-import { stepLayer } from '@/stores/stack'
+import { onlyArea, showAllChanges } from '@/stores/pull'
+import { stepCommits, stepLayer } from '@/stores/stack'
 import { large } from '@/stores/ui'
-import { pullPart } from '@/stores/view'
+import { openSubjectKey, pullPart } from '@/stores/view'
 
 const { t } = useI18n()
 useKeys({
@@ -133,7 +133,7 @@ watchPostEffect(() => {
         </PartColumn>
       </aside>
       <ColumnEdge v-if="large" />
-      <FilesView class="min-w-0 flex-1" />
+      <FilesView :key="openSubjectKey ?? ''" class="min-w-0 flex-1" />
     </div>
 
     <nav

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import { parseLink, type Place } from '@/lib/refs'
 import { ownBranches } from '@/stores/branches'
 import { repos } from '@/stores/data'
 import {
@@ -17,7 +18,8 @@ import {
   openIssue,
   openPull,
   page,
-  pasteCompare,
+  pasteLink,
+  placeLink,
   pullPart,
   pullScope,
   resetFilters,
@@ -154,6 +156,23 @@ describe('the open issue', () => {
     expect(openIssue.value).toBeNull()
   })
 
+  it('opens at GitHub’s address of the issue, and names it the list’s way', async () => {
+    history.replaceState(null, '', '/acme/web/issues/12')
+    vi.resetModules()
+    const loaded = await import('@/stores/view')
+    expect([loaded.page.value, loaded.openIssue.value]).toEqual(['items', WEB])
+    expect(location.pathname + location.search).toBe('/?issue=acme%2Fweb%2312')
+    history.replaceState(null, '', '/')
+  })
+
+  it('opens from a pasted link to it, GitHub’s or Zimam’s, from any page', () => {
+    for (const link of ['https://github.com/acme/web/issues/12', `${location.origin}/?w=ws1&issue=acme%2Fweb%2312`]) {
+      go('repos')
+      expect(paste(link)).toBe(true)
+      expect([page.value, openIssue.value]).toEqual(['items', WEB])
+    }
+  })
+
   it('opens the issue an address names, and ignores one it names badly', () => {
     history.pushState(null, '', '/?issue=acme%2Fweb%2312')
     dispatchEvent(new PopStateEvent('popstate'))
@@ -169,7 +188,7 @@ describe('the open issue', () => {
 function paste(text: string) {
   const event = new Event('paste', { cancelable: true }) as ClipboardEvent
   Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } })
-  pasteCompare(event)
+  pasteLink(event)
   return event.defaultPrevented
 }
 
@@ -245,7 +264,7 @@ describe('two branches compared', () => {
     pullScope.value = { before: null, last: 'abc1234' }
     await nextTick()
     showItems({})
-    showCompare(BRANCHES, { part: 'checks', run: null })
+    showCompare(BRANCHES, 'checks')
     await nextTick()
     await back()
     await back()
@@ -288,6 +307,18 @@ describe('two branches compared', () => {
       await left
       expect(location.pathname + location.search).toBe(href)
     }
+  })
+
+  it('give way to a pull request a pasted link names, at the part and the commits it names', () => {
+    showCompare(BRANCHES)
+    expect(paste('https://github.com/acme/web/pull/7/changes/abc1234..def5678')).toBe(true)
+    expect([page.value, openPull.value, pullPart.value, pullScope.value]).toEqual([
+      'pull',
+      { repo: 'acme/web', number: 7 },
+      'files',
+      { before: 'abc1234', last: 'def5678' },
+    ])
+    expect(location.pathname).toBe('/acme/web/pull/7/files/abc1234..def5678')
   })
 
   it('open from a pasted compare link, leaving any other text to the search', () => {
@@ -342,5 +373,16 @@ describe('the reader’s branches in the list', () => {
     expect(wasClosed(fix, closedLast.value!)).toBe(true)
     expect(wasClosed(feat, closedLast.value!)).toBe(false)
     ownBranches.value = []
+  })
+})
+
+describe('a page’s address in a link', () => {
+  it('reads back as the same page, whatever its kind', () => {
+    const places: Place[] = [
+      { page: 'pull', ref: { repo: 'acme/web', number: 7 }, part: 'commits', run: { before: null, last: 'abc1234' } },
+      { page: 'issue', issue: WEB },
+      { page: 'compare', compare: { repo: 'acme/web', base: 'main', head: 'feat/x' }, part: 'checks', run: null },
+    ]
+    for (const place of places) expect(parseLink(new URL(placeLink(place), location.origin).href)).toEqual(place)
   })
 })
