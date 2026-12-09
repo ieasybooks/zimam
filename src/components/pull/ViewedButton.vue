@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The Viewed button of a file, or of a diff area's files all at once.
+// The Viewed button of a file, or of many all at once: a diff area's, or all the diff shows.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'

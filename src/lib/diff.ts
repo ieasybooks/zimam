@@ -250,8 +250,38 @@ export function diffFiles({ old, new: next, ignoreSpace = false, visited }: Diff
   return { lines, changes, additions, deletions, rewritten, ignoreSpace }
 }
 
-/** A run of lines shown, or a run of unchanged ones folded away. */
-export type Block = { kind: 'lines'; from: number; to: number } | { kind: 'gap'; from: number; to: number }
+/** A run of unchanged lines the diff folds away till some are unfolded by hand, and how many are. */
+export interface Fold {
+  from: number
+  to: number
+  shown: number
+}
+
+/**
+ * A run of lines still folded away, its bar's place in the file, and on the bar of a fold, the fold, to fold back its
+ * lines shown by hand. A fold shown whole keeps its bar, a gap of no lines at its top.
+ */
+export interface Gap {
+  from: number
+  to: number
+  /** Whether it starts or ends the file. */
+  first: boolean
+  last: boolean
+  /** The same for a fold's bar as its lines show and fold back, and unlike any other bar's. */
+  id: number
+  fold?: Fold
+}
+
+/** A run of lines shown, or a gap. */
+export type Block = { kind: 'lines'; from: number; to: number } | ({ kind: 'gap' } & Gap)
+
+function* runs(of: Uint8Array, from: number, to: number) {
+  while (from < to) {
+    const start = from
+    while (from < to && of[from] === of[start]) from++
+    yield { from: start, to: from, set: of[start] === 1 }
+  }
+}
 
 /**
  * Which lines show: every change and every anchor, like a thread's line, with `context` lines around it, and the lines
@@ -263,30 +293,43 @@ export function visibleBlocks(
   { anchors = [], open = [] }: { anchors?: Iterable<number>; open?: Iterable<number> },
 ): Block[] {
   const total = diff.lines.length
-  const shown = new Uint8Array(total)
+  const kept = new Uint8Array(total)
   const around = (index: number) => {
-    for (let n = Math.max(0, index - context); n <= Math.min(total - 1, index + context); n++) shown[n] = 1
+    for (let n = Math.max(0, index - context); n <= Math.min(total - 1, index + context); n++) kept[n] = 1
   }
   for (let index = 0; index < total; index++) if (diff.lines[index].kind !== 'same') around(index)
   for (const index of anchors) around(index)
-  for (const index of open) if (index < total) shown[index] = 1
+  const opened = new Uint8Array(total)
+  for (const index of open) if (index < total) opened[index] = 1
+
   const blocks: Block[] = []
-  let index = 0
-  while (index < total) {
-    const kind = shown[index] ? 'lines' : 'gap'
-    const from = index
-    while (index < total && (shown[index] ? 'lines' : 'gap') === kind) index++
-    blocks.push({ kind, from, to: index })
+  const show = (from: number, to: number) => {
+    const last = blocks.at(-1)
+    if (last?.kind === 'lines' && last.to === from) last.to = to
+    else blocks.push({ kind: 'lines', from, to })
+  }
+  const gap = (from: number, to: number, fold: Fold | undefined) =>
+    blocks.push({ kind: 'gap', from, to, first: from === 0, last: to === total, id: fold?.from ?? from, fold })
+  for (const run of runs(kept, 0, total)) {
+    if (run.set) {
+      show(run.from, run.to)
+      continue
+    }
+    const { from, to } = run
+    let fold: Fold | undefined = { from, to, shown: opened.subarray(from, to).reduce((sum, bit) => sum + bit, 0) }
+    if (fold.shown === to - from) {
+      gap(from, from, fold)
+      fold = undefined
+    }
+    for (const part of runs(opened, from, to)) {
+      if (part.set) show(part.from, part.to)
+      else {
+        gap(part.from, part.to, fold)
+        fold = undefined
+      }
+    }
   }
   return blocks
-}
-
-/** A run of folded lines, and whether it's the file's first or last block. */
-export interface Gap {
-  from: number
-  to: number
-  first: boolean
-  last: boolean
 }
 
 /** How many folded lines an arrow shows at a time. */

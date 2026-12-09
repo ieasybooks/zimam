@@ -8,7 +8,8 @@ import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { easeOut } from '@/components/motion'
-import { scroller, scrolledBySelf } from '@/components/pull/navigation'
+import { scrolledBySelf } from '@/components/pull/navigation'
+import { scroller } from '@/components/pull/scroller'
 import StatePill from '@/components/pull/StatePill.vue'
 
 /** `state`: how the page's state looks, and its words, which the thin row shows as an icon. */

@@ -70,7 +70,7 @@ const gap = (
   last: boolean,
   { heading = '', ...options }: { attachTo?: HTMLElement; heading?: string } = {},
 ) => {
-  const row: Row = { kind: 'gap', key: 'g10', from: 10, to: 10 + GAP_STEP * 3, first, last, heading }
+  const row: Row = { kind: 'gap', key: 'g10', from: 10, to: 10 + GAP_STEP * 3, first, last, id: 10, heading }
   return mount(DiffRows, {
     props: { rows: [row], mode: 'unified', wrap: false, old: null, new: null },
     global: { plugins: [i18n] },

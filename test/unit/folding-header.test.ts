@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
-import { reveal, scroller } from '@/components/pull/navigation'
+import { reveal } from '@/components/pull/navigation'
+import { scroller } from '@/components/pull/scroller'
 import { i18n } from '@/locale'
 
 // jsdom has no media queries, no sizes to watch, and no `inert` to say whether the attribute is there, as a browser's

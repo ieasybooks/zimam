@@ -2,7 +2,7 @@
 // One changed file, diffed by Zimam from its two whole texts, with its review threads under their lines.
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
@@ -12,15 +12,17 @@ import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
+import { useGaps } from '@/components/pull/gaps'
 import { FILE_LOOKS } from '@/components/pull/looks'
-import { asked, foldInPlace, reveal, scroller, showEnd, showFile } from '@/components/pull/navigation'
+import { asked, foldInPlace, reveal, showEnd, showFile } from '@/components/pull/navigation'
+import { scroller } from '@/components/pull/scroller'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import ViewedButton from '@/components/pull/ViewedButton.vue'
 import { scrollSideways } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
-import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Reveal, type SplitRow } from '@/lib/diff'
+import { splitRows, type FileDiff, type SplitRow } from '@/lib/diff'
 import { headingsOf } from '@/lib/headings'
 import { tokenize, type Token } from '@/lib/highlight'
 import { languageOf } from '@/lib/languages'
@@ -177,19 +179,8 @@ const threadsAt = computed(() => {
   return map
 })
 
-// --- Folding unchanged lines ---
-const CONTEXT = 3
-// Unfolded by hand, by line index. Another diff of the file (whitespace on or off) numbers its lines anew.
-const opened = reactive(new Set<number>())
-watch(ready, () => opened.clear())
-// A thread's line shows with the lines around it, as a change does.
-const blocks = computed(() =>
-  ready.value ? visibleBlocks(ready.value, CONTEXT, { anchors: threadsAt.value.keys(), open: opened }) : [],
-)
-function expand(gap: Gap, which: Reveal) {
-  const { from, to } = revealed(gap, which)
-  for (let index = from; index < to; index++) opened.add(index)
-}
+// --- Folding unchanged lines: a thread's line shows with the lines around it, as a change does ---
+const { blocks, expand, foldBack } = useGaps(ready, () => threadsAt.value.keys())
 
 // What the lines below each bar are in. By the path alone, as the file's object is made anew whenever more is learned
 // about it.
@@ -314,18 +305,9 @@ function unifiedCells(at: number): Cell[] {
 const rows = computed<Row[]>(() => {
   if (!ready.value) return []
   const out: Row[] = []
-  const list = blocks.value
-  list.forEach((block, position) => {
+  blocks.value.forEach((block) => {
     if (block.kind === 'gap') {
-      out.push({
-        kind: 'gap',
-        key: `g${block.from}`,
-        from: block.from,
-        to: block.to,
-        first: position === 0,
-        last: position === list.length - 1,
-        heading: headings.value(block.to),
-      })
+      out.push({ ...block, key: `g${block.id}`, heading: headings.value(block.to) })
       return
     }
     if (mode.value === 'split') {
@@ -587,6 +569,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
             :old="oldTokens"
             :new="newTokens"
             @expand="expand"
+            @fold="foldBack"
             @jump="showEnd"
           />
         </div>

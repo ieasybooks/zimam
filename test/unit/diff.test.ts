@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { arrowsOf, diffFiles, GAP_STEP, revealed, splitRows, visibleBlocks, type Line } from '@/lib/diff'
+import { arrowsOf, diffFiles, GAP_STEP, revealed, splitRows, visibleBlocks, type Block, type Line } from '@/lib/diff'
 
 const kinds = (lines: Line[]) => lines.map((line) => `${line.kind[0]}${line.old ?? ''}:${line.new ?? ''}`)
 
@@ -97,15 +97,29 @@ describe('diffFiles', () => {
   })
 })
 
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => from + index)
+// Blocks as [from, to], and a gap's bar too: its id, and its fold where it has one.
+const shape = (blocks: Block[]) =>
+  blocks.map((block) =>
+    block.kind === 'gap'
+      ? [block.from, block.to, block.id, ...(block.fold ? [block.fold] : [])]
+      : [block.from, block.to],
+  )
+
 describe('visibleBlocks', () => {
   const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`)
   const diff = diffFiles({ old: lines.join('\n'), new: lines.with(10, 'changed').join('\n') })
 
-  it('shows each change with the lines around it, and folds the rest', () => {
-    expect(visibleBlocks(diff, 2, {}).map((block) => [block.kind, block.from, block.to])).toEqual([
-      ['gap', 0, 8],
-      ['lines', 8, 14],
-      ['gap', 14, 21],
+  it('shows each change with the lines around it, and folds the rest, each fold with its bar', () => {
+    const blocks = visibleBlocks(diff, 2, {})
+    expect(shape(blocks)).toEqual([
+      [0, 8, 0, { from: 0, to: 8, shown: 0 }],
+      [8, 14],
+      [14, 21, 14, { from: 14, to: 21, shown: 0 }],
+    ])
+    expect(blocks.flatMap((block) => (block.kind === 'gap' ? [[block.first, block.last]] : []))).toEqual([
+      [true, false],
+      [false, true],
     ])
   })
 
@@ -117,10 +131,37 @@ describe('visibleBlocks', () => {
       [19, 20],
     ])
   })
+
+  it("keeps a fold's bar, with how many of its lines show, as they show from either end and fold back", () => {
+    expect(shape(visibleBlocks(diff, 2, { open: [...range(14, 17), 20] }))).toEqual([
+      [0, 8, 0, { from: 0, to: 8, shown: 0 }],
+      [8, 17],
+      [17, 20, 14, { from: 14, to: 21, shown: 4 }],
+      [20, 21],
+    ])
+  })
+
+  it('keeps the bar of a fold shown whole, a gap of no lines at its top', () => {
+    expect(shape(visibleBlocks(diff, 2, { open: range(0, 8) }))).toEqual([
+      [0, 0, 0, { from: 0, to: 8, shown: 8 }],
+      [0, 14],
+      [14, 21, 14, { from: 14, to: 21, shown: 0 }],
+    ])
+  })
+
+  it('gives a fold to its first gap alone, should lines in its middle show', () => {
+    expect(shape(visibleBlocks(diff, 2, { open: [17] }))).toEqual([
+      [0, 8, 0, { from: 0, to: 8, shown: 0 }],
+      [8, 14],
+      [14, 17, 14, { from: 14, to: 21, shown: 1 }],
+      [17, 18],
+      [18, 21, 18],
+    ])
+  })
 })
 
 describe('a gap of folded lines', () => {
-  const gap = { from: 10, to: 10 + GAP_STEP * 3, first: false, last: false }
+  const gap = { from: 10, to: 10 + GAP_STEP * 3, first: false, last: false, id: 10 }
 
   it('shows a step of lines below the change above it, a step above the change below it, or all', () => {
     expect(revealed(gap, 'below')).toEqual({ from: 10, to: 10 + GAP_STEP })

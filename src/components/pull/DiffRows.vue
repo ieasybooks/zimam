@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Gap, Line, Reveal } from '@/lib/diff'
+import type { Fold, Gap, Line, Reveal } from '@/lib/diff'
 import type { MoveEnd, MoveMark } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 
@@ -44,7 +44,11 @@ const props = defineProps<{
   old: Token[][] | null
   new: Token[][] | null
 }>()
-const emit = defineEmits<{ expand: [gap: Gap, reveal: Reveal]; jump: [end: MoveEnd] }>()
+const emit = defineEmits<{
+  expand: [gap: Gap, reveal: Reveal]
+  fold: [fold: Fold]
+  jump: [end: MoveEnd]
+}>()
 const { t } = useI18n()
 
 // A move's label names its other end: lines in this file, or a place in another. A move spans 2 lines or more.
@@ -71,6 +75,7 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
       :heading="row.heading"
       :sticky="!wrap && mode === 'unified'"
       @expand="(reveal) => emit('expand', row, reveal)"
+      @fold="(fold) => emit('fold', fold)"
     />
 
     <template v-else>
