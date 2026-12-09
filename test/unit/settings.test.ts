@@ -187,6 +187,42 @@ describe('settings at load', () => {
   })
 })
 
+// Three workspaces: one of another account, and two that bring acme/web.
+const withThree = (active: string) => ({
+  version: 2,
+  activeWorkspaceId: active,
+  workspaces: [
+    { ...workspace('nuxt'), sources: [{ kind: 'org', name: 'nuxt' }] },
+    { ...workspace('acme'), sources: [{ kind: 'org', name: 'acme' }] },
+    { ...workspace('web'), sources: [{ kind: 'repo', name: 'acme/web' }] },
+  ],
+})
+
+// The workspace a load at an address picks, with another open.
+async function pickedAt(address: string, active: string) {
+  localStorage.setItem('zimam:settings', JSON.stringify(withThree(active)))
+  history.replaceState(null, '', address)
+  vi.resetModules()
+  const { settings: loaded } = await import('@/stores/settings')
+  history.replaceState(null, '', '/')
+  return loaded.activeWorkspaceId
+}
+
+describe('the workspace an address picks', () => {
+  it('brings the repository of a pull request, an issue or two branches compared GitHub’s address names', async () => {
+    for (const path of ['/acme/web/pull/7/files', '/acme/web/issues/12', '/acme/web/compare/main...feat'])
+      expect([path, await pickedAt(path, 'nuxt')]).toEqual([path, 'acme'])
+    expect(await pickedAt('/', 'nuxt')).toBe('nuxt')
+  })
+
+  it('keeps the one open when it brings the repository, and the one named when this browser has it', async () => {
+    expect(await pickedAt('/acme/web/pull/7', 'web')).toBe('web')
+    expect(await pickedAt('/acme/web/pull/7?w=nuxt', 'web')).toBe('nuxt')
+    // Another browser's workspace, as in a link someone sent.
+    expect(await pickedAt('/acme/web/pull/7?w=theirs', 'nuxt')).toBe('acme')
+  })
+})
+
 // A workspace as stored, with nothing in it yet.
 const workspace = (id: string) => ({ id, name: id, token: '', sources: [], views: [], pinned: [] })
 
