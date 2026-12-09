@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { GitHub } from '@/lib/github'
-import { checkRuns, checksPage, client, repos } from '@/stores/data'
+import { checkRuns, client, repos } from '@/stores/data'
 import type { BranchItem, Item, Repo } from '@/types'
 
 // Which checks were read: a pull request's, by its id, or a commit's, by its repository and id.
@@ -27,7 +27,5 @@ describe('the checks a row opens', () => {
     await checkRuns(pull)
     await checkRuns(branch)
     expect(read).toEqual(['pull P1', 'commit acme/web@c1'])
-    expect(checksPage(pull)).toBe('https://github.com/acme/web/pull/1/checks')
-    expect(checksPage(branch)).toBe('https://github.com/acme/web/commit/c1/checks')
   })
 })

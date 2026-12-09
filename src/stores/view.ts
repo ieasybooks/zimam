@@ -8,6 +8,7 @@ import {
   formatRef,
   isComplete,
   ISSUE_PARAM,
+  issuePath,
   namesRun,
   parseLink,
   pullPath,
@@ -172,6 +173,26 @@ export function pasteLink(event: ClipboardEvent) {
   if (!place) return
   event.preventDefault()
   showPlace(place)
+}
+
+/**
+ * Zimam's page for a listed item, on a part: a pull request's, a branch compared with its repository's default branch,
+ * or an issue beside the list. Null while its repository isn't loaded.
+ */
+export function itemPlace(item: ListItem, part: PullPart = 'files'): Place | null {
+  const branches = itemBranches(item)
+  if (branches) return { page: 'compare', compare: branches, part, run: null }
+  const where = itemRef(item)
+  if (!where) return null
+  return item.kind === 'pr' ? { page: 'pull', ref: where, part, run: null } : { page: 'issue', issue: where }
+}
+
+/** A page's address in a link, in the workspace. An issue's is GitHub's, which opens it beside the list. */
+export function placeLink(place: Place): string {
+  const ws = activeWorkspace.value?.id
+  if (place.page === 'pull') return pullLink(place, ws)
+  if (place.page === 'compare') return compareLink(place.compare, place, ws)
+  return `${issuePath(place.issue)}${address(ws, '')}`
 }
 
 /** Opens a page of Zimam's a link names. An issue opens beside the list, from any page. */

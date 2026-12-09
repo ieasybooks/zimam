@@ -4,14 +4,14 @@ import { computed, ref, shallowReactive, watch } from 'vue'
 import { blobAt, readTexts, readVersions } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
-import { sameRef, subjectKey } from '@/lib/refs'
+import { sameRef, subjectKey, type Place } from '@/lib/refs'
 import { baseLayer, isOpen, type Layer } from '@/lib/stack'
 import { BASE, readTicked, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
 import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
 import { generatedIn } from './rules'
-import { pullPart, showPull } from './view'
+import { placeLink, pullPart, showPlace } from './view'
 
 /**
  * The open pull request's stack, as its page read it: the page reads itself again when the list hears news of any of
@@ -30,9 +30,15 @@ export const layerBelow = computed(() =>
   openStack.value && openLayer.value ? baseLayer(openStack.value, openLayer.value) : null,
 )
 
+// A layer's page, on the part that's open.
+const layerPlace = (layer: Layer): Place => ({ page: 'pull', ref: layer.ref, part: pullPart.value, run: null })
+
+/** A layer's address, for a link to it. */
+export const layerLink = (layer: Layer) => placeLink(layerPlace(layer))
+
 /** Opens another layer of the stack, on the part that's open. */
 export function showLayer(layer: Layer) {
-  if (layer !== openLayer.value) showPull(layer.ref, pullPart.value)
+  if (layer !== openLayer.value) showPlace(layerPlace(layer))
 }
 
 /** Opens the layer below the open one, or above it: false at either end. */

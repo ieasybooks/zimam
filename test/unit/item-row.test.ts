@@ -99,3 +99,50 @@ describe("a pull request's row in a stack", () => {
     expect(filters).toMatchObject({ stack: [stackValue('acme/web', 9)], sort: 'stack', state: [], status: [], q: '' })
   })
 })
+
+// An issue and a branch in the same repository as the layers.
+const issue = (): Item => ({ ...layer(1), id: 'I1', kind: 'issue', stack: undefined })
+const branch = () =>
+  ({
+    ...layer(1),
+    id: 'b',
+    kind: 'branch',
+    branch: 'feat',
+    head: 'c1',
+    number: null,
+    stack: undefined,
+  }) as unknown as Item
+
+describe('a row’s link', () => {
+  it('leads to its page in Zimam: a pull request’s files, an issue beside the list, a branch compared', () => {
+    repos.value = new Map([['R1', { id: 'R1', fullName: 'acme/web', isArchived: false } as Repo]])
+    expect(
+      row({ ...layer(1), stack: undefined })
+        .get('a[data-row]')
+        .attributes('href'),
+    ).toBe('/acme/web/pull/11/files')
+    expect(row(issue()).get('a[data-row]').attributes('href')).toBe('/acme/web/issues/11')
+    expect(row(branch()).get('a[data-row]').attributes('href')).toBe('/acme/web/compare/feat')
+  })
+
+  it('opens it in place on a click, and in a new tab with a key held, on its title or anywhere on the row', async () => {
+    repos.value = new Map([['R1', { id: 'R1', fullName: 'acme/web', isArchived: false } as Repo]])
+    const shown = row(issue())
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+    await shown.trigger('click', { metaKey: true })
+    expect(opened).toHaveBeenCalledWith('/acme/web/issues/11', '_blank', 'noopener')
+    const title = shown.get('a[data-row]')
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true })
+    title.element.dispatchEvent(plain)
+    expect(plain.defaultPrevented).toBe(true)
+    expect(location.search).toBe('?issue=acme%2Fweb%2311')
+    opened.mockRestore()
+    history.replaceState(null, '', '/')
+  })
+
+  it('leads to GitHub while its repository isn’t loaded, in a tab of its own', () => {
+    repos.value = new Map()
+    const link = row({ ...layer(1), url: 'https://github.com/acme/web/pull/11', stack: undefined }).get('a[data-row]')
+    expect(link.attributes()).toMatchObject({ href: 'https://github.com/acme/web/pull/11', target: '_blank' })
+  })
+})

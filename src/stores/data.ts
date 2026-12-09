@@ -6,7 +6,7 @@ import { stackValue, type Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
 import { readPostHtml } from '@/lib/posts'
-import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
+import type { CompareAddress, IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
 import { noOne, type Item, type ListItem, type Me, type Repo, type StackPlace, type Workspace } from '@/types'
@@ -235,13 +235,6 @@ export const checkRuns = (item: ListItem): Promise<CheckRuns> =>
     if (!repo) throw new Error('No repository')
     return readCommitRuns(gitHub(), repo.fullName, item.head)
   })
-
-/** Where GitHub shows those checks: the pull request's checks tab, or the commit's. */
-export function checksPage(item: ListItem): string {
-  if (item.kind !== 'branch') return `${item.url}/checks`
-  const repo = repos.value.get(item.repoId)
-  return repo ? `${repoCommitUrl(repo.fullName, item.head)}/checks` : item.url
-}
 
 /** An issue and its first comments, read from GitHub with the open workspace's token when it's opened. */
 export const issueThread = (issue: IssueRef, version?: string): Promise<Thread> =>

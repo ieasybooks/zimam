@@ -77,13 +77,16 @@ vi.mock('@/stores/rules', async () => {
 vi.mock('@/stores/view', async () => {
   const { ref } = await import('vue')
   const pullPart = ref('stack')
+  type Opened = { ref: { repo: string; number: number }; part: string }
   return {
     pullPart,
-    showPull: (opened: { number: number }, part: string) => fake.opened.push({ number: opened.number, part }),
+    placeLink: (opened: Opened) => `/${opened.ref.repo}/pull/${opened.ref.number}/${opened.part}`,
+    showPlace: (opened: Opened) => fake.opened.push({ number: opened.ref.number, part: opened.part }),
   }
 })
 
-const { progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } = await import('@/stores/stack')
+const { layerLink, progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } = await import('@/stores/stack')
+const { pullPart } = await import('@/stores/view')
 
 const REPO = 'acme/web'
 
@@ -503,5 +506,12 @@ describe('moving through a stack', () => {
     ])
     store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
     expect([stepLayer(-1), stepLayer(1)]).toEqual([false, false])
+  })
+
+  it('links each layer to its page in Zimam, on the part open, as stepping opens it', () => {
+    expect(layerLink(layer(2))).toBe('/acme/web/pull/12/stack')
+    pullPart.value = 'checks'
+    expect(layerLink(layer(2))).toBe('/acme/web/pull/12/checks')
+    pullPart.value = 'stack'
   })
 })

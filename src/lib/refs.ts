@@ -174,6 +174,9 @@ function parseIssue(path: string): IssueRef | null {
   return match ? { repo: match[1], number: Number(match[2]) } : null
 }
 
+/** An issue's address on Zimam's host, GitHub's: it opens beside the list. */
+export const issuePath = (issue: IssueRef) => `${BASE}/${issue.repo}/issues/${issue.number}`
+
 /** The list's address names the issue read beside it in its query, as `?issue=owner/name#number`. */
 export const ISSUE_PARAM = 'issue'
 /** The workspace's repositories, a page of their own beside the list's. */

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import { parseLink, type Place } from '@/lib/refs'
 import { ownBranches } from '@/stores/branches'
 import { repos } from '@/stores/data'
 import {
@@ -18,6 +19,7 @@ import {
   openPull,
   page,
   pasteLink,
+  placeLink,
   pullPart,
   pullScope,
   resetFilters,
@@ -371,5 +373,16 @@ describe('the reader’s branches in the list', () => {
     expect(wasClosed(fix, closedLast.value!)).toBe(true)
     expect(wasClosed(feat, closedLast.value!)).toBe(false)
     ownBranches.value = []
+  })
+})
+
+describe('a page’s address in a link', () => {
+  it('reads back as the same page, whatever its kind', () => {
+    const places: Place[] = [
+      { page: 'pull', ref: { repo: 'acme/web', number: 7 }, part: 'commits', run: { before: null, last: 'abc1234' } },
+      { page: 'issue', issue: WEB },
+      { page: 'compare', compare: { repo: 'acme/web', base: 'main', head: 'feat/x' }, part: 'checks', run: null },
+    ]
+    for (const place of places) expect(parseLink(new URL(placeLink(place), location.origin).href)).toEqual(place)
   })
 })

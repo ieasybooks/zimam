@@ -39,12 +39,13 @@ import { opensHere } from '@/components/keys'
 import { DOT } from '@/components/looks'
 import WeekBars from '@/components/WeekBars.vue'
 import { statusOf, type Filters } from '@/lib/filters'
+import type { Place } from '@/lib/refs'
 import { COUNTS, TALLIED, type RepoRow } from '@/lib/repos'
 import { formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
 import { displayRepo } from '@/stores/data'
 import { isPinned, togglePin } from '@/stores/repos'
-import { itemsLink, showCompare, showItems } from '@/stores/view'
+import { itemsLink, placeLink, showItems, showPlace } from '@/stores/view'
 
 // `wide`: whether the page is wide enough for a column each, which draws only that layout's parts. See ReposPage.
 const props = defineProps<{ row: RepoRow; wide: boolean }>()
@@ -112,14 +113,24 @@ const handle = computed(() => ({
     emit('step', by)
   },
 }))
-const compare = computed(() => ({
-  ...BUTTON,
-  icon: 'i-octicon-git-compare-16',
-  class: 'reveal',
-  'aria-label': t('compare.label', { name: repo.value.fullName }),
-  ui: { leadingIcon: 'text-muted' },
-  onClick: () => showCompare({ repo: repo.value.fullName, base: null, head: null }),
-}))
+// The page that asks which branches to compare, a link like the rest: a click with a key held opens it in a new tab.
+const compare = computed(() => {
+  const page: Place = {
+    page: 'compare',
+    compare: { repo: repo.value.fullName, base: null, head: null },
+    part: 'files',
+    run: null,
+  }
+  return {
+    ...BUTTON,
+    href: placeLink(page),
+    icon: 'i-octicon-git-compare-16',
+    class: 'reveal',
+    'aria-label': t('compare.label', { name: repo.value.fullName }),
+    ui: { leadingIcon: 'text-muted' },
+    onClick: (event: MouseEvent) => opensHere(event) && showPlace(page),
+  }
+})
 const link = computed(() => ({
   ...BUTTON,
   href: `https://github.com/${repo.value.fullName}`,

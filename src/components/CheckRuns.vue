@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CheckRow from '@/components/CheckRow.vue'
 import { runsSummary } from '@/components/checks'
+import { opensHere } from '@/components/keys'
 import type { CheckRuns } from '@/lib/checks'
 import { formatNumber } from '@/locale'
-import { checkRuns, checksPage, status } from '@/stores/data'
+import { checkRuns, status } from '@/stores/data'
+import { itemPlace, placeLink, showPlace } from '@/stores/view'
 import type { ListItem } from '@/types'
 
 const props = defineProps<{ item: ListItem }>()
@@ -59,7 +60,7 @@ watch(
 const summary = computed(() => runsSummary(answer.value?.runs ?? []))
 
 const more = computed(() => answer.value?.unread ?? 0)
-const onGitHub = computed(() => checksPage(props.item))
+const page = computed(() => itemPlace(props.item, 'checks'))
 </script>
 
 <template>
@@ -91,13 +92,12 @@ const onGitHub = computed(() => checksPage(props.item))
     <div class="flex items-center justify-between gap-3 border-t border-default px-3 py-2 text-xs">
       <span class="text-muted">{{ more > 0 ? t('checks.more', { n: formatNumber(more) }, more) : '' }}</span>
       <a
-        :href="onGitHub"
-        target="_blank"
-        rel="noopener"
-        class="inline-flex items-center gap-1 rounded-sm text-toned focus-ring transition-colors hover:text-highlighted hover:underline"
+        v-if="page"
+        :href="placeLink(page)"
+        class="rounded-sm text-toned focus-ring transition-colors hover:text-highlighted hover:underline"
+        @click="opensHere($event) && showPlace(page)"
       >
-        {{ t('checks.onGitHub') }}
-        <UIcon name="i-octicon-link-external-16" class="size-4" />
+        {{ t('checks.open') }}
       </a>
     </div>
   </div>

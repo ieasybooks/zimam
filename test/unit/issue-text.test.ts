@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The post as GitHub renders it when it's read again.
 const { postHtml } = vi.hoisted(() => ({ postHtml: vi.fn<(id: string) => Promise<string | null>>() }))
-vi.mock('@/stores/data', () => ({ postHtml }))
+vi.mock('@/stores/data', async (original) => ({ ...(await original<object>()), postHtml }))
 
 const { default: IssueText } = await import('@/components/IssueText.vue')
 const { i18n } = await import('@/locale')
@@ -405,5 +405,39 @@ describe('a video', () => {
     await text.setProps({ html: clip('fresh') })
     expect(text.find('video').element).toBe(video)
     expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresh`)
+  })
+})
+
+describe('links in the text', () => {
+  it('lead to the pull request, issue or branches they name in Zimam, and any other to its own site', async () => {
+    const { page, openIssue, openPull, openCompare, pullPart, go } = await import('@/stores/view')
+    const text = show(
+      '<p><a href="https://github.com/acme/web/pull/7">#7</a> <a href="https://github.com/acme/web/issues/5">#5</a>' +
+        ' <a href="https://github.com/acme/web/compare/main...feat">main...feat</a>' +
+        ' <a href="https://github.com/acme/web/commit/abc1234">abc1234</a></p>',
+    )
+    const [pull, issue, compare, away] = text.findAll('a')
+    expect([pull, issue, compare].map((link) => [link.attributes('href'), link.attributes('target')])).toEqual([
+      ['/acme/web/pull/7', undefined],
+      ['/acme/web/issues/5', undefined],
+      ['/acme/web/compare/main...feat', undefined],
+    ])
+    expect(away.attributes()).toMatchObject({ href: 'https://github.com/acme/web/commit/abc1234', target: '_blank' })
+
+    // A click with a key held is the browser's: it opens a new tab.
+    await pull.trigger('click', { metaKey: true })
+    expect(page.value).toBe('items')
+    await pull.trigger('click')
+    expect([page.value, openPull.value, pullPart.value]).toEqual([
+      'pull',
+      { repo: 'acme/web', number: 7 },
+      'conversation',
+    ])
+    await issue.trigger('click')
+    expect([page.value, openIssue.value]).toEqual(['items', { repo: 'acme/web', number: 5 }])
+    await compare.trigger('click')
+    expect([page.value, openCompare.value]).toEqual(['compare', { repo: 'acme/web', base: 'main', head: 'feat' }])
+    go('items')
+    history.replaceState(null, '', '/')
   })
 })

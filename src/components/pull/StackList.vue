@@ -15,7 +15,7 @@ import { MERGE_LOOKS } from '@/components/pull/looks'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
 import { mergeOf, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
-import { openLayer, openStack, progress, showLayer, viewedIn } from '@/stores/stack'
+import { layerLink, openLayer, openStack, progress, showLayer, viewedIn } from '@/stores/stack'
 
 const { t } = useI18n()
 
@@ -84,7 +84,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
           >
         </span>
         <a
-          :href="layer.url"
+          :href="layerLink(layer)"
           class="cover min-w-0 flex-1 py-3 text-start"
           :aria-current="layer === openLayer ? 'page' : undefined"
           @click="opensHere($event) && showLayer(layer)"
