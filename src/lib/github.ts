@@ -63,6 +63,8 @@ export interface GitHub {
   scopes(): string[] | null
   /** The hourly allowance as of the last answer, or null before the first and once that hour is over. */
   rate(): RateLimit | null
+  /** The same client, whose requests go ahead of those waiting for their turn: for what the reader waits on. */
+  first(): GitHub
 }
 
 export function createGitHub(token: string): GitHub {
@@ -73,26 +75,22 @@ export function createGitHub(token: string): GitHub {
   let strikes = 0
   const etags = new Map<string, string>()
   const kept = new Map<string, { etag: string; body: unknown }>()
-  const waiting: (() => void)[] = []
+  const waiting = { first: [] as (() => void)[], rest: [] as (() => void)[] }
 
-  async function slot<T>(task: () => Promise<T>): Promise<T> {
+  async function slot<T>(task: () => Promise<T>, first: boolean): Promise<T> {
     if (inFlight < MAX_IN_FLIGHT) inFlight++
-    else await new Promise<void>((resolve) => waiting.push(resolve))
+    else await new Promise<void>((resolve) => waiting[first ? 'first' : 'rest'].push(resolve))
     try {
       return await task()
     } finally {
-      const next = waiting.shift()
+      const next = waiting.first.shift() ?? waiting.rest.shift()
       if (next) next()
       else inFlight--
     }
   }
 
-  async function query<T>(text: string, variables: Record<string, unknown> = {}): Promise<T> {
-    return (await request<T>(text, variables)).data
-  }
-
-  function request<T>(text: string, variables: Record<string, unknown> = {}): Promise<Answer<T>> {
-    return slot(() => send<T>(text, variables))
+  function request<T>(text: string, variables: Record<string, unknown>, first: boolean): Promise<Answer<T>> {
+    return slot(() => send<T>(text, variables), first)
   }
 
   /**
@@ -152,7 +150,7 @@ export function createGitHub(token: string): GitHub {
     return { data, errors }
   }
 
-  async function probe(path: string): Promise<Probe> {
+  async function probe(path: string, first: boolean): Promise<Probe> {
     return slot(async () => {
       const etag = etags.get(path)
       let response: Response
@@ -182,39 +180,39 @@ export function createGitHub(token: string): GitHub {
       const limited = retryTime(response) !== null || response.headers.get('x-ratelimit-remaining') === '0'
       if ([404, 410, 422].includes(response.status) || (response.status === 403 && !limited)) return 'unsupported'
       return 'failed'
-    })
+    }, first)
   }
 
-  function rest<T>(path: string): Promise<T> {
+  function rest<T>(path: string, first: boolean): Promise<T> {
     return slot(async () => {
       const { body } = await ask(path, { headers: { Accept: 'application/vnd.github+json' } })
       strikes = 0
       return body as T
-    })
+    }, first)
   }
 
-  function restKept<T>(path: string, pages = 1, stop?: AbortSignal): Promise<T[]> {
+  function restKept<T>(path: string, pages: number, stop: AbortSignal | undefined, first: boolean): Promise<T[]> {
     return slot(async () => {
       const last = kept.get(path)
       const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
       if (last) headers['If-None-Match'] = last.etag
       // The browser's own cache would answer for GitHub instead of passing its "not modified" on.
-      const first = await ask(path, { headers, cache: 'no-store' })
+      const answer = await ask(path, { headers, cache: 'no-store' })
       strikes = 0
-      if (first.response.status === 304 && last) return last.body as T[]
-      const list = [...(first.body as T[])]
-      let next = nextPage(first.response)
+      if (answer.response.status === 304 && last) return last.body as T[]
+      const list = [...(answer.body as T[])]
+      let next = nextPage(answer.response)
       for (let read = 1; next && read < pages; read++) {
         stop?.throwIfAborted()
         const page = await ask(next, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' })
         list.push(...(page.body as T[]))
         next = nextPage(page.response)
       }
-      const etag = first.response.headers.get('etag')
+      const etag = answer.response.headers.get('etag')
       if (etag) kept.set(path, { etag, body: list })
       else kept.delete(path)
       return list
-    })
+    }, first)
   }
 
   function readHeaders(headers: Headers) {
@@ -238,16 +236,19 @@ export function createGitHub(token: string): GitHub {
     return new GitHubError(message, 'rate', Date.now() + pause)
   }
 
-  return {
-    query,
-    request,
-    probe,
-    rest,
-    restKept,
+  const client = (first: boolean): GitHub => ({
+    query: async (text, variables = {}) => (await request<never>(text, variables, first)).data,
+    request: (text, variables = {}) => request(text, variables, first),
+    probe: (path) => probe(path, first),
+    rest: (path) => rest(path, first),
+    restKept: (path, pages = 1, stop) => restKept(path, pages, stop, first),
     scopes: () => scopes,
     // Once the hour it describes is over, the allowance is full again whatever it said.
     rate: () => (rate && Date.now() < rate.resetAt ? rate : null),
-  }
+    first: () => ahead,
+  })
+  const ahead = client(true)
+  return client(false)
 }
 
 // The address of a list's next page, as GitHub links an answer to it, or null after the last.

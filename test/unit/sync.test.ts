@@ -69,6 +69,9 @@ const LOOK = ['search', 'search']
 
 /** A GitHub whose answers to queries are `query`'s, with nothing changed since the last look and nothing else to read. */
 const answering = (query: GitHub['query']): GitHub => ({
+  first() {
+    return this
+  },
   scopes: () => ['repo'],
   rate: () => null,
   rest: () => Promise.reject(new Error('unused')),

@@ -116,6 +116,32 @@ describe('createGitHub', () => {
   })
 })
 
+describe('requests at a time', () => {
+  it('asks four at once, and lets what the reader waits on go before the others waiting', async () => {
+    // Each answer waits until the test lets it go, and says which address it was for.
+    const asked: string[] = []
+    const answers: (() => void)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (url) => {
+        asked.push((url as string).replace('https://api.github.com', ''))
+        await new Promise<void>((resolve) => answers.push(resolve))
+        return json({})
+      }),
+    )
+    const gh = createGitHub('t')
+    const reads = ['/a', '/b', '/c', '/d', '/e'].map((path) => gh.rest(path))
+    reads.push(gh.first().rest('/now'))
+    await vi.waitFor(() => expect(asked).toEqual(['/a', '/b', '/c', '/d']))
+    answers.shift()!()
+    await vi.waitFor(() => expect(asked).toEqual(['/a', '/b', '/c', '/d', '/now']))
+    answers.shift()!()
+    await vi.waitFor(() => expect(asked.at(-1)).toBe('/e'))
+    for (const answer of answers.splice(0)) answer()
+    await Promise.all(reads)
+  })
+})
+
 describe('restKept', () => {
   it('asks again with the last answer, and keeps it while GitHub says it’s unchanged', async () => {
     const fetch = answering(

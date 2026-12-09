@@ -4,6 +4,7 @@
 // before. Its tick, as a file's in the files tree, marks its files viewed without showing it. All the changes come
 // first.
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import { useToast } from '@nuxt/ui/composables'
 import { useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -17,10 +18,12 @@ import { tickCommitInPlace, toDiff } from '@/components/pull/navigation'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
+import type { Commit } from '@/lib/commits'
 import { formatNumber } from '@/locale'
 import {
   commitBusy,
   commitTickable,
+  commitTicked,
   freshCommit,
   scope,
   showAllChanges,
@@ -32,6 +35,7 @@ import {
 } from '@/stores/pull'
 
 const { t } = useI18n()
+const toast = useToast()
 /** Each commit's button is described by the line under its message, which isn't in it. */
 const said = useId()
 
@@ -55,12 +59,17 @@ function all() {
 }
 const arrows = roving('.cover')
 const list = useTemplateRef<HTMLElement>('list')
+async function tick(commit: Commit) {
+  if (await tickCommitInPlace(commit.oid)) return
+  toast.add({ title: t('pull.commitTickFailed', { name: commit.short }), color: 'error', icon: 'i-octicon-alert-16' })
+}
 // `v` ticks the commit focused, as it does a row of the files tree.
 useKeys(
   {
     viewed: () => {
       const oid = document.activeElement?.closest<HTMLElement>('[data-commit]')?.dataset.commit
-      if (oid) void tickCommitInPlace(oid)
+      const commit = subject.value?.commits.find((each) => each.oid === oid)
+      if (commit) void tick(commit)
     },
   },
   { level: 'focus', root: list },
@@ -133,20 +142,21 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
       <button
         type="button"
         tabindex="-1"
-        class="relative z-1 row-span-2 grid size-6 shrink-0 place-items-center self-center rounded-sm transition-opacity disabled:opacity-50 pointer-coarse:size-10"
+        class="relative z-1 row-span-2 grid size-6 shrink-0 place-items-center self-center rounded-sm transition-opacity pointer-coarse:size-10"
         :class="[
-          tickLook(viewedWhole.commits.has(commit.oid)).color,
-          !viewedWhole.commits.has(commit.oid) && 'reveal hover:text-highlighted',
+          tickLook(commitTicked(commit.oid)).color,
+          !commitTicked(commit.oid) && 'reveal hover:text-highlighted',
           !commitTickable(commit.oid) && 'invisible',
         ]"
         :aria-label="t('pull.commitViewed', { name: commit.short })"
-        :aria-pressed="viewedWhole.commits.has(commit.oid)"
+        :aria-pressed="commitTicked(commit.oid)"
+        :aria-busy="commitBusy(commit.oid) || undefined"
         :title="t('pull.viewed')"
         :disabled="commitBusy(commit.oid)"
         @mousedown.prevent
-        @click="tickCommitInPlace(commit.oid)"
+        @click="tick(commit)"
       >
-        <UIcon :name="tickLook(viewedWhole.commits.has(commit.oid)).icon" class="size-4" />
+        <UIcon :name="tickLook(commitTicked(commit.oid)).icon" class="size-4" />
       </button>
       <span :id="`${said}-${index}`" class="col-[2/4] flex min-w-0 text-muted">
         <template v-if="commit.author.login !== usualAuthor">

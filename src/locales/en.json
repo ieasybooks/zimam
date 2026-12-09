@@ -521,6 +521,7 @@
     "folderViewed": "Every file in {name} viewed",
     "diffViewed": "Every file the diff shows viewed",
     "commitViewed": "Every file in commit {name} viewed",
+    "commitTickFailed": "Couldn't load commit {name}'s files, so it's as it was",
     "unticked": "Changed since you last viewed it",
     "looseThreads": "No threads off the current code | 1 thread on code that has since changed | {n} threads on code that has since changed",
     "binary": "Binary file, not shown",
