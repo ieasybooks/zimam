@@ -1,4 +1,0 @@
-# A GitHub address with github.com swapped for zimam.codes opens in the app, which shows its page or sends it on to
-# GitHub. Only addresses below a repository are sent: one of two parts, as a repository's own, could be one of the
-# home page's files in /assets, which this file's rules would win over.
-/:owner/:repo/* https://app.zimam.codes/:owner/:repo/:splat 302

@@ -48,8 +48,9 @@ export function mountSwap(form: HTMLFormElement) {
   form.addEventListener('submit', (e) => {
     e.preventDefault()
     const path = input.value.trim().replace(/^\/?/, '/')
-    // Any address below a repository, as _redirects sends on: the app opens its page, or GitHub's.
-    if (!/^\/[\w.-]+\/[\w.-]+\/\S+/.test(path)) {
+    // A repository's address or one below it, as the 404 page sends on (forward.js): the app opens its page, or
+    // GitHub's.
+    if (!/^\/[\w.-]+\/[\w.-]+(\/|$)/.test(path)) {
       input.focus()
       input.select()
       return

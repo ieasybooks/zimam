@@ -8,6 +8,7 @@
     <title>Not found · Zimam</title>
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/forward.js"></script>
     <script type="module" src="/src/plain.ts"></script>
   </head>
   <body>
@@ -18,12 +19,18 @@
         />
         <circle cx="1384.5" cy="-445.5" r="58" pathLength="1" />
       </svg>
-      <h1>Nothing here</h1>
-      <p lang="ar" dir="rtl">لا شيء هنا</p>
-      <p>
-        <a class="btn" href="/">Zimam</a>
-        <a class="link" href="/ar/" lang="ar">زمام بالعربية</a>
-      </p>
+      <div class="here">
+        <h1>Nothing here</h1>
+        <p lang="ar" dir="rtl">لا شيء هنا</p>
+        <p>
+          <a class="btn" href="/">Zimam</a>
+          <a class="link" href="/ar/" lang="ar">زمام بالعربية</a>
+        </p>
+      </div>
+      <div class="away" role="status">
+        <h1>Opening it in Zimam…</h1>
+        <p lang="ar" dir="rtl">نفتحه في زمام…</p>
+      </div>
     </main>
   </body>
 </html>
