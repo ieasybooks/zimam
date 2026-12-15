@@ -534,6 +534,8 @@
     "fold": "اطوِ هذا الملف",
     "foldPost": "اطوِ هذا التعليق",
     "unfold": "انشر هذا الملف",
+    "foldArea": "اطوِ {name}",
+    "unfoldArea": "انشر {name}",
     "folding": {
       "label": "الطيّ والنشر",
       "foldFolders": "اطوِ كل المجلدات",

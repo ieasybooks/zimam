@@ -13,6 +13,7 @@ import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { useGaps } from '@/components/pull/gaps'
+import { areaColor } from '@/components/pull/looks'
 import { FILE_LOOKS } from '@/components/pull/looks'
 import { asked, foldInPlace, reveal, showEnd, showFile } from '@/components/pull/navigation'
 import { scroller } from '@/components/pull/scroller'
@@ -433,7 +434,18 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
 </script>
 
 <template>
-  <section ref="root" class="border-b border-default" :data-path="file.path" @wheel="onWheel">
+  <!-- The stripe at its start is its area's color, so the area read is plain while its heading is out of sight. -->
+  <section
+    ref="root"
+    class="relative border-b border-default"
+    :class="
+      file.place?.area &&
+      'before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:z-20 before:w-[3px] before:bg-(--area)'
+    "
+    :style="file.place?.area && { '--area': areaColor(file.place?.area) }"
+    :data-path="file.path"
+    @wheel="onWheel"
+  >
     <header
       ref="head"
       v-bind="arming"

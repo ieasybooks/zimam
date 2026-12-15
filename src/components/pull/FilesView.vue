@@ -49,6 +49,7 @@ import {
   setFileMode,
   shownFiles,
   setViewed,
+  type Section,
   totals,
   viewedState,
 } from '@/stores/pull'
@@ -150,6 +151,20 @@ const sectionStarts = computed(
     ),
 )
 
+// Areas folded shut by the reader: their files stay out of the scroll until it opens again.
+const foldedAreas = ref(new Set<Section>())
+const areaOfFile = computed(
+  () =>
+    new Map(
+      sections.value?.flatMap(({ section, files }) => (section ? files.map((f) => [f.path, section] as const) : [])),
+    ),
+)
+const inFoldedArea = (path: string) => foldedAreas.value.has(areaOfFile.value.get(path)!)
+function foldArea(section: Section, folded: boolean) {
+  if (folded) foldedAreas.value.add(section)
+  else foldedAreas.value.delete(section)
+}
+
 // The files shown come in another order, or some come or go: the diff keeps the file being read where it was, and the
 // files after it mount a batch at a time again. Asked before the diff is drawn anew, while the file is still where the
 // reader left it. Other commits start at the top.
@@ -167,6 +182,8 @@ watch(
 
 /** Mounts the files up to this one and a batch after, so it can come to the top, for what's asked of it. */
 async function mountTo(path: string) {
+  const area = areaOfFile.value.get(path)
+  if (area && foldedAreas.value.delete(area)) await nextTick()
   const at = shownFiles.value.findIndex((file) => file.path === path)
   if (at < mounted.value) return
   mounted.value = at + 1 + BATCH
@@ -425,8 +442,13 @@ const scopeTip = useWholeText(useTemplateRef<HTMLElement>('scopeText'))
 
       <template v-else-if="!one">
         <template v-for="file in mountedFiles" :key="diffKey(file.path)">
-          <DiffSection v-if="sectionStarts.has(file.path)" v-bind="sectionStarts.get(file.path)!" />
-          <FileDiff :file="file" />
+          <DiffSection
+            v-if="sectionStarts.has(file.path)"
+            v-bind="sectionStarts.get(file.path)!"
+            :folded="foldedAreas.has(sectionStarts.get(file.path)!.section)"
+            @update:folded="foldArea(sectionStarts.get(file.path)!.section, $event)"
+          />
+          <FileDiff v-if="!inFoldedArea(file.path)" :file="file" />
         </template>
         <p v-if="mountedFiles.length === shownFiles.length" class="px-6 py-10 text-center text-[13px] text-muted">
           {{ filesCapped ? t('pull.cappedEnd') : t('pull.end') }}
