@@ -193,7 +193,10 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
           <span>{{ t('item.updated', { time: updated }) }}</span>
         </component>
         <span v-if="diff" class="font-mono text-xs tabular-nums" dir="ltr">
-          <span aria-hidden="true">+{{ formatNumber(diff.additions) }} −{{ formatNumber(diff.deletions) }}</span>
+          <span aria-hidden="true"
+            ><span class="text-success">+{{ formatNumber(diff.additions) }}</span>
+            <span class="ms-1 text-error">−{{ formatNumber(diff.deletions) }}</span></span
+          >
           <span class="sr-only">{{
             t('item.diff', { added: formatNumber(diff.additions), removed: formatNumber(diff.deletions) })
           }}</span>
