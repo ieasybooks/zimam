@@ -534,6 +534,8 @@
     "fold": "Fold this file",
     "foldPost": "Fold this comment",
     "unfold": "Unfold this file",
+    "foldArea": "Fold {name}",
+    "unfoldArea": "Unfold {name}",
     "folding": {
       "label": "Fold and unfold",
       "foldFolders": "Fold all folders",
