@@ -29,10 +29,13 @@ vi.mock('@/components/TimeAgo.vue', stand('span'))
 // The commit shown alone, as the pull request's store holds it.
 const scope = ref<{ commits: Commit[]; from: number; to: number; key: string } | null>(null)
 const subject = ref<{ commits: Commit[] } | null>(null)
+// How many of its oldest commits a very long pull request leaves out.
+const earlierCommits = ref(0)
 vi.mock('@/stores/pull', () => ({
   commitLink: () => '',
   filesCapped: ref(false),
   filesState: ref('ready'),
+  earlierCommits,
   scope,
   showAllChanges: () => {},
   shownTotals: ref({ additions: 1, deletions: 0 }),
@@ -145,5 +148,22 @@ describe('a commit message shown alone', () => {
     lines = 7
     show(commit(PARAGRAPH, 'b'))
     expect(await button(card)).toBe('Show the whole message')
+  })
+})
+
+describe('where the commits shown are among all of them', () => {
+  it('counts a very long pull request’s commits left out before those listed', async () => {
+    const first = commit('', 'c501')
+    subject.value = { commits: [first, commit('', 'c502')] }
+    scope.value = { commits: [first], from: 0, to: 0, key: 'c501' }
+    const card = mount(ScopeCard, { global: { plugins: [i18n] } })
+    expect(card.text()).toContain('Commit 1 of 2')
+    earlierCommits.value = 500
+    await nextTick()
+    expect(card.text()).toContain('Commit 501 of 502')
+    scope.value = { commits: subject.value.commits, from: 0, to: 1, key: 'c500..c502' }
+    await nextTick()
+    expect(card.text()).toContain('Commits 501–502 of 502')
+    earlierCommits.value = 0
   })
 })

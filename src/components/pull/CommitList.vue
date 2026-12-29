@@ -24,6 +24,7 @@ import {
   commitBusy,
   commitTickable,
   commitTicked,
+  earlierCommits,
   freshCommit,
   scope,
   showAllChanges,
@@ -93,6 +94,10 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
           <ViewedMark v-if="viewedWhole.all" class="ms-2" />
         </span>
       </button>
+    </li>
+    <!-- A very long pull request's oldest commits, left out, would come first. -->
+    <li v-if="earlierCommits" class="border-b border-default px-4 py-3 text-[12px] text-muted">
+      {{ t('pull.earlierCommits', { n: formatNumber(earlierCommits) }, earlierCommits) }}
     </li>
     <!-- A commit's message keeps to one line, cut short with its whole on hover. The line under it reaches under the
          commit's checks and ID, and keeps to one line too: a long name of who made the commit is cut, never the date. -->
@@ -168,9 +173,6 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
           <span v-if="freshCommit(commit)" class="ms-1 font-medium text-primary">{{ t('pull.new') }}</span>
         </span>
       </span>
-    </li>
-    <li v-if="subject.commitCount > subject.commits.length" class="px-4 py-3 text-[12px] text-muted">
-      {{ t('pull.moreCommits', { n: formatNumber(subject.commitCount - subject.commits.length) }) }}
     </li>
     <li v-if="subject.commits.length > 1" class="px-4 py-3 text-[12px] text-muted pointer-coarse:hidden">
       {{ t('pull.scope.shift') }}

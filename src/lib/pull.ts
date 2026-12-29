@@ -5,7 +5,7 @@ import { COMMIT, LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
 import type { Who } from './people'
 import { AUTHOR_FIELDS, DESCRIPTION_FIELDS, POST_FIELDS, toAuthor, toPost, type Author, type Post } from './posts'
-import { ASSIGNEES, LABELS, pullState, toChecks, toMerge, toReview, toState } from './queries'
+import { ASSIGNEES, LABELS, pullState, toMerge, toReview, toState } from './queries'
 import { joinHead, type IssueRef } from './refs'
 import { STACK, toStack, type Stack } from './stack'
 import type { GitHubTick } from './ticks'
@@ -85,8 +85,10 @@ const TIMELINE_NODES = `kind: __typename ${Object.entries(TIMELINE)
   .map(([type, fields]) => `... on ${type} { ${fields} }`)
   .join(' ')}`
 
-// What the pull request lists 100 to a page, and how many pages past the first each reads. The rest is left out.
-const LISTS = {
+// What the pull request lists 100 to a page, and how many pages past the first each reads. The rest is left out. A
+// counted list's pages each count it, so that one shifting under the cursor between them is seen.
+type ListRead = { args: string; nodes: string; more: number; counted?: boolean }
+const LISTS: Record<'timelineItems' | 'reviewThreads' | 'files' | 'commits', ListRead> = {
   timelineItems: { args: `itemTypes: [${TIMELINE_TYPES.join(', ')}]`, nodes: TIMELINE_NODES, more: 8 },
   reviewThreads: {
     args: '',
@@ -95,11 +97,13 @@ const LISTS = {
     more: 5,
   },
   files: { args: '', nodes: 'path viewerViewedState changeType', more: 9 },
+  // GitHub lists a pull request's newest 250 commits: the first page and the next two reach them all.
+  commits: { args: '', nodes: `commit { ${LISTED_COMMIT} }`, more: 2, counted: true },
 }
 type List = keyof typeof LISTS
 const page = (list: List, after: boolean) =>
   `${list}(first: 100${after ? ', after: $after' : ''}${LISTS[list].args && `, ${LISTS[list].args}`}) {
-    pageInfo { hasNextPage endCursor }
+    ${LISTS[list].counted ? 'totalCount' : ''} pageInfo { hasNextPage endCursor }
     nodes { ${LISTS[list].nodes} }
   }`
 
@@ -117,8 +121,7 @@ const PULL = `
         ${ASSIGNEES}
         reviewRequests(first: 20) { nodes { ${REVIEWER} } }
         latestOpinionatedReviews(first: 20) { nodes { state submittedAt ${AUTHOR} } }
-        commits(first: 100) { totalCount nodes { commit { ${LISTED_COMMIT} } } }
-        lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        ${page('commits', false)}
         ${page('files', false)}
         ${page('timelineItems', false)}
         ${page('reviewThreads', false)}
@@ -129,7 +132,9 @@ const PULL = `
 
 /**
  * The rest of one of the pull request's lists, a page at a time, as far as its limit, and whether that was all. Given
- * the head the first page was at, fails once a push moves it on: the next pages would list the new head's.
+ * the head the first page was at, fails once a push moves it on: the next pages would list the new head's. A counted
+ * list fails once its count changes, as the commits do when the base moves under them, and a page would start
+ * elsewhere in them.
  */
 async function restOf(
   gh: GitHub,
@@ -147,11 +152,85 @@ async function restOf(
     const { node } = await gh.query<Raw>(query, { id, after: at.endCursor })
     if (head && node.headRefOid !== head) throw new Error('The pull request moved on')
     const next = node[list]
+    if (LISTS[list].counted && next.totalCount !== first.totalCount) throw new Error('The pull request moved on')
     nodes.push(...next.nodes)
     at = next.pageInfo
   }
   return { nodes: nodes.filter(Boolean), all: !at.hasNextPage }
 }
+
+/**
+ * The pull request's commits, oldest first: as many pages as GitHub lists, its newest 250, then those before them. A
+ * push while they're read fails it, as their pages would list two heads' commits. Read again at the same two ends,
+ * those before are kept as `known` had them: they're the same commits. Where GitHub can't give them, as a comparison
+ * too big to give in time, the newest are listed alone.
+ */
+async function readCommits(gh: GitHub, repo: string, raw: Raw, known?: Pull): Promise<Commit[]> {
+  const { nodes } = await restOf(gh, raw.id, 'commits', raw.commits, raw.headRefOid)
+  const listed = nodes.map((node) => toCommit(node.commit))
+  const total: number = raw.commits.totalCount
+  if (total <= listed.length) return listed
+  const kept = known && known.baseOid === raw.baseRefOid && known.headOid === raw.headRefOid ? known.commits : []
+  if (kept.length > listed.length) return [...kept.slice(0, kept.length - listed.length), ...listed]
+  const ends = { repo, base: raw.baseRefOid, head: raw.headRefOid, total }
+  return [...(await readEarlier(gh, ends, listed).catch(() => [])), ...listed]
+}
+
+// GitHub's REST lists a comparison's commits, and its GraphQL reads nodes by their IDs, 100 at a time at most. The
+// pages read before the newest 250 stop a pull request's list at about 1,000 commits.
+const COMMITS_PAGE = 100
+const EARLIER_PAGES = 8
+
+type Compared = { total_commits: number; commits: { sha: string; node_id: string }[] }
+
+/**
+ * The commits before those listed, from a comparison of the pull request's two ends: as GitHub lists them all, oldest
+ * first. As many pages of them as EARLIER_PAGES reach back, the newest first: past that, the oldest are left out.
+ * They're read as the list reads the others, with their checks. Only where the comparison counts as many commits as
+ * the pull request, and lists none of those listed before where the list starts, and only those after: GitHub can
+ * order a few commits otherwise in each, as merges whose clocks were set apart, and across where the two meet there'd
+ * be no telling which come before. None are read then.
+ */
+async function readEarlier(
+  gh: GitHub,
+  ends: { repo: string; base: string; head: string; total: number },
+  listed: Commit[],
+): Promise<Commit[]> {
+  const missing = ends.total - listed.length
+  // The page the first commit listed is on, so where the two lists meet is on it.
+  const last = Math.floor(missing / COMMITS_PAGE) + 1
+  const first = Math.max(1, last - EARLIER_PAGES + 1)
+  const pages = await Promise.all(
+    Array.from({ length: last - first + 1 }, (_, n) =>
+      gh.rest<Compared>(
+        `/repos/${ends.repo}/compare/${ends.base}...${ends.head}?per_page=${COMMITS_PAGE}&page=${first + n}`,
+      ),
+    ),
+  )
+  const found = pages.flatMap((answer) => answer.commits)
+  const meet = missing - (first - 1) * COMMITS_PAGE
+  const earlier = found.slice(0, meet)
+  const after = found.slice(meet)
+  const oids = new Set(listed.map((commit) => commit.oid))
+  const agree =
+    pages.every((answer) => answer.total_commits === ends.total) &&
+    after.length > 0 &&
+    after.every((commit) => oids.has(commit.sha)) &&
+    !earlier.some((commit) => oids.has(commit.sha))
+  if (!agree) return []
+  const batches = await Promise.all(
+    Array.from({ length: Math.ceil(earlier.length / COMMITS_PAGE) }, (_, n) =>
+      gh.query<{ nodes: Raw[] }>(EARLIER, {
+        ids: earlier.slice(n * COMMITS_PAGE, (n + 1) * COMMITS_PAGE).map((commit) => commit.node_id),
+      }),
+    ),
+  )
+  const read = batches.flatMap(({ nodes }) => nodes)
+  // A commit GitHub can't read leaves a gap: none are read then.
+  return read.some((node) => !node) ? [] : read.map(toCommit)
+}
+
+const EARLIER = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Commit { ${LISTED_COMMIT} } } }`
 
 export type Verdict = 'approved' | 'changes' | 'commented' | 'dismissed' | 'pending'
 
@@ -271,6 +350,7 @@ export interface Pull {
   assignees: Person[]
   requested: Who[]
   verdicts: { verdict: Verdict; at: string; author: Author | null }[]
+  /** Oldest first, all of them but where there are too many to read: then the oldest are left out. */
   commits: Commit[]
   commitCount: number
   files: ChangedFileSummary[]
@@ -376,18 +456,26 @@ function toEntries(nodes: Raw[], threads: ReviewThread[]): Entry[] {
 /**
  * Reads a pull request with its conversation, reviews, threads and commits. About 2 points, more for long ones.
  * `onHeads` hears where it starts and ends from the first answer, before a long one's other pages, so what it changed
- * can be read meanwhile.
+ * can be read meanwhile. Read again, it keeps what `known`, the read before, had of what can't have changed.
  */
-export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: PullHeads) => void): Promise<Pull> {
+export async function readPull(
+  gh: GitHub,
+  ref: IssueRef,
+  onHeads?: (heads: PullHeads) => void,
+  known?: Pull,
+): Promise<Pull> {
   const [owner, name] = ref.repo.split('/')
   const { data, errors } = await gh.request<Raw>(PULL, { owner, name, number: ref.number })
   const raw = data.repository?.pullRequest
   if (!raw) throw new Error(errors[0]?.message ?? 'No pull request in the answer')
   onHeads?.({ ref, baseOid: raw.baseRefOid, headOid: raw.headRefOid, changedFiles: raw.changedFiles })
 
-  const [timeline, threadNodes, files] = await Promise.all(
-    (['timelineItems', 'reviewThreads', 'files'] as const).map((list) => restOf(gh, raw.id, list, raw[list])),
-  )
+  const [[timeline, threadNodes, files], commits] = await Promise.all([
+    Promise.all(
+      (['timelineItems', 'reviewThreads', 'files'] as const).map((list) => restOf(gh, raw.id, list, raw[list])),
+    ),
+    readCommits(gh, ref.repo, raw, known),
+  ])
   const threads = threadNodes.nodes.map(toThread)
 
   return {
@@ -412,7 +500,8 @@ export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: Pull
     review: toReview(raw),
     merge: toMerge(raw),
     behind: raw.mergeStateStatus === 'BEHIND',
-    checks: toChecks(raw.lastCommit.nodes[0]?.commit.statusCheckRollup?.state),
+    // The head's checks, on the last commit listed: GitHub's list of a pull request's commits ends at its head.
+    checks: commits.at(-1)?.checks ?? null,
     labels: raw.labels?.nodes.filter(Boolean) ?? [],
     assignees: raw.assignees?.nodes.filter(Boolean) ?? [],
     requested: (raw.reviewRequests.nodes as Raw[]).map(toReviewer).filter((who) => who !== null),
@@ -421,7 +510,7 @@ export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: Pull
       at: reviewedAt(review),
       author: toAuthor(review.author),
     })),
-    commits: (raw.commits.nodes as Raw[]).map((node) => toCommit(node.commit)),
+    commits,
     commitCount: raw.commits.totalCount,
     files: files.nodes.map(toFileSummary),
     entries: toEntries(timeline.nodes, threads),

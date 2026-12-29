@@ -5,7 +5,6 @@ import type { Checks } from '@/types'
 import { readPushes } from './activity'
 import { LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
-import { toChecks } from './queries'
 import { splitHead, type CompareRef, type IssueRef } from './refs'
 
 /** How the head stands to the base: ahead of it, behind it, both, or at the same commit. */
@@ -16,7 +15,10 @@ export interface Comparison {
   baseOid: string
   headOid: string
   standing: Standing
-  /** The first 100 commits on the head and not on the base, oldest first, as a pull request lists its own. */
+  /**
+   * The commits on the head and not on the base, oldest first, as a pull request lists its own: all of them, but where
+   * there are more than 1,000, when the oldest are left out.
+   */
   commits: Commit[]
   /** How many there are: how far the head is ahead. */
   commitCount: number
@@ -39,6 +41,8 @@ export class MissingBranch extends Error {
   }
 }
 
+const COMMITS = `pageInfo { hasPreviousPage startCursor } nodes { ${LISTED_COMMIT} }`
+
 const COMPARISON = `
   query($owner: String!, $name: String!, $base: String!, $baseName: String!, $head: String!, $headName: String!) {
     repository(owner: $owner, name: $name) {
@@ -47,8 +51,7 @@ const COMPARISON = `
         compare(headRef: $head) {
           behindBy status
           headTarget { oid }
-          commits(first: 100) { totalCount nodes { ${LISTED_COMMIT} } }
-          last: commits(last: 1) { nodes { statusCheckRollup { state } author { user { login } } } }
+          commits(last: 100) { totalCount ${COMMITS} }
         }
       }
       pullRequests(baseRefName: $baseName, headRefName: $headName, states: OPEN, first: 20) {
@@ -59,18 +62,58 @@ const COMPARISON = `
 
 type Raw = any // The raw answer isn't typed field by field.
 
-/** Compares two branches. About a point. Throws MissingBranch when either isn't there, as GitHub says. */
-export async function readComparison(gh: GitHub, ref: CompareRef): Promise<Comparison> {
+// The commits before a page, at the same two ends.
+const EARLIER = `
+  query($owner: String!, $name: String!, $base: String!, $head: String!, $before: String!) {
+    repository(owner: $owner, name: $name) {
+      ref(qualifiedName: $base) {
+        target { oid }
+        compare(headRef: $head) { headTarget { oid } commits(last: 100, before: $before) { ${COMMITS} } }
+      }
+    }
+  }`
+
+// How many pages of commits are read before the newest: past them, the oldest are left out.
+const MORE_PAGES = 9
+
+/**
+ * All the commits on the head, as far back as they're read, from the newest page: the pages before it, as long as the
+ * branches stay where the first page found them. Once either moves, it fails: the pages would list two heads' commits.
+ * Read again with the branches where `known` found them, those before the newest page are kept as it had them.
+ */
+async function readCommits(
+  gh: GitHub,
+  branches: { owner: string; name: string; base: string; head: string },
+  ends: { baseOid: string; headOid: string },
+  newest: Raw,
+  known?: Comparison,
+): Promise<Commit[]> {
+  const latest = (newest.nodes as Raw[]).filter(Boolean).map(toCommit)
+  if (known?.baseOid === ends.baseOid && known.headOid === ends.headOid)
+    return [...known.commits.slice(0, Math.max(0, known.commits.length - latest.length)), ...latest]
+  const nodes: Raw[] = [...newest.nodes]
+  let at = newest.pageInfo
+  for (let more = 0; at.hasPreviousPage && more < MORE_PAGES; more++) {
+    const { data } = await gh.request<Raw>(EARLIER, { ...branches, before: at.startCursor })
+    const ref = data.repository?.ref
+    const compared = ref?.compare
+    if (ref?.target.oid !== ends.baseOid || compared?.headTarget.oid !== ends.headOid)
+      throw new Error('The branches moved on')
+    nodes.unshift(...compared.commits.nodes)
+    at = compared.commits.pageInfo
+  }
+  return nodes.filter(Boolean).map(toCommit)
+}
+
+/**
+ * Compares two branches. About a point, and one more for each 100 commits past the first that `known`, the read
+ * before, didn't have at the same two ends. Throws MissingBranch when either isn't there, as GitHub says.
+ */
+export async function readComparison(gh: GitHub, ref: CompareRef, known?: Comparison): Promise<Comparison> {
   const [owner, name] = ref.repo.split('/')
   const head = splitHead(ref.repo, ref.head)
-  const { data, errors } = await gh.request<Raw>(COMPARISON, {
-    owner,
-    name,
-    base: `refs/heads/${ref.base}`,
-    baseName: ref.base,
-    head: ref.head,
-    headName: head.branch,
-  })
+  const branches = { owner, name, base: `refs/heads/${ref.base}`, head: ref.head }
+  const { data, errors } = await gh.request<Raw>(COMPARISON, { ...branches, baseName: ref.base, headName: head.branch })
   const repository = data.repository
   if (!repository) throw new Error(errors[0]?.message ?? 'No repository in the answer')
   if (!repository.ref) throw new MissingBranch(ref.base)
@@ -81,18 +124,19 @@ export async function readComparison(gh: GitHub, ref: CompareRef): Promise<Compa
   const pull = (repository.pullRequests.nodes as Raw[]).find(
     (node) => node?.headRepositoryOwner?.login.toLowerCase() === head.owner.toLowerCase(),
   )
+  const ends = { baseOid: repository.ref.target.oid, headOid: compared.headTarget.oid }
+  const commits = await readCommits(gh, branches, ends, compared.commits, known)
   // The head's last commit, as the list reads it: a fork's head read on its own has no checks.
-  const last = compared.last.nodes[0]
+  const last = commits.at(-1)
   return {
     ref,
-    baseOid: repository.ref.target.oid,
-    headOid: compared.headTarget.oid,
+    ...ends,
     standing: compared.status.toLowerCase(),
-    commits: (compared.commits.nodes as Raw[]).filter(Boolean).map(toCommit),
+    commits,
     commitCount: compared.commits.totalCount,
     behind: compared.behindBy,
-    checks: toChecks(last?.statusCheckRollup?.state),
-    author: last?.author?.user?.login ?? null,
+    checks: last?.checks ?? null,
+    author: last?.author.login ?? null,
     pull: pull ? { repo: ref.repo, number: pull.number } : null,
   }
 }

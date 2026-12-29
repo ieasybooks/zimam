@@ -77,6 +77,8 @@ vi.mock('@/stores/pull', async () => {
   store.unseen = reactive<Record<string, Record<string, string[]>>>({})
   // The commits shown, as a test sets them, and those the store shows.
   store.scope = shallowRef(null)
+  // How many of the open layer's oldest commits aren't listed, as a test sets it.
+  store.earlier = shallowRef(0)
   store.shownCommits = [] as number[]
   // The stack the page before showed, which the page keeps while one of its layers opens.
   store.carried = shallowRef(null)
@@ -84,6 +86,7 @@ vi.mock('@/stores/pull', async () => {
   return {
     pageStack: computed(() => (store.pull.value ? store.pull.value.stack : store.carried.value)),
     subject: store.pull,
+    earlierCommits: store.earlier,
     scope: store.scope,
     showCommits: (from: number) => store.shownCommits.push(from),
     pull: store.pull,
@@ -720,8 +723,9 @@ async function opens(position: number) {
   store.pull.value = null
   await nextTick()
 }
-async function layerRead(position: number, count: number, stack: Stack | null = stackOf3()) {
+async function layerRead(position: number, count: number, stack: Stack | null = stackOf3(), earlier = 0) {
   store.pull.value = { ref: layer(position).ref, stack, commits: commits(count) }
+  store.earlier.value = earlier
   store.opening.value = null
   store.carried.value = null
   await nextTick()
@@ -757,6 +761,27 @@ describe('stepping through the commits', () => {
     await opens(1)
     await layerRead(1, 4)
     expect(store.shownCommits).toEqual([3])
+  })
+
+  it('stops back at the first listed of a layer whose oldest commits are left out, and steps on past its last', async () => {
+    await layerRead(2, 2, stackOf3(), 1000)
+    store.scope.value = { from: 0, to: 0 }
+    // The layer below isn't the commit before: a thousand are between them.
+    expect(commitSteps.value).toEqual({ previous: null, next: { commit: 1 } })
+    stepCommits(-1)
+    expect(fake.opened).toEqual([])
+    store.scope.value = { from: 1, to: 1 }
+    expect(commitSteps.value).toEqual({ previous: { commit: 0 }, next: { layer: layer(3) } })
+  })
+
+  it('opens a layer whose oldest commits are left out on all its changes, stepping on past the last below', async () => {
+    await layerRead(2, 2)
+    store.scope.value = { from: 1, to: 1 }
+    stepCommits(1)
+    await opens(3)
+    await layerRead(3, 2, stackOf3(), 1000)
+    // Its first listed isn't the commit after the layer below's last: a thousand are between them.
+    expect(store.shownCommits).toEqual([])
   })
 
   it('forgets the step once another page opens before the layer is read', async () => {

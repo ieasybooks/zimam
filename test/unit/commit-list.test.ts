@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 
-import { i18n } from '@/locale'
+import { formatNumber, i18n } from '@/locale'
 
 // Nuxt UI's icon is its name, and the toast is a list the test reads.
 vi.mock('@nuxt/ui/components/Icon.vue', async () => {
@@ -58,18 +58,21 @@ const { commit } = vi.hoisted(() => ({
   }),
 }))
 
-// Two commits, the first being ticked while its changes are read.
+// Two commits, the first being ticked while its changes are read, and how many older ones aren't listed, as a test
+// sets it.
 const busy = reactive(new Map<string, boolean>())
+const earlier = ref(0)
 vi.mock('@/stores/pull', () => {
   return {
     commitBusy: (oid: string) => busy.has(oid),
     commitTickable: () => true,
     commitTicked: (oid: string) => busy.get(oid) ?? false,
+    earlierCommits: earlier,
     freshCommit: () => false,
     scope: ref(null),
     showAllChanges: () => {},
     showCommits: () => {},
-    subject: ref({ commits: [commit('aaaaaaa1'), commit('bbbbbbb2')], commitCount: 2 }),
+    subject: ref({ commits: [commit('aaaaaaa1'), commit('bbbbbbb2')] }),
     totals: ref({ files: 2, additions: 3, deletions: 1 }),
     usualAuthor: ref('ali'),
     viewedWhole: ref({ all: false, commits: new Set() }),
@@ -95,5 +98,24 @@ describe('a commit’s tick in the commits list', () => {
     expect(first.attributes('aria-pressed')).toBe('false')
     expect(first.attributes('disabled')).toBeUndefined()
     expect(toasts.map((toast) => toast.title)).toEqual([i18n.global.t('pull.commitTickFailed', { name: 'aaaaaaa' })])
+  })
+})
+
+// What the list says of `n` commits left out.
+const said = (n: number) => i18n.global.t('pull.earlierCommits', { n: formatNumber(n) }, n)
+
+describe('a very long pull request’s commits', () => {
+  it('says how many of its oldest are left out, above the first listed, and nothing when all are listed', async () => {
+    const list = mount(CommitList, { global: { plugins: [i18n] } })
+    // All the changes, then the first commit.
+    expect(list.findAll('li')[1].attributes('data-commit')).toBe('aaaaaaa1')
+    earlier.value = 1000
+    await flushPromises()
+    const rows = list.findAll('li')
+    // All the changes, then the note, then the first commit listed.
+    expect(rows[1].text()).toBe(said(1000))
+    expect(rows[2].attributes('data-commit')).toBe('aaaaaaa1')
+    expect(list.text()).not.toContain(i18n.global.t('pull.moreCommits', { n: formatNumber(1000) }))
+    earlier.value = 0
   })
 })

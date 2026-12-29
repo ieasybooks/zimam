@@ -9,7 +9,17 @@ import { baseLayer, isOpen, type Layer } from '@/lib/stack'
 import { BASE, readTicked, ticksUnder, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
-import { generatedByText, pageStack, pull, scope, showCommits, subject, ticksIn, viewedOfAll } from './pull'
+import {
+  earlierCommits,
+  generatedByText,
+  pageStack,
+  pull,
+  scope,
+  showCommits,
+  subject,
+  ticksIn,
+  viewedOfAll,
+} from './pull'
 import { generatedIn } from './rules'
 import { openPull, placeLink, pullPart, showPlace } from './view'
 
@@ -58,13 +68,15 @@ function layerBeside(by: -1 | 1): Layer | null {
 // --- Stepping through the commits ---------------------------------------------------------------------------------
 // `[` and `]` show the commit before or after those shown: from all the changes, `]` shows the first. In a stack, past
 // a layer's first or last, they open the layer below at its last commit or the layer above at its first, so the
-// commits read on down the stack.
+// commits read on down the stack. A very long layer whose oldest commits are left out stops `[` at the first listed,
+// and `]` from the layer below opens it on all its changes: the layer below isn't next to its first listed.
 
 /** Where `[` or `]` goes: one of the open page's commits, by its place, or a layer beside it. */
 type CommitStep = { commit: number } | { layer: Layer }
 
 function stepTo(at: number, by: -1 | 1): CommitStep | null {
   if (at >= 0 && at < (subject.value?.commits.length ?? 0)) return { commit: at }
+  if (by === -1 && earlierCommits.value) return null
   const layer = layerBeside(by)
   return layer && { layer }
 }
@@ -84,7 +96,8 @@ watch(openPull, (open) => {
 })
 watch(pull, (read) => {
   if (!read || !steppedInto || !sameRef(read.ref, steppedInto.ref)) return
-  showCommits(steppedInto.at === 'first' ? 0 : read.commits.length - 1)
+  if (steppedInto.at === 'last') showCommits(read.commits.length - 1)
+  else if (!earlierCommits.value) showCommits(0)
   steppedInto = null
 })
 

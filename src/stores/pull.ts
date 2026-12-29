@@ -271,11 +271,13 @@ const sessionVisits = new Map<string, Visit | null>()
 /**
  * Reads what a session is of, telling `onHeads` where its diff starts and ends as soon as that's known: from a pull
  * request's first answer, before a long one's other pages. Two branches compared where the head has nothing the base
- * hasn't have no diff.
+ * hasn't have no diff. Read again, it keeps from the session's last read what can't have changed since.
  */
 async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise<Subject> {
-  if (isPullRef(s.ref)) return readPull(s.gh, s.ref, (pulled) => onHeads(headsOf(pulled)))
-  const comparison = await readComparison(s.gh, s.ref)
+  const known = s.subject === 'failed' ? null : s.subject
+  if (isPullRef(s.ref))
+    return readPull(s.gh, s.ref, (pulled) => onHeads(headsOf(pulled)), known && isPull(known) ? known : undefined)
+  const comparison = await readComparison(s.gh, s.ref, known && !isPull(known) ? known : undefined)
   if (hasDiff(comparison)) onHeads(headsOf(comparison))
   return comparison
 }
@@ -936,13 +938,22 @@ function runOf(commits: Commit[], from: number, to: number): Scope | null {
   return base ? { key: `${base}..${head}`, base, head, from, to, commits: commits.slice(from, to + 1) } : null
 }
 
-/** Shows a run of commits, from the `from`th to the `to`th, or one alone. All of them shows all the changes. */
+/** How many of the commits, the oldest, aren't listed: a very long pull request's are left out. */
+export const earlierCommits = computed(() =>
+  subject.value ? Math.max(0, subject.value.commitCount - subject.value.commits.length) : 0,
+)
+
+/**
+ * Shows a run of commits, from the `from`th to the `to`th, or one alone. All of them shows all the changes: all those
+ * listed, when they're not all of them, are a run.
+ */
 export function showCommits(from: number, to = from) {
   const commits = subject.value?.commits ?? []
   const [first, last] = from <= to ? [from, to] : [to, from]
   if (!commits[first] || !commits[last]) return
   const base = baseOf(commits, first)
-  if (!base || (first === 0 && last === commits.length - 1 && commits.length > 1)) pullScope.value = null
+  const all = first === 0 && last === commits.length - 1 && commits.length > 1 && !earlierCommits.value
+  if (!base || all) pullScope.value = null
   else pullScope.value = { before: first === last ? null : base, last: commits[last].oid }
 }
 export function showAllChanges() {
@@ -1217,18 +1228,15 @@ export const markTime = computed(() => lastVisit.value?.at ?? null)
 export const isFresh = (time: string) => markTime.value !== null && Date.parse(time) > markTime.value
 
 /**
- * The commits after the last visit's head: all of them when that head is gone, as after a force push. When the head
- * may be past the commits listed, which are a long pull request's first 100, those newer than the visit.
+ * The commits after the last visit's head: all of them when that head isn't listed, as after a force push, or where it
+ * is among a very long pull request's oldest, left out.
  */
 const freshCommits = computed(() => {
   const read = subject.value
   const head = lastVisit.value?.head
   if (!read || !head) return new Set<string>()
-  const { commits } = read
-  const at = commits.findIndex((commit) => commit.oid === head)
-  if (at < 0 && read.commitCount > commits.length)
-    return new Set(commits.filter((commit) => isFresh(commit.at)).map((commit) => commit.oid))
-  return new Set(commits.slice(at + 1).map((commit) => commit.oid))
+  const at = read.commits.findIndex((commit) => commit.oid === head)
+  return new Set(read.commits.slice(at + 1).map((commit) => commit.oid))
 })
 export const freshCommit = (commit: Commit) => freshCommits.value.has(commit.oid)
 /** Where the new commits start, when some came since the last visit and not all of them. */

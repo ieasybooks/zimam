@@ -15,25 +15,64 @@ function answering(data: unknown, errors: QueryError[] = []) {
   return { gh, asked }
 }
 
-const commit = (oid: string, checks: string | null = null) => ({
+const commit = (oid: string, checks: string | null = null, login = 'ali') => ({
   oid,
   abbreviatedOid: oid.slice(0, 7),
   messageHeadline: `Commit ${oid}`,
   messageBody: '',
   committedDate: '2026-11-28T10:00:00Z',
-  author: { name: 'Ali', avatarUrl: '', user: { login: 'ali' } },
+  author: { name: 'Ali', avatarUrl: '', user: { login } },
   statusCheckRollup: checks && { state: checks },
   parents: { nodes: [{ oid: 'parent' }] },
 })
 
-// The head's last commit, as the comparison's list reads it.
-const last = (checks: string | null, login = 'ali') => ({
-  nodes: [{ statusCheckRollup: checks && { state: checks }, author: { user: { login } } }],
+// The newest page of the head's commits, all of them: none before.
+const newest = (...nodes: unknown[]) => ({
+  totalCount: nodes.length,
+  pageInfo: { hasPreviousPage: false, startCursor: null },
+  nodes,
 })
 
 const repository = (compare: unknown, pulls: unknown[] = []) => ({
   repository: { ref: { target: { oid: 'b1' }, compare }, pullRequests: { nodes: pulls } },
 })
+
+const oids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => `h${from + n}`)
+
+/**
+ * GitHub comparing branches whose head has `total` commits, 100 to a page from the newest, each cursor naming the
+ * commits before it, and what it was asked. Past the newest page, the branches are at `moved`: where they were unless
+ * a test moves either.
+ */
+function gitHubComparing(total: number, moved: { base?: string; head?: string } = {}) {
+  const asked: Record<string, unknown>[] = []
+  const pageTo = (to: number) => ({
+    pageInfo: { hasPreviousPage: to > 100, startCursor: `c${to - 100}` },
+    nodes: oids(Math.max(1, to - 99), to).map((oid) => commit(oid, oid === `h${total}` ? 'FAILURE' : null, 'sara')),
+  })
+  const gh = {
+    request: async (_query: string, variables: Record<string, unknown>) => {
+      asked.push(variables)
+      const before = variables.before as string | undefined
+      if (!before)
+        return {
+          data: repository({
+            behindBy: 0,
+            status: 'AHEAD',
+            headTarget: { oid: `h${total}` },
+            commits: { totalCount: total, ...pageTo(total) },
+          }),
+          errors: [],
+        }
+      const ref = {
+        target: { oid: moved.base ?? 'b1' },
+        compare: { headTarget: { oid: moved.head ?? `h${total}` }, commits: pageTo(Number(before.slice(1))) },
+      }
+      return { data: { repository: { ref } }, errors: [] }
+    },
+  } as unknown as GitHub
+  return { gh, asked }
+}
 
 describe('two branches compared', () => {
   it('read where each is, how far apart, the commits on the head, and its last commit’s checks and author', async () => {
@@ -42,8 +81,7 @@ describe('two branches compared', () => {
         behindBy: 5,
         status: 'DIVERGED',
         headTarget: { oid: 'h2' },
-        commits: { totalCount: 2, nodes: [commit('h1'), commit('h2', 'PENDING')] },
-        last: last('PENDING', 'sara'),
+        commits: newest(commit('h1'), commit('h2', 'PENDING', 'sara')),
       }),
     )
     const found = await readComparison(gh, { repo: 'acme/web', base: 'main', head: 'feat/x' })
@@ -67,19 +105,56 @@ describe('two branches compared', () => {
     expect(found.commits.map((each) => each.oid)).toEqual(['h1', 'h2'])
   })
 
-  it('read a fork’s head by its branch, and its checks past the first 100 commits listed', async () => {
+  it('read a fork’s head by its branch', async () => {
     const { gh, asked } = answering(
-      repository({
-        behindBy: 0,
-        status: 'AHEAD',
-        headTarget: { oid: 'h101' },
-        commits: { totalCount: 101, nodes: [commit('h1')] },
-        last: last('FAILURE'),
-      }),
+      repository({ behindBy: 0, status: 'AHEAD', headTarget: { oid: 'h1' }, commits: newest(commit('h1', 'FAILURE')) }),
     )
     const found = await readComparison(gh, { repo: 'acme/web', base: 'main', head: 'ali:feat' })
     expect(asked[0]).toMatchObject({ head: 'ali:feat', headName: 'feat' })
     expect(found.checks).toBe('failure')
+  })
+
+  it('read all the head’s commits, the newest page first, then those before it as far back as 1,000', async () => {
+    const short = gitHubComparing(250)
+    const found = await readComparison(short.gh, { repo: 'acme/web', base: 'main', head: 'ali:feat' })
+    expect(found.commits.map((each) => each.oid)).toEqual(oids(1, 250))
+    expect(found).toMatchObject({ commitCount: 250, checks: 'failure', author: 'sara' })
+    // Each page before the newest asks for the same two branches, before the page after it.
+    expect(short.asked.slice(1)).toEqual([
+      { owner: 'acme', name: 'web', base: 'refs/heads/main', head: 'ali:feat', before: 'c150' },
+      { owner: 'acme', name: 'web', base: 'refs/heads/main', head: 'ali:feat', before: 'c50' },
+    ])
+    // Past 10 pages, the oldest are left out.
+    const long = await readComparison(gitHubComparing(1500).gh, { repo: 'acme/web', base: 'main', head: 'feat' })
+    expect(long.commits.map((each) => each.oid)).toEqual(oids(501, 1500))
+    expect(long.commitCount).toBe(1500)
+  })
+
+  it('read none on a head with nothing the base hasn’t, and no checks or author', async () => {
+    const { gh, asked } = answering(
+      repository({ behindBy: 3, status: 'BEHIND', headTarget: { oid: 'h0' }, commits: newest() }),
+    )
+    const found = await readComparison(gh, { repo: 'acme/web', base: 'main', head: 'feat' })
+    expect(found).toMatchObject({ commits: [], commitCount: 0, checks: null, author: null })
+    expect(asked).toHaveLength(1)
+  })
+
+  it('keep the pages before the newest as read before with the branches where they were, and read them anew else', async () => {
+    const ref = { repo: 'acme/web', base: 'main', head: 'feat' }
+    const before = await readComparison(gitHubComparing(250).gh, ref)
+    const again = gitHubComparing(250)
+    const found = await readComparison(again.gh, ref, before)
+    expect(found.commits.map((each) => each.oid)).toEqual(oids(1, 250))
+    expect(again.asked).toHaveLength(1)
+    const moved = gitHubComparing(250)
+    await readComparison(moved.gh, ref, { ...before, baseOid: 'b0' })
+    expect(moved.asked).toHaveLength(3)
+  })
+
+  it('fail once either branch moves while the pages before the newest are read', async () => {
+    const ref = { repo: 'acme/web', base: 'main', head: 'feat' }
+    await expect(readComparison(gitHubComparing(250, { base: 'b2' }).gh, ref)).rejects.toThrow('moved on')
+    await expect(readComparison(gitHubComparing(250, { head: 'h300' }).gh, ref)).rejects.toThrow('moved on')
   })
 
   it('find the open pull request from the head, not one from another fork’s branch of the same name', async () => {
@@ -87,8 +162,7 @@ describe('two branches compared', () => {
       behindBy: 0,
       status: 'AHEAD',
       headTarget: { oid: 'h1' },
-      commits: { totalCount: 1, nodes: [commit('h1')] },
-      last: last(null),
+      commits: newest(commit('h1')),
     }
     const pulls = [
       { number: 7, headRepositoryOwner: { login: 'someone' } },
