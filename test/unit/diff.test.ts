@@ -137,6 +137,11 @@ describe('diffFiles', () => {
     })
   })
 
+  it('shows a line facing an empty one whole', () => {
+    expect(marks('', 'const width = 12')).toEqual([null, null])
+    expect(marks('const width = 10', '')).toEqual([null, null])
+  })
+
   it('shows a change to the line end after the last line, and marks the side without one', () => {
     const removed = diffFiles({ old: 'hello\n', new: 'hello', ignoreSpace: false })
     expect(kinds(removed.lines)).toEqual(['d1:', 'a:1'])

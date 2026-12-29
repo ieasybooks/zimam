@@ -169,8 +169,8 @@ export function wordSpans(a: string, b: string): [Span[], Span[]] | null {
       same += size
     }
   }
-  // Lines that share almost nothing read better whole.
-  if (same < Math.min(a.length, b.length) * 0.4) return null
+  // Lines that share almost nothing read better whole, as does a line facing an empty one.
+  if (same < Math.min(a.length, b.length) * 0.4 || (!same && a !== b)) return null
   return [left, right]
 }
 
