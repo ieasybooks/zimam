@@ -94,7 +94,7 @@ const LISTS = {
       comments(first: 50) { totalCount nodes { ${POST_FIELDS} diffHunk outdated pullRequestReview { id } } }`,
     more: 5,
   },
-  files: { args: '', nodes: 'path viewerViewedState', more: 9 },
+  files: { args: '', nodes: 'path viewerViewedState changeType', more: 9 },
 }
 type List = keyof typeof LISTS
 const page = (list: List, after: boolean) =>
@@ -217,9 +217,15 @@ export function mergeStanding(pull: Pull): MergeStanding {
 export interface ChangedFileSummary {
   path: string
   viewedOnGitHub: GitHubTick
+  /** Renamed, or copied: it came from another path, which only GitHub's REST list of the files names. */
+  renamed: boolean
 }
 
-const toFileSummary = (raw: Raw): ChangedFileSummary => ({ path: raw.path, viewedOnGitHub: raw.viewerViewedState })
+const toFileSummary = (raw: Raw): ChangedFileSummary => ({
+  path: raw.path,
+  viewedOnGitHub: raw.viewerViewedState,
+  renamed: raw.changeType === 'RENAMED' || raw.changeType === 'COPIED',
+})
 
 /**
  * A pull request's changed files on their own at its head `headOid`, as far as its page reads them, a point for every

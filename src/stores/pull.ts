@@ -59,6 +59,7 @@ import {
   otherTicks,
   readTicked,
   tickFile,
+  ticksUnder,
   withPatch,
   type FileTicks,
   type Reading,
@@ -1305,9 +1306,8 @@ const ownOf = (file: PullFile): FileTicks => ticksIn(session.value?.key ?? '', f
 /** A file's ticks under its names before or after a rename. */
 function renamedTicks(file: PullFile): string[] {
   const whole = wholeFiles.value.get(file.path)
-  const names = new Set([file.oldPath, whole?.path, whole?.oldPath])
-  names.delete(file.path)
-  return [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
+  const key = session.value?.key ?? ''
+  return ticksUnder(file.path, [file.oldPath, whole?.path, whole?.oldPath], (name) => ticksIn(key, name))
 }
 
 /** The ticks a file reads by besides its own: under its other names, and GitHub's own. */

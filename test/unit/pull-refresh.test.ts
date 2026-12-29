@@ -1039,14 +1039,14 @@ describe('a pull request in a stack', () => {
 
   it("says it couldn't count all its changes when GitHub listed only some", async () => {
     github.changes.set('h1', { mergeBase: 'base', files: [file('one.ts')], capped: true })
-    await opened(pullAt('h1', { stack, files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED' }] }))
+    await opened(pullAt('h1', { stack, files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED', renamed: false }] }))
     expect(viewedOfAll.value).toBeNull()
   })
 
   it('counts all its changes as its stack does, without generated files, and tells those only their texts mark', async () => {
     github.changes.set('h1', { mergeBase: 'base', files: ['gen.ts', 'one.ts', 'two.ts'].map(file), capped: false })
     github.texts.set('h1:gen.ts', '// @generated\n')
-    await opened(pullAt('h1', { stack, files: [{ path: 'two.ts', viewedOnGitHub: 'VIEWED' }] }))
+    await opened(pullAt('h1', { stack, files: [{ path: 'two.ts', viewedOnGitHub: 'VIEWED', renamed: false }] }))
     expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
     expect(generatedByText.value).toEqual({ head: 'h1', paths: new Set(['gen.ts']) })
   })
@@ -1059,13 +1059,15 @@ const commitReads = () => github.changeReads.filter((read) => read.includes('..'
 const tick = (oid: string) => commitTick(oid)
 
 describe('ticking commits in the commits list', () => {
-  // Two commits, each adding a file, in a pull request of their own each time: the ticks of the tests before stay.
+  // Two commits, each adding a file unless `changed` says what each changed and all the changes leave, in a pull request
+  // of their own each time: the ticks of the tests before stay.
   const commits = [commit('c1', 'base'), commit('c2', 'c1')]
   let number = 10
-  async function twoCommits(extra: Partial<Pull> = {}) {
-    github.ranges.set('base..c1', [file('one.ts')])
-    github.ranges.set('c1..c2', [file('two.ts')])
-    github.changes.set('c2', { mergeBase: 'base', files: [file('one.ts'), file('two.ts')], capped: false })
+  const added = { c1: [file('one.ts')], c2: [file('two.ts')], all: [file('one.ts'), file('two.ts')] }
+  async function twoCommits(extra: Partial<Pull> = {}, changed: Record<keyof typeof added, Changes['files']> = added) {
+    github.ranges.set('base..c1', changed.c1)
+    github.ranges.set('c1..c2', changed.c2)
+    github.changes.set('c2', { mergeBase: 'base', files: changed.all, capped: false })
     const ref = { ...REF, number: number++ }
     github.pulls = [pullAt('c2', { id: `P${ref.number}`, ref, commits, commitCount: 2, ...extra })]
     github.pullReads = 0
@@ -1084,6 +1086,21 @@ describe('ticking commits in the commits list', () => {
     await tick('c1')
     expect([...viewedWhole.value.commits]).toEqual([])
     expect(viewedOfAll.value).toEqual({ n: 0, of: 2 })
+  })
+
+  it('counts a file renamed by a later commit viewed in all the changes, ticked commit by commit under both names', async () => {
+    // The first commit changes old.rb, the second renames it to new.rb and changes it again.
+    const edited = { ...file('old.rb'), status: 'modified' as const, blob: 'o1' }
+    const moved = { ...file('new.rb'), oldPath: 'old.rb', status: 'renamed' as const, blob: 'n2' }
+    github.versions.set('base:old.rb', 'o0')
+    github.versions.set('c1:old.rb', 'o1')
+    // Its versions read alone: this GitHub gives every text it reads the same one.
+    github.textsDown = true
+    const ref = await twoCommits({}, { c1: [edited], c2: [moved], all: [moved] })
+    await tick('c1')
+    await tick('c2')
+    expect(ticksIn(subjectKey(ref), 'old.rb').ticked).toEqual(['o0>o1'])
+    expect(viewedOfAll.value).toEqual({ n: 1, of: 1 })
   })
 
   it('reads the versions a commit changes its files from, to tick them', async () => {
@@ -1198,7 +1215,7 @@ describe('ticking commits in the commits list', () => {
     const whole = held()
     github.holds.set('c2', whole.promise)
     commitsOnScreen.value = true
-    await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED' }] })
+    await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED', renamed: false }] })
     expect(commitReads()).toEqual([])
     whole.open()
     await flushPromises()
@@ -1207,7 +1224,7 @@ describe('ticking commits in the commits list', () => {
 
   it('counts a file viewed on GitHub as something viewed', async () => {
     commitsOnScreen.value = true
-    await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED' }] })
+    await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED', renamed: false }] })
     expect(commitReads()).toEqual(['base..c1', 'c1..c2'])
     expect([...viewedWhole.value.commits]).toEqual(['c1'])
   })

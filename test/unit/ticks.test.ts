@@ -9,6 +9,7 @@ import {
   readChange,
   readFile,
   tickFile,
+  ticksUnder,
   withPatch,
   type FileTicks,
 } from '@/lib/ticks'
@@ -124,6 +125,17 @@ describe('ticking a file', () => {
     const unticked = { ticked: [], unticked: [changeKey(BASE, first)] }
     expect(readFile(unticked, [], { from: BASE, to: second }, base, true)).toBeNull()
     expect(readFile(none, [], { from: base, to: second }, base, true)).toBeNull()
+  })
+})
+
+describe('a file under its other names, before or after a rename', () => {
+  it('reads what was ticked under each other name once, and neither what was unticked there nor its own', () => {
+    const record: Record<string, FileTicks> = {
+      'new.rb': { ticked: [changeKey(first, second)], unticked: [] },
+      'old.rb': { ticked: [changeKey(base, first)], unticked: [changeKey(BASE, second)] },
+    }
+    const names = ['old.rb', 'new.rb', 'old.rb', null, undefined]
+    expect(ticksUnder('new.rb', names, (name) => record[name] ?? none)).toEqual([changeKey(base, first)])
   })
 })
 

@@ -104,6 +104,19 @@ export function readFile(
 export type GitHubTick = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 
 /**
+ * The ticks a file at `path` reads by under its other `names`, before or after a rename: those ticked under each, as
+ * `ticksOf` has a name's.
+ */
+export function ticksUnder(
+  path: string,
+  names: readonly (string | null | undefined)[],
+  ticksOf: (name: string) => FileTicks,
+): string[] {
+  const others = new Set(names.filter((name): name is string => !!name && name !== path))
+  return [...others].flatMap((name) => ticksOf(name).ticked)
+}
+
+/**
  * The ticks a file reads by besides its own: those under its other names, as before a rename, and GitHub's tick, which
  * reads as a tick on all the changes up to the file's version at the head.
  */
