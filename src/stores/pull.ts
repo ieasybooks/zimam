@@ -78,6 +78,11 @@ interface Seen {
   /** The last visit: when, and the head commit then. */
   at: number
   head: string
+  /**
+   * Where the last visit's diff started, with the head it's of, once what it changed was read there: one value, so tabs
+   * that write at once can't pair one head with another's start.
+   */
+  base?: [head: string, mergeBase: string]
   /** The changes ticked viewed, by the file's path, as lib/ticks names them. */
   ticked: Record<string, string[]>
   /** Changes unticked by hand that would still read as viewed, by GitHub's tick or by other ticks leading there. */
@@ -124,7 +129,12 @@ interface Session {
   problem: string | null
   missing: string | null
   /** The visit before this one, which the marks count from. Null on a first visit. */
-  lastVisit: { at: number; head: string } | null
+  lastVisit: Visit | null
+  /**
+   * The patches of the files' changes the last visit saw, by path, once read: only where its diff started elsewhere,
+   * as after a rebase. Undefined till then.
+   */
+  visitPatches: Read<Map<string, string | null>> | undefined
   runs: Read<CheckRuns>
   /** What each run of commits changed, by its key: ALL for the whole pull request. */
   changes: Map<string, Read<Changes>>
@@ -207,6 +217,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     problem: null,
     missing: null,
     lastVisit: null,
+    visitPatches: undefined,
     runs: null,
     changes: shallowReactive(new Map()),
     reads: new Map(),
@@ -242,9 +253,19 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
 
 const session = shallowRef<Session | null>(null)
 
+/** A visit: when, at which head, and where its diff started, once known. */
+interface Visit {
+  at: number
+  head: string
+  base?: string
+}
+
+/** Where a visit's diff started, if it was read at that visit's head. */
+const visitBase = (seen: Seen) => (Array.isArray(seen.base) && seen.base[0] === seen.head ? seen.base[1] : undefined)
+
 // The visit before this session's first look at each pull request or comparison. Reading one again in the session, or
 // reloading the workspace, keeps counting from there.
-const sessionVisits = new Map<string, { at: number; head: string } | null>()
+const sessionVisits = new Map<string, Visit | null>()
 
 /**
  * Reads what a session is of, telling `onHeads` where its diff starts and ends as soon as that's known: from a pull
@@ -285,7 +306,8 @@ async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   }
   if (session.value !== s) return
   const before = isPull(subject) ? adoptComparison(subject) : seenAll[s.key]
-  if (!sessionVisits.has(s.key)) sessionVisits.set(s.key, before ? { at: before.at, head: before.head } : null)
+  if (!sessionVisits.has(s.key))
+    sessionVisits.set(s.key, before ? { at: before.at, head: before.head, base: visitBase(before) } : null)
   s.lastVisit = sessionVisits.get(s.key) ?? null
   recordVisit(s, subject)
   s.subject = subject
@@ -350,10 +372,15 @@ function recordVisit(s: Session, subject: Subject) {
   }
 }
 
-/** Once what all the changes changed is read: the ticks a rewritten pull request carries (see carriedTicks). */
-function changesRead(s: Session, found: Changes) {
+/**
+ * Once what all the changes at `head` changed is read: where the visit's diff starts, if it's at this head, the ticks
+ * a rewritten pull request carries (see carriedTicks), and what the last visit saw, if a push rewrote it since.
+ */
+function changesRead(s: Session, found: Changes, head: string) {
+  readVisitPatches(s, found, head)
   const seen = seenAll[s.key]
   if (!seen) return
+  if (seen.head === head && visitBase(seen) !== found.mergeBase) seen.base = [head, found.mergeBase]
   for (const file of found.files) {
     const change = { patch: file.patchId, base: found.mergeBase, to: lastVersion(file) }
     const next = carriedTicks(ticksIn(s.key, file.path), change)
@@ -361,19 +388,38 @@ function changesRead(s: Session, found: Changes) {
   }
 }
 
-// Once all the changes are read, whoever read them: as the page opens, after a push, or as the diff goes back to them
-// after a read that failed. A second time changes nothing. Two branches drawn even have no diff, and what they changed
-// before isn't theirs now.
+// Once all the changes at the head shown are read, whoever read them: as the page opens, after a push, or as the diff
+// goes back to them after a read that failed. And once a visit is recorded at a head read before, out of sight. A
+// second time changes nothing. Two branches drawn even have no diff, and what they changed before isn't theirs now.
 watch(
   () => {
     const s = session.value
     const all = s?.changes.get(ALL)
     const read = s?.subject
     if (!s || !all || all === 'failed' || !read || read === 'failed' || !hasDiff(read)) return null
-    return { s, all }
+    return { s, all, head: read.headOid, visited: seenAll[s.key]?.head }
   },
-  (now) => now && changesRead(now.s, now.all),
+  (now) => now && changesRead(now.s, now.all, now.head),
 )
+
+/**
+ * Whether the last visit saw another head than `head` and its diff started elsewhere than `all`'s: a push rewrote the
+ * pull request since, as a rebase does.
+ */
+function rewrittenSince(visit: Visit | null, all: Changes, head: string): visit is Visit & { base: string } {
+  return !!visit?.base && visit.base !== all.mergeBase && visit.head !== head
+}
+
+/** Reads the patches the last visit saw, once, if a push rewrote the pull request since. */
+function readVisitPatches(s: Session, all: Changes, head: string) {
+  const visit = s.lastVisit
+  if (s.visitPatches !== undefined || !rewrittenSince(visit, all, head)) return
+  s.visitPatches = null
+  readRange(s.gh, s.ref.repo, visit.base, visit.head).then(
+    (found) => (s.visitPatches = new Map(found.files.map((file) => [file.path, file.patchId]))),
+    () => (s.visitPatches = 'failed'),
+  )
+}
 
 // The checks of the head read last.
 function readRuns(s: Session, subject: Subject) {
@@ -470,6 +516,8 @@ async function readAgain(s: Session): Promise<boolean> {
       const diffNow = hasDiff(next) && !hasDiff(before)
       // Texts GitHub couldn't give are asked for again as the files come in with the new answer.
       for (const [at, content] of s.texts) if ('failed' in content) s.asked.delete(at)
+      // So are the patches the last visit saw, as the page takes the new answer.
+      if (s.visitPatches === 'failed') s.visitPatches = undefined
       s.subject = next
       pullFound(next)
       if (isPull(next)) s.listed = listedAfter(listed, s.listed, next)
@@ -1099,7 +1147,9 @@ function readDiff(file: PullFile, work: boolean): FileDiff | null | 'binary' | '
   if (!('text' in old) || !('text' in next)) return 'failed'
   const visit = visitOf(file)
   if (visit === 'loading') return null
-  const key = `${file.oldAt}|${file.newAt}|${settings.ignoreSpace}|${!!visit}`
+  // What the last visit saw of the file: its text then, as it is now (seen whole), or nothing, without a visit.
+  const seen = visit ? (visit.text === next.text ? 'now' : 'then') : 'none'
+  const key = `${file.oldAt}|${file.newAt}|${settings.ignoreSpace}|${seen}`
   let diff = s.diffs.get(key)
   if (!diff && work) {
     diff = diffFiles({ old: old.text, new: next.text, ignoreSpace: settings.ignoreSpace, visited: visit?.text })
@@ -1128,14 +1178,32 @@ function visitOf(file: PullFile): { text: string | null } | 'loading' | undefine
   const s = session.value
   if (!s || !marking.value) return undefined
   const at = visitedAt(s, file)
-  // The same head as now: whatever the file says now was seen.
-  const then = at ? s.texts.get(at) : file.newAt ? contentOf(file.newAt) : { missing: true as const }
+  const same = at ? sameAsVisited(s, file) : false
+  if (same === 'loading') return 'loading'
+  // The same head as now, or the same change under a push that rewrote the pull request: whatever the file says now
+  // was seen.
+  const then = at && !same ? s.texts.get(at) : file.newAt ? contentOf(file.newAt) : { missing: true as const }
   if (!then) return 'loading'
   if ('missing' in then) return { text: null }
   return 'text' in then ? { text: then.text } : undefined
 }
 
-/** Changed since the last visit: the file is new since, gone since, or its text differs from then. */
+/**
+ * Whether a file's change is the one the last visit saw, by its patch, if a push rewrote the pull request since, as a
+ * rebase does. 'loading' while the patches that visit saw are read.
+ */
+function sameAsVisited(s: Session, file: PullFile): boolean | 'loading' {
+  const all = s.changes.get(ALL)
+  if (!file.patchId || !all || all === 'failed' || !rewrittenSince(s.lastVisit, all, file.at)) return false
+  const then = s.visitPatches
+  if (!then) return 'loading'
+  return then !== 'failed' && then.get(file.path) === file.patchId
+}
+
+/**
+ * Changed since the last visit: the file is new since, gone since, or its text differs from then, unless a push that
+ * rewrote the pull request since, as a rebase does, left its change as it was.
+ */
 export function freshFile(file: PullFile): boolean {
   const visit = visitOf(file)
   if (!visit || visit === 'loading') return false

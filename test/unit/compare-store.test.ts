@@ -224,6 +224,14 @@ describe('two branches compared on their own page', () => {
     expect(shownFiles.value).toHaveLength(2)
   })
 
+  it('keep no start of their last diff for a head they drew even at', async () => {
+    await compare(compared(), compared({ headOid: 'h2', baseOid: 'h2', commitCount: 0, standing: 'identical' }))
+    await backInSight(61_000)
+    const seen = JSON.parse(localStorage.getItem('zimam:seen:') ?? '{}')[compareKey(BRANCHES)]
+    expect(seen.head).toBe('h2')
+    expect(seen.base?.[0]).not.toBe('h2')
+  })
+
   describe('back in sight sooner than a minute', () => {
     beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
     afterEach(() => void vi.useRealTimers())

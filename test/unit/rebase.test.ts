@@ -8,6 +8,8 @@ import { BASE, readTicked } from '@/lib/ticks'
 import { client } from '@/stores/data'
 import {
   commitTick,
+  diffOf,
+  freshFile,
   refreshPull,
   setViewed,
   showAllChanges,
@@ -157,6 +159,13 @@ const commit = (oid: string, parent: string) => ({
   checks: null,
 })
 
+// A promise and the way to settle it, for a read held until a test lets it go.
+function held() {
+  const gate: { open?: () => void } = {}
+  const promise = new Promise<void>((resolve) => (gate.open = resolve))
+  return { promise, open: () => gate.open?.() }
+}
+
 // h1 as two commits on mb1 that change bill.rb in turn, with the versions they change it from.
 function twoCommits() {
   github.ranges.set('mb1..c1', [bill('bill-c1', 'q1')])
@@ -168,6 +177,15 @@ function twoCommits() {
 
 // bill.rb as GitHub's own tick has it.
 const onGitHub = (viewedOnGitHub: 'VIEWED' | 'UNVIEWED') => ({ files: [{ path: 'bill.rb', viewedOnGitHub }] })
+
+/** The pull request's record of what the reader saw, as stored. */
+const seen = () => JSON.parse(localStorage.getItem('zimam:seen:') ?? '{}')[key()]
+
+// The tab out of sight, or back in sight.
+function setSight(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
 
 // The pull request at h2 as two commits on mb2, where what all its changes changed can't be read at first.
 function failingAtH2() {
@@ -185,6 +203,16 @@ async function backFromCommits() {
   await flushPromises()
 }
 
+// The last visit saw bill.rb at h1, with the line it adds, and its patch then. The layer below added a line since, on
+// top, and the pull request was rebased on it: h2.
+function visited(patchId: string) {
+  stored({ at: 1, head: 'h1', base: ['h1', 'mb1'], ticked: {}, unticked: {} })
+  github.ranges.set('mb1..h1', [bill('bill1', patchId)])
+  github.texts.set('h1:bill.rb', 'a\nadded\n')
+  github.texts.set('h2:bill.rb', 'below\na\nadded\n')
+  github.texts.set('mb2:bill.rb', 'below\na\n')
+}
+
 beforeEach(() => {
   number++
   github.changes = new Map()
@@ -195,6 +223,7 @@ beforeEach(() => {
   github.texts = new Map()
   github.versions = new Map()
   pullScope.value = null
+  Reflect.deleteProperty(document, 'visibilityState')
   pushes()
 })
 // One client throughout: another would open the last test's pull request again.
@@ -321,5 +350,122 @@ describe('a file unticked, after a push that rewrote the pull request', () => {
     expect(reading()).toBeNull()
     await rebased()
     expect(reading()).toBeNull()
+  })
+})
+
+describe('a file changed since the last visit, after a push that rewrote the pull request', () => {
+  it("isn't when its change is the same", async () => {
+    visited('p1')
+    await opened(pullAt('h2'))
+    expect(freshFile(shown())).toBe(false)
+    await refreshPull()
+    await flushPromises()
+    expect(github.rangeReads).toEqual(['mb1..h1'])
+  })
+
+  it('waits for what the last visit saw before marking the file or its lines', async () => {
+    visited('p1')
+    const read = held()
+    github.holds.set('mb1..h1', read.promise)
+    await opened(pullAt('h2'))
+    expect(freshFile(shown())).toBe(false)
+    expect(diffOf(shown())).toBeNull()
+    read.open()
+    await flushPromises()
+    expect(freshFile(shown())).toBe(false)
+    const diff = diffOf(shown())
+    expect(diff && typeof diff === 'object' && diff.lines.every((line) => line.seen !== false)).toBe(true)
+  })
+
+  it('asks again for what the last visit saw when GitHub couldn’t give it, as the page is read again', async () => {
+    visited('p1')
+    // A base without the layer below's line: the line the last visit didn't see is in the diff.
+    github.texts.set('mb2:bill.rb', 'a\n')
+    github.failing.add('mb1..h1')
+    await opened(pullAt('h2'))
+    expect(freshFile(shown())).toBe(true)
+    expect(diffOf(shown())).not.toBeNull()
+    github.failing.delete('mb1..h1')
+    await refreshPull()
+    await flushPromises()
+    expect(github.rangeReads).toEqual(['mb1..h1', 'mb1..h1'])
+    expect(freshFile(shown())).toBe(false)
+    const diff = diffOf(shown())
+    expect(diff && typeof diff === 'object' && diff.lines.every((line) => line.seen !== false)).toBe(true)
+  })
+
+  it('is when its change differs', async () => {
+    visited('p0')
+    await opened(pullAt('h2'))
+    expect(freshFile(shown())).toBe(true)
+  })
+
+  it('is when GitHub can’t say what the last visit saw, as before', async () => {
+    visited('p1')
+    github.failing.add('mb1..h1')
+    await opened(pullAt('h2'))
+    expect(freshFile(shown())).toBe(true)
+  })
+
+  it('goes by the text when the visit’s diff started where now’s does, reading nothing more', async () => {
+    visited('p1')
+    stored({ at: 1, head: 'h1', base: ['h1', 'mb2'], ticked: {}, unticked: {} })
+    await opened(pullAt('h2'))
+    expect(github.rangeReads).toEqual([])
+    expect(freshFile(shown())).toBe(true)
+  })
+
+  it('goes by the text for a visit kept without its start, or with another head’s, as tabs writing at once can leave', async () => {
+    visited('p1')
+    stored({ at: 1, head: 'h1', ticked: {}, unticked: {} })
+    await opened(pullAt('h2'))
+    expect(freshFile(shown())).toBe(true)
+    number++
+    visited('p1')
+    stored({ at: 1, head: 'h1', base: ['h0', 'mb1'], ticked: {}, unticked: {} })
+    await opened(pullAt('h2'))
+    expect(github.rangeReads).toEqual([])
+    expect(freshFile(shown())).toBe(true)
+  })
+
+  it('reads nothing more when the last visit saw the same head', async () => {
+    stored({ at: 1, head: 'h2', base: ['h2', 'mb1'], ticked: {}, unticked: {} })
+    await opened(pullAt('h2'))
+    expect(github.rangeReads).toEqual([])
+    expect(freshFile(shown())).toBe(false)
+  })
+
+  it('records where each visit’s diff started, once it’s read at that head', async () => {
+    await opened(pullAt('h1'), pullAt('h2'))
+    expect(seen()).toMatchObject({ head: 'h1', base: ['h1', 'mb1'] })
+    await rebased()
+    expect(seen()).toMatchObject({ head: 'h2', base: ['h2', 'mb2'] })
+  })
+
+  it('marks nothing once all the changes are read again from the commits shown, after a read that failed', async () => {
+    visited('p1')
+    await opened(failingAtH2())
+    await backFromCommits()
+    expect(freshFile(shown())).toBe(false)
+    const diff = diffOf(shown())
+    expect(diff && typeof diff === 'object' && diff.lines.every((line) => line.seen !== false)).toBe(true)
+  })
+
+  it('records where a visit’s diff started when the tab comes back to a push read out of sight', async () => {
+    await opened(pullAt('h1'), pullAt('h2'))
+    setSight('hidden')
+    await rebased()
+    expect(seen().head).toBe('h1')
+    setSight('visible')
+    await rebased()
+    expect(seen()).toMatchObject({ head: 'h2', base: ['h2', 'mb2'] })
+  })
+
+  it('forgets where the last one started when what its head changed can’t be read', async () => {
+    github.failing.add('h2')
+    await opened(pullAt('h1'), pullAt('h2'))
+    await rebased()
+    expect(seen().head).toBe('h2')
+    expect(seen().base?.[0]).not.toBe('h2')
   })
 })
