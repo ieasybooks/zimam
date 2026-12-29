@@ -206,12 +206,22 @@ export function pairsOf(dels: number[], adds: number[], apart?: Apart): Pair[] {
   return pairs
 }
 
-/** Marks the words that changed in the lines that face each other, in a change of a sensible size. */
-export function markWords(lines: Line[], pairs: Pair[]) {
+/**
+ * How long marking words may take over one file. Each line's diff is quick, but a file of hundreds of long lines, each
+ * changed throughout, would hold the page for seconds; past this, its other changed lines show whole.
+ */
+export const WORDS_MAX_MS = 100
+
+/**
+ * Marks the words that changed in the lines that face each other, in a change of a sensible size, while the clock is
+ * before `until`.
+ */
+export function markWords(lines: Line[], pairs: Pair[], until = Infinity) {
   const sides = [0, 1].map((side) => pairs.filter((pair) => pair[side] !== null).length)
   if (sides.some((count) => count > WORDS_MAX_CHANGE)) return
   for (const [del, add] of pairs) {
     if (del === null || add === null) continue
+    if (performance.now() > until) return
     const spans = wordSpans(lines[del].text, lines[add].text)
     if (!spans) continue
     lines[del] = { ...lines[del], words: spans[0] }
@@ -248,6 +258,7 @@ export function diffFiles({ old, new: next, ignoreSpace = false, visited }: Diff
 
   const lines: Line[] = []
   const changes: number[] = []
+  const wordsUntil = performance.now() + WORDS_MAX_MS
   let ia = 0
   let ib = 0
   let additions = 0
@@ -286,7 +297,7 @@ export function diffFiles({ old, new: next, ignoreSpace = false, visited }: Diff
       const dels = Array.from({ length: op.count }, (_, n) => start + n)
       const adds = Array.from({ length: nextOp.count }, (_, n) => start + op.count + n)
       for (let n = 0; n < nextOp.count; n++) pushAdd()
-      markWords(lines, pairsOf(dels, adds))
+      markWords(lines, pairsOf(dels, adds), wordsUntil)
       index++
     }
   }

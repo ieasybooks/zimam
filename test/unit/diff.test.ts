@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   arrowsOf,
@@ -8,6 +8,7 @@ import {
   splitRows,
   visibleBlocks,
   WORDS_MAX_EDITS,
+  WORDS_MAX_MS,
   type Block,
   type Line,
 } from '@/lib/diff'
@@ -42,6 +43,16 @@ describe('diffFiles', () => {
 
   it('marks the words that changed in a changed line', () => {
     expect(marks('const width = 10', 'const width = 12')).toEqual([['10'], ['12']])
+  })
+
+  it('marks words in a file for a tenth of a second at most, and shows its other changed lines whole', () => {
+    // Each read of the clock, once as the file starts and once before each line it marks, comes later.
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += WORDS_MAX_MS * 0.4))
+    const { lines } = diffFiles({ old: 'a 1\nx\nb 1\nx\nc 1\nx\nd 1\n', new: 'a 2\nx\nb 2\nx\nc 2\nx\nd 2\n' })
+    now.mockRestore()
+    const marked = lines.filter((line) => line.kind !== 'same').map((line) => line.words !== null)
+    expect(marked).toEqual([true, true, true, true, false, false, false, false])
   })
 
   describe('on long lines', () => {
