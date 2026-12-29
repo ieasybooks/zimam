@@ -164,6 +164,7 @@ const file = (path: string) => ({
   additions: 1,
   deletions: 0,
   blob: path,
+  patchId: null as string | null,
 })
 
 // A file as a commit leaves it, changed, by its blob.

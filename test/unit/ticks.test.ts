@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
 import { NO_FILE } from '@/lib/changes'
-import { BASE, changeKey, readChange, readFile, tickFile, type FileTicks } from '@/lib/ticks'
+import {
+  BASE,
+  carriedTicks,
+  changeKey,
+  keepsPatch,
+  readChange,
+  readFile,
+  tickFile,
+  withPatch,
+  type FileTicks,
+} from '@/lib/ticks'
 
 // A file's versions as a pull request takes it along: at the base, then after each of its commits.
 const [base, first, second, third] = ['b0', 'b1', 'b2', 'b3']
@@ -114,5 +124,42 @@ describe('ticking a file', () => {
     const unticked = { ticked: [], unticked: [changeKey(BASE, first)] }
     expect(readFile(unticked, [], { from: BASE, to: second }, base, true)).toBeNull()
     expect(readFile(none, [], { from: base, to: second }, base, true)).toBeNull()
+  })
+})
+
+describe('a change read whole, through a push that rewrote the pull request', () => {
+  // Ticked at the head on mb1, then rebased on mb2: the same patch at another version.
+  const read = { patch: 'p1', base: 'mb1', to: second }
+  const ticked = withPatch(tickFile(none, [], { from: BASE, to: second }, base, true), read)
+  const rebased = { patch: 'p1', base: 'mb2', to: third }
+
+  it('keeps one change, the latest, beside the ticks, and reads nothing viewed by it alone', () => {
+    const latest = withPatch(ticked, { patch: 'p2', base: 'mb1', to: third })
+    expect([keepsPatch(ticked, read), keepsPatch(latest, read)]).toEqual([true, false])
+    expect(readFile(latest, [], { from: BASE, to: second }, base)).toBe('viewed')
+    expect(carriedTicks(latest, rebased)).toBeNull()
+    expect(carriedTicks(withPatch(ticked, null), rebased)).toBeNull()
+    expect(readFile(withPatch(none, read), [], { from: BASE, to: second }, base)).toBeNull()
+  })
+
+  it('is ticked at its new version when its patch is the same on another base, where versions alone read it', () => {
+    const carried = carriedTicks(ticked, rebased)!
+    expect(readChange(carried.ticked, BASE, third)).toBe('viewed')
+    expect(keepsPatch(carried, rebased)).toBe(true)
+    expect(carriedTicks(carried, rebased)).toBeNull()
+  })
+
+  it('stays as it is with another patch, or none', () => {
+    expect(carriedTicks(ticked, { ...rebased, patch: 'p2' })).toBeNull()
+    expect(carriedTicks(ticked, { ...rebased, patch: null })).toBeNull()
+    expect(carriedTicks(none, rebased)).toBeNull()
+  })
+
+  it('stays as it is on the same base, where another version is another change whatever its patch says', () => {
+    expect(carriedTicks(ticked, { ...rebased, base: 'mb1' })).toBeNull()
+  })
+
+  it('stays unticked where it was unticked by hand at the new version', () => {
+    expect(carriedTicks({ ...ticked, unticked: [changeKey(BASE, third)] }, rebased)).toBeNull()
   })
 })

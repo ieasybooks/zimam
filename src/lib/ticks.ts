@@ -11,6 +11,24 @@ export const changeKey = (from: string, to: string) => `${from}>${to}`
 /** Whether a tick was made on all the changes, not on a run of commits: it starts at BASE. */
 export const onAllChanges = (tick: string) => tick.startsWith(`${BASE}>`)
 
+/**
+ * A file's change in all the changes, as a push can rewrite it: its patch (lib/changes' patchIdOf), the commit the
+ * diff starts at, and the version it leaves the file at.
+ */
+export interface Rewritable {
+  patch: string | null
+  base: string
+  to: string
+}
+
+/**
+ * The change a file was last read whole at, kept as a tick of its own. A push that rewrites the pull request on another
+ * base without changing the file's change, as a rebase does, gives the file other versions, and the patch says the
+ * change is the one read: see carriedTicks. It leads nowhere itself, as no version starts with `#`.
+ */
+const patchTick = (change: Rewritable & { patch: string }) => `#${change.patch}@${change.base}>${change.to}`
+const isPatch = (tick: string) => tick.startsWith('#')
+
 /** The versions ticks lead to from any of `starts`, a tick away at least. */
 function reached(ticks: readonly string[], starts: readonly string[]): Set<string> {
   const steps = ticks.map((tick) => {
@@ -127,4 +145,31 @@ export function tickFile(
   const next = { ticked: withTick(own.ticked, key, false), unticked: withTick(own.unticked, key, false) }
   if (readFile(next, others, change, base) === 'viewed') next.unticked = withTick(next.unticked, key, true)
   return next
+}
+
+/** Whether a file's own ticks keep `change` as the change last read whole. */
+export const keepsPatch = (own: FileTicks, change: Rewritable) =>
+  change.patch !== null && own.ticked.includes(patchTick({ ...change, patch: change.patch }))
+
+/** A file's own ticks with `change` kept as the change last read whole, or with none kept (null). */
+export function withPatch(own: FileTicks, change: Rewritable | null): FileTicks {
+  const ticked = own.ticked.filter((tick) => !isPatch(tick))
+  const patch = change?.patch
+  return { ...own, ticked: patch ? [...ticked, patchTick({ ...change, patch })].slice(-KEPT) : ticked }
+}
+
+/**
+ * A file's own ticks once its change in all the changes is known, or null when they stay as they are. The change last
+ * read whole, with the same patch, from another base and at another version: a push rewrote the pull request under
+ * it, as a rebase does, so it's ticked at this version too, where other layers of a stack and other tabs read it. On
+ * the same base, another version is another change, whatever its patch says, as when an edit moved to lines just like
+ * the ones it left. Never against a tick taken off by hand at this version.
+ */
+export function carriedTicks(own: FileTicks, change: Rewritable): FileTicks | null {
+  const { patch, base, to } = change
+  const key = changeKey(BASE, to)
+  const kept = own.ticked.find(isPatch)
+  if (!patch || !kept?.startsWith(`#${patch}@`) || kept.startsWith(`#${patch}@${base}>`)) return null
+  if (own.unticked.includes(key)) return null
+  return { ...own, ticked: withTick(withPatch(own, change).ticked, key, true) }
 }

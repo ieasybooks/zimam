@@ -105,6 +105,7 @@ async function opened(files: Record<string, [old: string | null, next: string | 
       additions: 1,
       deletions: 0,
       blob: path,
+      patchId: null,
     })),
   }
   for (const [path, [old, next]] of Object.entries(files)) {

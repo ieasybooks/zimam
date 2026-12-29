@@ -201,6 +201,7 @@ function file(path: string, additions = 1) {
     additions,
     deletions: 0,
     blob: path,
+    patchId: null,
   }
 }
 

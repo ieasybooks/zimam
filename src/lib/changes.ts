@@ -18,6 +18,8 @@ export interface FileChange {
   deletions: number
   /** The file's blob at the head, or at the base for a removed file. */
   blob: string
+  /** What its change is, whatever lines it falls on: see patchIdOf. */
+  patchId: string | null
 }
 
 export interface Changes {
@@ -37,6 +39,8 @@ interface RestFile {
   sha: string
   /** Where to read the file, at the commit listed: a pull request's head as it is now, but for a removed file. */
   contents_url: string
+  /** Its diff, which GitHub leaves out for a binary file or a long diff. */
+  patch?: string
 }
 
 const toFile = (raw: RestFile): FileChange => ({
@@ -46,7 +50,35 @@ const toFile = (raw: RestFile): FileChange => ({
   additions: raw.additions,
   deletions: raw.deletions,
   blob: raw.sha,
+  patchId: patchIdOf(raw.patch, `${raw.status} ${raw.previous_filename ?? ''}`),
 })
+
+/**
+ * What a file's change is, whatever lines it falls on: its diff as GitHub gives it, the changed lines with three lines
+ * around them and the heading of the block they're in, summed up without the line numbers, much as git's patch-id
+ * tells a commit after a rebase. A push that rewrites the pull request on a base that changed the file elsewhere keeps
+ * it. `kind` says what the diff doesn't: whether the file was removed or only emptied, and renamed from where. Null
+ * without a diff: GitHub gives none for a binary file or a long diff, and a renamed file may have no change.
+ */
+export function patchIdOf(patch: string | undefined, kind = ''): string | null {
+  if (!patch) return null
+  const lines = patch.split('\n').map((line) => line.replace(/^@@ [^@]* @@/, '@@'))
+  return sum([kind, ...lines].join('\n'))
+}
+
+/** A 53-bit sum of a text, as cyrb53 makes it: two diffs share one by chance about once in 10^16 times. */
+function sum(text: string) {
+  let a = 0xdeadbeef
+  let b = 0x41c6ce57
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index)
+    a = Math.imul(a ^ code, 2654435761)
+    b = Math.imul(b ^ code, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
+}
 
 // A comparison lists its first 300 files and no more, on any page.
 const COMPARED = 300
