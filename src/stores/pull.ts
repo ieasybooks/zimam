@@ -1261,13 +1261,14 @@ const versionAt = (s: Session, at: string | null) => (at === null ? NO_FILE : s.
 /** A file's version as a diff leaves it. */
 const lastVersion = (file: FileChange) => (file.status === 'removed' ? NO_FILE : file.blob)
 
-/** The pull request's own files, by path, and by the path a renamed one came from: all the changes start them. */
+/**
+ * The pull request's own files, by path, and by the path a renamed one came from: all the changes start them. A file
+ * still at the path another came from, as a copy's source is, keeps it.
+ */
 const wholeFiles = computed(() => {
   const byPath = new Map<string, PullFile>()
-  for (const file of allFiles.value) {
-    byPath.set(file.path, file)
-    if (file.oldPath) byPath.set(file.oldPath, file)
-  }
+  for (const file of allFiles.value) if (file.oldPath) byPath.set(file.oldPath, file)
+  for (const file of allFiles.value) byPath.set(file.path, file)
   return byPath
 })
 

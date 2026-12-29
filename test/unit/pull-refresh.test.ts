@@ -1103,6 +1103,18 @@ describe('ticking commits in the commits list', () => {
     expect(viewedOfAll.value).toEqual({ n: 1, of: 1 })
   })
 
+  it('reads a file by its own name where another came from there, as a copy comes from its source', async () => {
+    // The first commit changes a.rb, the second copies it to b.rb: GitHub's tick is on a.rb alone.
+    const source = { ...file('a.rb'), status: 'modified' as const }
+    const copy = { ...file('b.rb'), oldPath: 'a.rb', status: 'copied' as const }
+    const files = [
+      { path: 'a.rb', viewedOnGitHub: 'VIEWED' as const, renamed: false },
+      { path: 'b.rb', viewedOnGitHub: 'UNVIEWED' as const, renamed: true },
+    ]
+    await twoCommits({ files }, { c1: [source], c2: [copy], all: [source, copy] })
+    expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
+  })
+
   it('reads the versions a commit changes its files from, to tick them', async () => {
     await twoCommits()
     github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }])
