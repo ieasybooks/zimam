@@ -68,6 +68,7 @@ const file = (path: string) => ({
   additions: 1,
   deletions: 0,
   blob: path,
+  patchId: null,
 })
 
 function compared(extra: Partial<Comparison> = {}): Comparison {

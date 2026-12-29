@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { NO_FILE, readTexts, readVersions } from '@/lib/changes'
+import { NO_FILE, patchIdOf, readRange, readTexts, readVersions } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 
 // GitHub's answer to a read of three blobs: one there, one missing, one it couldn't give.
@@ -43,5 +43,56 @@ describe('reading blobs', () => {
     } as unknown as GitHub
     expect((await readTexts(gh, 'o/r', batch)).map((found) => found.version)).toEqual([undefined, undefined, undefined])
     expect(await readVersions(gh, 'o/r', batch)).toEqual(new Map())
+  })
+})
+
+// A hunk of a diff, at lines `at`, adding a line after `around`.
+const hunk = (at: string, around: string) => `@@ ${at} @@ def total\n ${around}\n+  tax\n end`
+
+describe("telling a file's change by its patch", () => {
+  it('tells the same change on other lines, as after a rebase, from another', () => {
+    const before = patchIdOf(hunk('-10,2 +10,3', 'sum'))
+    expect(before).toMatch(/^[0-9a-z]+$/)
+    expect(patchIdOf(hunk('-14,2 +14,3', 'sum'))).toBe(before)
+    expect(patchIdOf(hunk('-10,2 +10,3', 'total'))).not.toBe(before)
+    expect(patchIdOf(`${hunk('-10,2 +10,3', 'sum')}\n-  rate`)).not.toBe(before)
+  })
+
+  it('tells the same lines in another block, under another heading', () => {
+    expect(patchIdOf(hunk('-10,2 +10,3', 'sum').replace('def total', 'def subtotal'))).not.toBe(
+      patchIdOf(hunk('-10,2 +10,3', 'sum')),
+    )
+  })
+
+  it('tells a file removed from one emptied, and one renamed from elsewhere, though their diffs are the same', () => {
+    const emptied = '@@ -1 +0,0 @@\n-hello'
+    expect(patchIdOf(emptied, 'removed ')).not.toBe(patchIdOf(emptied, 'modified '))
+    expect(patchIdOf(emptied, 'renamed a.rb')).not.toBe(patchIdOf(emptied, 'renamed b.rb'))
+  })
+
+  it('tells a last line that lost its line end', () => {
+    expect(patchIdOf(`${hunk('-1,2 +1,3', 'sum')}\n\\ No newline at end of file`)).not.toBe(
+      patchIdOf(hunk('-1,2 +1,3', 'sum')),
+    )
+  })
+
+  it('has none without a diff', () => {
+    expect(patchIdOf(undefined)).toBeNull()
+    expect(patchIdOf('')).toBeNull()
+  })
+
+  it("reads each file's patch with what changed", async () => {
+    const file = { filename: 'bill.rb', status: 'modified', additions: 1, deletions: 0, sha: 'b1' }
+    const gh = {
+      rest: async () => ({
+        merge_base_commit: { sha: 'mb' },
+        files: [
+          { ...file, patch: hunk('-1,2 +1,3', 'sum') },
+          { ...file, filename: 'logo.png' },
+        ],
+      }),
+    } as unknown as GitHub
+    const { files } = await readRange(gh, 'o/r', 'base', 'head')
+    expect(files.map((each) => each.patchId)).toEqual([patchIdOf(hunk('-1,2 +1,3', 'sum'), 'modified '), null])
   })
 })

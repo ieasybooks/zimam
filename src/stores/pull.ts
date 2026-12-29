@@ -52,7 +52,17 @@ import {
 import { inSight } from '@/lib/sight'
 import type { Stack } from '@/lib/stack'
 import { subjectsOf } from '@/lib/subjects'
-import { BASE, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
+import {
+  BASE,
+  carriedTicks,
+  keepsPatch,
+  otherTicks,
+  readTicked,
+  tickFile,
+  withPatch,
+  type FileTicks,
+  type Reading,
+} from '@/lib/ticks'
 import { AREAS, type Area, type FileMode, type FileOrder, type Item } from '@/types'
 
 import { branchOpened } from './branches'
@@ -339,6 +349,31 @@ function recordVisit(s: Session, subject: Subject) {
     head: subject.headOid,
   }
 }
+
+/** Once what all the changes changed is read: the ticks a rewritten pull request carries (see carriedTicks). */
+function changesRead(s: Session, found: Changes) {
+  const seen = seenAll[s.key]
+  if (!seen) return
+  for (const file of found.files) {
+    const change = { patch: file.patchId, base: found.mergeBase, to: lastVersion(file) }
+    const next = carriedTicks(ticksIn(s.key, file.path), change)
+    if (next) keep(seen.ticked, file.path, next.ticked)
+  }
+}
+
+// Once all the changes are read, whoever read them: as the page opens, after a push, or as the diff goes back to them
+// after a read that failed. A second time changes nothing. Two branches drawn even have no diff, and what they changed
+// before isn't theirs now.
+watch(
+  () => {
+    const s = session.value
+    const all = s?.changes.get(ALL)
+    const read = s?.subject
+    if (!s || !all || all === 'failed' || !read || read === 'failed' || !hasDiff(read)) return null
+    return { s, all }
+  },
+  (now) => now && changesRead(now.s, now.all),
+)
 
 // The checks of the head read last.
 function readRuns(s: Session, subject: Subject) {
@@ -1155,7 +1190,7 @@ const seenNow = computed(() => (session.value ? seenAll[session.value.key] : und
 /** A file's version at a `commit:path`, NO_FILE for a side it doesn't have, or undefined while it isn't known. */
 const versionAt = (s: Session, at: string | null) => (at === null ? NO_FILE : s.versions.get(at))
 /** A file's version as a diff leaves it. */
-const lastVersion = (file: PullFile) => (file.newAt ? file.blob : NO_FILE)
+const lastVersion = (file: FileChange) => (file.status === 'removed' ? NO_FILE : file.blob)
 
 /** The pull request's own files, by path, and by the path a renamed one came from: all the changes start them. */
 const wholeFiles = computed(() => {
@@ -1247,8 +1282,37 @@ function tickIn(s: Session, run: Scope | null, picked: PullFile[], on: boolean) 
     const next = tickFile(ownOf(file), othersOf(file), change, baseVersion(s, file), on)
     keep(seen.ticked, file.path, next.ticked)
     keep(seen.unticked, file.path, next.unticked)
+    // A change unticked can't come back with a push: the change last read whole goes, even before all the changes are
+    // read. While the file still reads viewed by the reader's own ticks, it's kept again (see patchesToKeep).
+    if (on) continue
+    const path = wholeFiles.value.get(file.path)?.path ?? file.path
+    keep(seen.ticked, path, withPatch(ticksIn(s.key, path), null).ticked)
   }
 }
+
+/**
+ * The changes to keep as last read whole, by path, for a push that rewrites the pull request without changing them
+ * (see carriedTicks): each file's change in all the changes that the reader's own ticks read viewed, however they add
+ * up, on all the changes or commit by commit (once its version at the base is known), before patches were kept too.
+ * GitHub's tick doesn't count: unticked there, a push would bring the file back viewed.
+ */
+const patchesToKeep = computed(() => {
+  const s = session.value
+  if (!s) return []
+  return allFiles.value.flatMap((file) => {
+    const own = ownOf(file)
+    const change = { patch: file.patchId, base: file.base, to: lastVersion(file) }
+    if (change.patch === null || !own.ticked.length || keepsPatch(own, change)) return []
+    const read = readTicked(own, renamedTicks(file), undefined, { from: BASE, to: change.to }, baseVersion(s, file))
+    return read === 'viewed' ? [{ path: file.path, change }] : []
+  })
+})
+watch(patchesToKeep, (found) => {
+  const s = session.value
+  const seen = s && seenAll[s.key]
+  if (seen)
+    for (const { path, change } of found) keep(seen.ticked, path, withPatch(ticksIn(s.key, path), change).ticked)
+})
 
 /** How a commit's tick shows: as the reader asked while its tick is on its way, and viewed or not after. */
 export const commitTicked = (oid: string) => session.value?.ticking.get(oid) ?? viewedWhole.value.commits.has(oid)
