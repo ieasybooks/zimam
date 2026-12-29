@@ -1,8 +1,25 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { arrowsOf, diffFiles, GAP_STEP, revealed, splitRows, visibleBlocks, type Block, type Line } from '@/lib/diff'
+import {
+  arrowsOf,
+  diffFiles,
+  GAP_STEP,
+  revealed,
+  splitRows,
+  visibleBlocks,
+  WORDS_MAX_EDITS,
+  WORDS_MAX_MS,
+  type Block,
+  type Line,
+} from '@/lib/diff'
 
 const kinds = (lines: Line[]) => lines.map((line) => `${line.kind[0]}${line.old ?? ''}:${line.new ?? ''}`)
+const text = (words: string[]) => words.join(' ')
+/** What each line of a one-line change marks as changed in it, or null when it shows whole. */
+const marks = (old: string, next: string) =>
+  diffFiles({ old: `${old}\n`, new: `${next}\n` }).lines.map(
+    (line) => line.words?.map((span) => line.text.slice(span.from, span.to)) ?? null,
+  )
 
 describe('diffFiles', () => {
   it('numbers each side, and counts and finds the changes', () => {
@@ -25,9 +42,104 @@ describe('diffFiles', () => {
   })
 
   it('marks the words that changed in a changed line', () => {
-    const [removed, added] = diffFiles({ old: 'const width = 10\n', new: 'const width = 12\n' }).lines
-    expect(removed.text.slice(removed.words![0].from, removed.words![0].to)).toBe('10')
-    expect(added.text.slice(added.words![0].from, added.words![0].to)).toBe('12')
+    expect(marks('const width = 10', 'const width = 12')).toEqual([['10'], ['12']])
+  })
+
+  it('marks words in a file for a tenth of a second at most, and shows its other changed lines whole', () => {
+    // Each read of the clock, once as the file starts and once before each line it marks, comes later.
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += WORDS_MAX_MS * 0.4))
+    const { lines } = diffFiles({ old: 'a 1\nx\nb 1\nx\nc 1\nx\nd 1\n', new: 'a 2\nx\nb 2\nx\nc 2\nx\nd 2\n' })
+    now.mockRestore()
+    const marked = lines.filter((line) => line.kind !== 'same').map((line) => line.words !== null)
+    expect(marked).toEqual([true, true, true, true, false, false, false, false])
+  })
+
+  describe('on long lines', () => {
+    // A paragraph of thousands of characters, no two of its words alike.
+    const words = Array.from({ length: WORDS_MAX_EDITS + 200 }, (_, index) => `word${index}`)
+    // The paragraph with words 100 up to `end` rewritten: each is removed and added, twice the edits a word diff looks
+    // through.
+    const end = 100 + WORDS_MAX_EDITS
+    const rewritten = words.map((word, index) => (index >= 100 && index < end ? `new${index}` : word))
+
+    it('marks the words that changed', () => {
+      expect(marks(text(words), text(words.with(40, 'changed').with(250, 'again')))).toEqual([
+        ['word40', 'word250'],
+        ['changed', 'again'],
+      ])
+    })
+
+    it('marks a stretch rewritten past what a word diff looks through as one, between what the lines share', () => {
+      expect(marks(text(words), text(rewritten))).toEqual([
+        [text(words.slice(100, end))],
+        [text(rewritten.slice(100, end))],
+      ])
+    })
+
+    it('marks what a line gained after punctuation from where it goes on', () => {
+      const old = '<% set_meta_tags('
+      expect(marks(old, `${old}${text(words)}) %>`)).toEqual([[], [`${text(words)}) %>`]])
+    })
+
+    // Words and characters that start alike, or end alike, as a reader sees them: each a word or one character.
+    const startAlike = [
+      ['كتابٌ', 'كتبٌ'],
+      ['كتابٌ', 'كتابٍ'],
+      ['كَتَبَ', 'كَتَمَ'],
+      ['foo_bar', 'foo_baz'],
+      ['𝐚𝐛', '𝐚𝐜'],
+      ['😀', '😃'],
+      ['❤️', '❤︎'],
+      ['👍🏽', '👍🏻'],
+      ['👩‍💻', '👩‍🔬'],
+      ['🇺🇸', '🇺🇦'],
+    ]
+    const endAlike = [
+      ['x_foo', 'y_foo'],
+      ['-foo', 'xfoo'],
+      ['a\u0301', 'e\u0301'],
+      ['🔥', '🤥'],
+      ['❤️', '☀️'],
+      ['👍🏽', '👎🏽'],
+      ['👨‍💻', '👩‍💻'],
+      ['🇦🇺', '🇪🇺'],
+    ]
+
+    it('keeps that stretch to whole words in any script, and to whole characters, at its start and its end', () => {
+      for (const [at, pairs] of [
+        [100, startAlike],
+        [end, endAlike],
+      ] as const) {
+        for (const [was, now] of pairs) {
+          const old = [...words.slice(0, at), was, ...words.slice(at)]
+          const edited = [...rewritten.slice(0, at), now, ...rewritten.slice(at)]
+          expect(marks(text(old), text(edited))).toEqual([
+            [text(old.slice(100, end + 1))],
+            [text(edited.slice(100, end + 1))],
+          ])
+        }
+      }
+    })
+
+    it("doesn't start that stretch inside a word that only one of the lines has whole", () => {
+      const tail = text(words)
+      expect(marks('const x = foo', `const x = foobar ${tail}`)).toEqual([['foo'], [`foobar ${tail}`]])
+    })
+
+    it('shows lines whole that share under 40% of the shorter one', () => {
+      const shouted = words.map((word, index) => (index < 50 ? word : word.toUpperCase()))
+      expect(marks(text(words), text(shouted))).toEqual([null, null])
+    })
+
+    it('shows lines whole that share only part of a run of spaces', () => {
+      expect(marks('  >', `      d="M76 ${text(words)}"`)).toEqual([null, null])
+    })
+  })
+
+  it('shows a line facing an empty one whole', () => {
+    expect(marks('', 'const width = 12')).toEqual([null, null])
+    expect(marks('const width = 10', '')).toEqual([null, null])
   })
 
   it('shows a change to the line end after the last line, and marks the side without one', () => {

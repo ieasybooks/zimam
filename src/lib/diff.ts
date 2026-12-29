@@ -104,13 +104,56 @@ function delta(a: string[], b: string[]): { added: Set<number>; removed: Set<num
   return { added, removed }
 }
 
-// Word highlights only where they help: lines of a sensible length, in changes of a sensible size.
-const WORDS_MAX_LINE = 400
+// Word highlights only where they help, in changes of a sensible size.
 export const WORDS_MAX_CHANGE = 60
+/**
+ * The most edits, removed and added, a line's word diff looks through. jsdiff counts a word of Latin letters and
+ * digits, or a run of spaces, as one edit, but any other character as one of its own, as each Arabic letter is. Its
+ * cost grows with the square of the edits it looks through, not with the line's length, so a paragraph of 10,000
+ * characters gives up in a few milliseconds as a short line does.
+ */
+export const WORDS_MAX_EDITS = 150
+
+const WORD = /[\p{L}\p{M}\p{N}_]/u
+const SPACE = /\s/u
+const FLAG = /\p{Regional_Indicator}/u
+// What carries on the character before it: combining marks and variation selectors, skin tones, joiners, emoji tags.
+const EXTEND = /[\p{M}\p{Emoji_Modifier}\u200D\u{E0020}-\u{E007F}]/u
+const LOW_SURROGATE = /[\uDC00-\uDFFF]/
+
+/**
+ * Whether a mark may start or end at `at`: not inside a character as a reader sees it, however many code units and
+ * code points make it, nor inside a word or a run of spaces.
+ */
+function edge(text: string, at: number) {
+  if (at === 0 || at === text.length) return true
+  if (LOW_SURROGATE.test(text[at])) return false
+  const before = String.fromCodePoint(text.codePointAt(LOW_SURROGATE.test(text[at - 1]) ? at - 2 : at - 1)!)
+  const after = String.fromCodePoint(text.codePointAt(at)!)
+  if (EXTEND.test(after) || before === '\u200D') return false
+  return ![WORD, SPACE, FLAG].some((kind) => kind.test(before) && kind.test(after))
+}
+
+/** Two lines as one change in jsdiff's parts, between the start and end they share, each kept to whole words. */
+function oneStretch(a: string, b: string) {
+  const most = Math.min(a.length, b.length)
+  let start = 0
+  while (start < most && a[start] === b[start]) start++
+  while (start > 0 && !(edge(a, start) && edge(b, start))) start--
+  let end = 0
+  while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
+  while (end > 0 && !(edge(a, a.length - end) && edge(b, b.length - end))) end--
+  return [
+    { value: a.slice(0, start) },
+    { value: a.slice(start, a.length - end), removed: true },
+    { value: b.slice(start, b.length - end), added: true },
+    { value: a.slice(a.length - end) },
+  ].filter((part) => part.value)
+}
 
 export function wordSpans(a: string, b: string): [Span[], Span[]] | null {
-  if (a.length > WORDS_MAX_LINE || b.length > WORDS_MAX_LINE) return null
-  const parts = diffWordsWithSpace(a, b)
+  // jsdiff gives up past the budget.
+  const parts = diffWordsWithSpace(a, b, { maxEditLength: WORDS_MAX_EDITS }) ?? oneStretch(a, b)
   const left: Span[] = []
   const right: Span[] = []
   let ia = 0
@@ -126,8 +169,8 @@ export function wordSpans(a: string, b: string): [Span[], Span[]] | null {
       same += size
     }
   }
-  // Lines that share almost nothing read better whole.
-  if (same < Math.min(a.length, b.length) * 0.4) return null
+  // Lines that share almost nothing read better whole, as does a line facing an empty one.
+  if (same < Math.min(a.length, b.length) * 0.4 || (!same && a !== b)) return null
   return [left, right]
 }
 
@@ -163,12 +206,22 @@ export function pairsOf(dels: number[], adds: number[], apart?: Apart): Pair[] {
   return pairs
 }
 
-/** Marks the words that changed in the lines that face each other, in a change of a sensible size. */
-export function markWords(lines: Line[], pairs: Pair[]) {
+/**
+ * How long marking words may take over one file. Each line's diff is quick, but a file of hundreds of long lines, each
+ * changed throughout, would hold the page for seconds; past this, its other changed lines show whole.
+ */
+export const WORDS_MAX_MS = 100
+
+/**
+ * Marks the words that changed in the lines that face each other, in a change of a sensible size, while the clock is
+ * before `until`.
+ */
+export function markWords(lines: Line[], pairs: Pair[], until = Infinity) {
   const sides = [0, 1].map((side) => pairs.filter((pair) => pair[side] !== null).length)
   if (sides.some((count) => count > WORDS_MAX_CHANGE)) return
   for (const [del, add] of pairs) {
     if (del === null || add === null) continue
+    if (performance.now() > until) return
     const spans = wordSpans(lines[del].text, lines[add].text)
     if (!spans) continue
     lines[del] = { ...lines[del], words: spans[0] }
@@ -205,6 +258,7 @@ export function diffFiles({ old, new: next, ignoreSpace = false, visited }: Diff
 
   const lines: Line[] = []
   const changes: number[] = []
+  const wordsUntil = performance.now() + WORDS_MAX_MS
   let ia = 0
   let ib = 0
   let additions = 0
@@ -243,7 +297,7 @@ export function diffFiles({ old, new: next, ignoreSpace = false, visited }: Diff
       const dels = Array.from({ length: op.count }, (_, n) => start + n)
       const adds = Array.from({ length: nextOp.count }, (_, n) => start + op.count + n)
       for (let n = 0; n < nextOp.count; n++) pushAdd()
-      markWords(lines, pairsOf(dels, adds))
+      markWords(lines, pairsOf(dels, adds), wordsUntil)
       index++
     }
   }
