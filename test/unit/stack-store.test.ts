@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, watch } from 'vue'
 
+import type { Heads } from '@/lib/changes'
 import type { ChangedFileSummary } from '@/lib/pull'
 import { subjectKey } from '@/lib/refs'
 import type { Layer, Stack } from '@/lib/stack'
@@ -12,6 +13,9 @@ const fake = vi.hoisted(() => ({
   // The pull requests whose lists GitHub cut short.
   cut: new Set<string>(),
   fileReads: [] as string[],
+  // Where each layer's renamed files came from, by its head, as GitHub's REST list of its files names it.
+  oldPaths: new Map<string, Record<string, string> | Error>(),
+  lists: [] as { number?: number; changedFiles?: number; baseOid: string; headOid: string }[],
   attributes: new Map<string, string>(),
   versions: new Map<string, string>(),
   versionReads: [] as string[][],
@@ -43,6 +47,13 @@ vi.mock('@/lib/changes', async (original) => ({
       if (text === FAILED) return { content: { failed: true }, version: undefined }
       return { content: text === undefined ? { missing: true } : { text }, version: undefined }
     }),
+  readFiles: async (_gh: unknown, heads: Heads) => {
+    fake.lists.push({ ...heads.pull, baseOid: heads.baseOid, headOid: heads.headOid })
+    const found = fake.oldPaths.get(heads.headOid) ?? {}
+    if (found instanceof Error) throw found
+    const files = Object.entries(found).map(([path, oldPath]) => ({ path, oldPath, status: 'renamed' }))
+    return { mergeBase: heads.baseOid, files: [...files, { path: 'kept.rb', oldPath: null }], capped: false }
+  },
   readVersions: async (_gh: unknown, _repo: string, at: string[]) => {
     fake.versionReads.push(at)
     const found = new Map(at.flatMap((each) => (fake.versions.has(each) ? [[each, fake.versions.get(each)!]] : [])))
@@ -62,6 +73,8 @@ vi.mock('@/stores/pull', async () => {
   store.viewedOfAll = shallowRef(null)
   store.generatedByText = shallowRef(null)
   store.seen = reactive<Record<string, Record<string, string[]>>>({})
+  // What the reader unticked by hand, as `seen` holds what they ticked.
+  store.unseen = reactive<Record<string, Record<string, string[]>>>({})
   // The commits shown, as a test sets them, and those the store shows.
   store.scope = shallowRef(null)
   store.shownCommits = [] as number[]
@@ -76,7 +89,10 @@ vi.mock('@/stores/pull', async () => {
     pull: store.pull,
     viewedOfAll: store.viewedOfAll,
     generatedByText: store.generatedByText,
-    ticksIn: (key: string, path: string) => ({ ticked: store.seen[key]?.[path] ?? [], unticked: [] }),
+    ticksIn: (key: string, path: string) => ({
+      ticked: store.seen[key]?.[path] ?? [],
+      unticked: store.unseen[key]?.[path] ?? [],
+    }),
   }
 })
 // No rules of the reader's: GitHub's list and each layer's .gitattributes decide.
@@ -137,10 +153,13 @@ function layer(position: number, extra: Partial<Layer> = {}): Layer {
   }
 }
 
-const file = (path: string, viewedOnGitHub: ChangedFileSummary['viewedOnGitHub'] = 'UNVIEWED') => ({
+const file = (path: string, viewedOnGitHub: ChangedFileSummary['viewedOnGitHub'] = 'UNVIEWED', renamed = false) => ({
   path,
   viewedOnGitHub,
+  renamed,
 })
+/** A file renamed, or copied, from another path. */
+const renamed = (path: string) => file(path, 'UNVIEWED', true)
 
 /** Opens the pull request of the layer at `position` in a stack of these layers, and puts the stack on screen. */
 function showAt(position: number, layers: Layer[]) {
@@ -193,6 +212,8 @@ beforeEach(async () => {
   fake.files.clear()
   fake.cut.clear()
   fake.fileReads = []
+  fake.oldPaths.clear()
+  fake.lists = []
   fake.attributes.clear()
   fake.versions.clear()
   fake.versionReads = []
@@ -201,6 +222,7 @@ beforeEach(async () => {
   fake.hold = null
   store.items.value = new Map()
   for (const key of Object.keys(store.seen)) delete store.seen[key]
+  for (const key of Object.keys(store.unseen)) delete store.unseen[key]
   store.viewedOfAll.value = { n: 0, of: 0 }
   store.generatedByText.value = null
 })
@@ -240,6 +262,102 @@ describe("a stack's progress", () => {
     fake.versions.set('head1:a.rb', 'a2')
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+  })
+
+  it('counts a renamed file by its ticks under the name it came from too, from its version by that name at the base', async () => {
+    fake.files.set('P1', [renamed('new.rb'), file('other.rb')])
+    fake.oldPaths.set('head1', { 'new.rb': 'old.rb' })
+    // Its first commit changed it under its old name, the second renamed it and changed it again.
+    store.seen[subjectKey(layer(1).ref)] = { 'old.rb': ['o0>o1'], 'new.rb': ['o1>n2'] }
+    fake.versions.set('base1:old.rb', 'o0')
+    fake.versions.set('head1:new.rb', 'n2')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 2 })
+    expect(fake.versionReads.flat().toSorted()).toEqual(['base1:old.rb', 'head1:new.rb'])
+  })
+
+  it('counts a renamed file ticked under one of its names alone', async () => {
+    fake.files.set('P1', [renamed('first.rb'), renamed('last.rb')])
+    fake.oldPaths.set('head1', { 'first.rb': 'a.rb', 'last.rb': 'b.rb' })
+    // One renamed by its first commit, ticked under its new name; one renamed by its last, unticked, ticked before it.
+    store.seen[subjectKey(layer(1).ref)] = { 'first.rb': ['a0>a1'], 'b.rb': ['b0>b1'] }
+    fake.versions.set('base1:a.rb', 'a0')
+    fake.versions.set('head1:first.rb', 'a1')
+    fake.versions.set('base1:b.rb', 'b0')
+    fake.versions.set('head1:last.rb', 'b1')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 2, of: 2 })
+  })
+
+  it('lists again only a layer with renamed files, listed whole, as its page lists them', async () => {
+    fake.files.set('P1', [renamed('new.rb')])
+    fake.files.set('P3', [file('a.rb', 'VIEWED')])
+    fake.files.set('P4', [renamed('cut.rb')])
+    fake.cut.add('P4')
+    await openAt(2, [layer(1), layer(2), layer(3), layer(4)])
+    expect(fake.lists).toEqual([{ number: 11, changedFiles: 1, baseOid: 'base1', headOid: 'head1' }])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    expect(progressOf(3)).toEqual({ n: 1, of: 1 })
+  })
+
+  it("fails a layer's read when GitHub can't say where its renamed files came from, and reads it again once the stack is on screen again", async () => {
+    fake.files.set('P1', [renamed('new.rb')])
+    fake.oldPaths.set('head1', new Error('rate limited'))
+    store.seen[subjectKey(layer(1).ref)] = { 'old.rb': ['o0>o1'] }
+    fake.versions.set('base1:old.rb', 'o0')
+    fake.versions.set('head1:new.rb', 'o1')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+    fake.oldPaths.set('head1', { 'new.rb': 'old.rb' })
+    await backOnScreen()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it('reads a renamed file unticked by hand as unticked, though GitHub ticked it', async () => {
+    fake.files.set('P1', [file('new.rb', 'VIEWED', true)])
+    fake.oldPaths.set('head1', { 'new.rb': 'old.rb' })
+    store.unseen[subjectKey(layer(1).ref)] = { 'new.rb': ['^>n1'] }
+    fake.versions.set('base1:old.rb', 'o0')
+    fake.versions.set('head1:new.rb', 'n1')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it("keeps where a layer's renamed files came from through its own page, and as the reader asks for GitHub's news", async () => {
+    fake.files.set('P1', [renamed('new.rb')])
+    fake.oldPaths.set('head1', { 'new.rb': 'old.rb' })
+    store.seen[subjectKey(layer(1).ref)] = { 'old.rb': ['o0>o1'] }
+    fake.versions.set('base1:old.rb', 'o0')
+    fake.versions.set('head1:new.rb', 'o1')
+    const layers = [layer(1), layer(2)]
+    await openAt(2, layers)
+    await openPage(1, layers, [renamed('new.rb')])
+    await openAt(2, layers)
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+    // Read again at the same two ends, it isn't listed again, so GitHub failing to list it can't lose its count.
+    fake.oldPaths.set('head1', new Error('rate limited'))
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(fake.fileReads.filter((id) => id === 'P1')).toHaveLength(2))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+    expect(fake.lists).toHaveLength(1)
+  })
+
+  it("lists no renamed files for a read made old by the layer's own page, nor for one its .gitattributes failed", async () => {
+    const slow = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (slow.resolve = resolve))
+    fake.files.set('P1', [renamed('new.rb')])
+    showAt(2, [layer(1), layer(2)])
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1']))
+    await openPage(1, [layer(1), layer(2)], [renamed('new.rb')])
+    slow.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.lists).toEqual([])
+
+    fake.attributes.set('head1:.gitattributes', FAILED)
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+    expect(fake.lists).toEqual([])
   })
 
   it("reads a file whose versions GitHub couldn't give by what's left: GitHub's tick, or ticks on the whole", async () => {

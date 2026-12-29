@@ -59,6 +59,7 @@ import {
   otherTicks,
   readTicked,
   tickFile,
+  ticksUnder,
   withPatch,
   type FileTicks,
   type Reading,
@@ -1260,13 +1261,14 @@ const versionAt = (s: Session, at: string | null) => (at === null ? NO_FILE : s.
 /** A file's version as a diff leaves it. */
 const lastVersion = (file: FileChange) => (file.status === 'removed' ? NO_FILE : file.blob)
 
-/** The pull request's own files, by path, and by the path a renamed one came from: all the changes start them. */
+/**
+ * The pull request's own files, by path, and by the path a renamed one came from: all the changes start them. A file
+ * still at the path another came from, as a copy's source is, keeps it.
+ */
 const wholeFiles = computed(() => {
   const byPath = new Map<string, PullFile>()
-  for (const file of allFiles.value) {
-    byPath.set(file.path, file)
-    if (file.oldPath) byPath.set(file.oldPath, file)
-  }
+  for (const file of allFiles.value) if (file.oldPath) byPath.set(file.oldPath, file)
+  for (const file of allFiles.value) byPath.set(file.path, file)
   return byPath
 })
 
@@ -1305,9 +1307,8 @@ const ownOf = (file: PullFile): FileTicks => ticksIn(session.value?.key ?? '', f
 /** A file's ticks under its names before or after a rename. */
 function renamedTicks(file: PullFile): string[] {
   const whole = wholeFiles.value.get(file.path)
-  const names = new Set([file.oldPath, whole?.path, whole?.oldPath])
-  names.delete(file.path)
-  return [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
+  const key = session.value?.key ?? ''
+  return ticksUnder(file.path, [file.oldPath, whole?.path, whole?.oldPath], (name) => ticksIn(key, name))
 }
 
 /** The ticks a file reads by besides its own: under its other names, and GitHub's own. */

@@ -114,12 +114,24 @@ export interface Heads {
 
 /**
  * The merge base and the changed files, with the repository's .gitattributes at the head, its own word on which files
- * are generated: one REST request for up to 300 files, then, for a pull request, one per 100 more, beside one for the
- * attributes. Fails when either can't be read.
+ * are generated: the files as readFiles() reads them, beside one request for the attributes. Fails when either can't be
+ * read.
  */
 export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: Changes; attributes: string | null }> {
+  const attributes = readTexts(gh, heads.repo, [blobAt(heads.headOid, '.gitattributes')])
+  const changes = await readFiles(gh, heads)
+  const [{ content }] = await attributes
+  // Without the repository's word, its own generated files would count and those it says aren't would be left out.
+  if ('failed' in content) throw new Error("GitHub couldn't give the .gitattributes")
+  return { changes, attributes: 'text' in content ? content.text : null }
+}
+
+/**
+ * The merge base and the changed files: one REST request for up to 300 files, then, for a pull request, one per 100
+ * more.
+ */
+export async function readFiles(gh: GitHub, heads: Heads): Promise<Changes> {
   const { repo, pull } = heads
-  const attributes = readTexts(gh, repo, [blobAt(heads.headOid, '.gitattributes')])
   const compared = await readRange(gh, repo, heads.baseOid, heads.headOid)
   // A pull request lists all its files, when a comparison has only the first.
   let changes: Changes = pull ? { ...compared, capped: false } : compared
@@ -137,10 +149,7 @@ export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: 
     // push since can add files the list leaves out.
     changes = { mergeBase: compared.mergeBase, files, capped: files.length >= PAGE * PAGES }
   }
-  const [{ content }] = await attributes
-  // Without the repository's word, its own generated files would count and those it says aren't would be left out.
-  if ('failed' in content) throw new Error("GitHub couldn't give the .gitattributes")
-  return { changes, attributes: 'text' in content ? content.text : null }
+  return changes
 }
 
 /** How many blobs one read takes: 100 still cost a point. GitHub cuts a text off at 512,000 bytes. */

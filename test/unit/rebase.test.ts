@@ -176,7 +176,9 @@ function twoCommits() {
 }
 
 // bill.rb as GitHub's own tick has it.
-const onGitHub = (viewedOnGitHub: 'VIEWED' | 'UNVIEWED') => ({ files: [{ path: 'bill.rb', viewedOnGitHub }] })
+const onGitHub = (viewedOnGitHub: 'VIEWED' | 'UNVIEWED') => ({
+  files: [{ path: 'bill.rb', viewedOnGitHub, renamed: false }],
+})
 
 /** The pull request's record of what the reader saw, as stored. */
 const seen = () => JSON.parse(localStorage.getItem('zimam:seen:') ?? '{}')[key()]

@@ -1,12 +1,12 @@
 // The stack the open pull request is in: its layers, how much of each the reader viewed, and moving between them.
 import { computed, ref, shallowReactive, watch } from 'vue'
 
-import { blobAt, readTexts, readVersions } from '@/lib/changes'
+import { blobAt, readFiles, readTexts, readVersions } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
 import { sameRef, subjectKey, type IssueRef, type Place } from '@/lib/refs'
 import { baseLayer, isOpen, type Layer } from '@/lib/stack'
-import { BASE, readTicked, type Reading } from '@/lib/ticks'
+import { BASE, readTicked, ticksUnder, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
 import { generatedByText, pageStack, pull, scope, showCommits, subject, ticksIn, viewedOfAll } from './pull'
@@ -100,10 +100,12 @@ export function stepCommits(by: -1 | 1) {
 // --- How much of each layer the reader viewed ----------------------------------------------------------------------
 // The open layer counts as its files part does. The others are read lightly, once the stack is on screen: their files
 // with GitHub's ticks, and their .gitattributes for which are generated. Where the reader ticked files in Zimam, those
-// files' versions at both ends are read too, as the ticks hold versions. A file only its text marks as generated counts
-// until its layer opens, which reads the texts, and the stack remembers it from then on. GitHub's ticks are read again
-// as the reader asks for GitHub's news, and a layer's own page, read after, brings them as they are now. What a layer
-// showed stays while it's read anew, as when it opens, or leaves its page for another layer's.
+// files' versions at both ends are read too, as the ticks hold versions. A layer with renamed files is listed once
+// more, as its page lists it, for the names they came from: ticked commit by commit, a file is ticked under the name
+// each commit has it by, and the base has it by its old name. A file only its text marks as generated counts until its
+// layer opens, which reads the texts, and the stack remembers it from then on. GitHub's ticks are read again as the
+// reader asks for GitHub's news, and a layer's own page, read after, brings them as they are now. What a layer showed
+// stays while it's read anew, as when it opens, or leaves its page for another layer's.
 
 /** How many of a layer's files read viewed in all its changes, of how many, leaving generated ones out. */
 interface Progress {
@@ -111,11 +113,15 @@ interface Progress {
   of: number
 }
 
-/** A layer's files with GitHub's ticks, whether GitHub listed them all, and its .gitattributes. */
+/**
+ * A layer's files with GitHub's ticks, whether GitHub listed them all, its .gitattributes, and where its renamed files
+ * came from, by their paths.
+ */
 interface LayerFiles {
   files: ChangedFileSummary[]
   whole: boolean
   attributes: string | null
+  oldPaths: ReadonlyMap<string, string>
 }
 
 // A layer's files by its two ends: a push to it, or to the branch it goes into, lists them again.
@@ -214,29 +220,67 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       const key = filesKey(layer)
       const asked = {}
       filesReads.set(key, asked)
+      // A read asked for since, or another workspace's token, makes this one's answer old.
+      const current = () => client.value === gh && filesReads.get(key) === asked
       let read: LayerFiles | 'failed'
       try {
         const { files, whole } = await readFileSummaries(gh, layer.id, layer.headOid)
         const found = (await attributes)[index]
         if (found === undefined) throw new Error('No .gitattributes')
-        read = { files, whole, attributes: found }
+        if (!current()) return
+        // Without where its renamed files came from, ticks on its commits would lead nowhere: they fail its read too.
+        const oldPaths =
+          whole && files.some((file) => file.renamed) ? await oldPathsIn(gh, layer, files.length) : new Map()
+        read = { files, whole, attributes: found, oldPaths }
       } catch {
         read = 'failed'
       }
-      if (client.value === gh && filesReads.get(key) === asked) layerFiles.set(key, read)
+      if (current()) layerFiles.set(key, read)
     }),
   )
 }
 
-// The versions the reader's own ticks on the other layers need: each such file's at the layer's base and head.
+/**
+ * Where a layer's renamed files came from, by their paths, as its page lists its files. Read again at the same two ends,
+ * as the reader asks for GitHub's news, a layer keeps those it had: they never change.
+ */
+async function oldPathsIn(gh: GitHub, layer: Layer, changedFiles: number): Promise<ReadonlyMap<string, string>> {
+  const known = layerFiles.get(filesKey(layer))
+  if (known && known !== 'failed') return known.oldPaths
+  const listed = { number: layer.ref.number, changedFiles }
+  const { files } = await readFiles(gh, {
+    repo: layer.ref.repo,
+    baseOid: layer.baseOid,
+    headOid: layer.headOid,
+    pull: listed,
+  })
+  return new Map(files.flatMap((file) => (file.oldPath ? [[file.path, file.oldPath]] : [])))
+}
+
+/**
+ * What a file of another layer reads by in all its changes, as its page reads it: its own ticks, those under the name
+ * it came from, and its versions at the layer's base, by that name, and at its head. Null where the reader ticked
+ * nothing of it in Zimam: GitHub's tick alone says. Its first version is read at the tip of the layer's base, where the
+ * page reads it where the two branches met: the same, but for a push below it that's yet to be restacked.
+ */
+function ticksOf(layer: Layer, read: LayerFiles, file: ChangedFileSummary) {
+  const key = subjectKey(layer.ref)
+  const oldPath = read.oldPaths.get(file.path)
+  const own = ticksIn(key, file.path)
+  const renamed = ticksUnder(file.path, [oldPath], (name) => ticksIn(key, name))
+  if (!own.ticked.length && !own.unticked.length && !renamed.length) return null
+  return { own, renamed, base: blobAt(layer.baseOid, oldPath ?? file.path), head: blobAt(layer.headOid, file.path) }
+}
+
+// The versions the reader's own ticks on the other layers need.
 const versionsWanted = computed(() =>
   (openStack.value?.layers ?? []).flatMap((layer) => {
     const read = layerFiles.get(filesKey(layer))
     if (!read || read === 'failed' || layer === openLayer.value) return []
-    const key = subjectKey(layer.ref)
-    return read.files
-      .filter((file) => hasOwnTicks(key, file.path))
-      .flatMap((file) => [blobAt(layer.baseOid, file.path), blobAt(layer.headOid, file.path)])
+    return read.files.flatMap((file) => {
+      const ticks = ticksOf(layer, read, file)
+      return ticks ? [ticks.base, ticks.head] : []
+    })
   }),
 )
 
@@ -257,28 +301,21 @@ async function readVersionsOf(gh: GitHub, wanted: string[]) {
   if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? versions.get(at) ?? null)
 }
 
-function hasOwnTicks(key: string, path: string) {
-  const own = ticksIn(key, path)
-  return own.ticked.length > 0 || own.unticked.length > 0
-}
-
 /**
  * How a file of another layer reads in all its changes, as the open layer's would: by GitHub's tick alone, where the
- * reader ticked nothing of it in Zimam. Undefined while its versions are on their way. Its first version is read at
- * the tip of the layer's base, where the page reads it where the two branches met: the same, but for a push below it
- * that's yet to be restacked. Ticks under a name it had before a rename aren't read: the list of files has no such name.
+ * reader ticked nothing of it in Zimam. Undefined while its versions are on their way.
  */
-function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined {
-  const key = subjectKey(layer.ref)
+function readingIn(layer: Layer, read: LayerFiles, file: ChangedFileSummary): Reading | undefined {
   const onGitHub = file.viewedOnGitHub
   const byGitHub = onGitHub === 'VIEWED' ? 'viewed' : null
-  if (!hasOwnTicks(key, file.path)) return byGitHub
-  const to = versions.get(blobAt(layer.headOid, file.path))
-  const base = versions.get(blobAt(layer.baseOid, file.path))
+  const ticks = ticksOf(layer, read, file)
+  if (!ticks) return byGitHub
+  const to = versions.get(ticks.head)
+  const base = versions.get(ticks.base)
   if (to === undefined || base === undefined) return undefined
   // Without its last version, GitHub's tick alone says. Without its first, ticks on its commits lead nowhere.
   if (to === null) return byGitHub
-  return readTicked(ticksIn(key, file.path), [], { state: onGitHub, head: to }, { from: BASE, to }, base ?? undefined)
+  return readTicked(ticks.own, ticks.renamed, { state: onGitHub, head: to }, { from: BASE, to }, base ?? undefined)
 }
 
 /**
@@ -299,7 +336,7 @@ function progressOf(layer: Layer): Progress | 'reading' | null {
   const files = counted.length ? counted : read.files
   let n = 0
   for (const file of files) {
-    const reading = readingIn(layer, file)
+    const reading = readingIn(layer, read, file)
     if (reading === undefined) return 'reading'
     if (reading === 'viewed') n++
   }

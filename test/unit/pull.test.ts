@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readChanges } from '@/lib/changes'
+import { readChanges, readFiles } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, readPull } from '@/lib/pull'
 
@@ -105,9 +105,9 @@ const changedFile = (n: number, at = 'head', status = 'added') => ({
   contents_url: `https://api.github.com/repos/${REF.repo}/contents/f${n}.ts?ref=${at}`,
 })
 
-// A pull request changing `total` files, which GitHub lists up to 3,000 of, as a comparison does up to 300. Two
-// branches compared alone have only the comparison's. Its list is at `listedAt`, the head, unless a push moved it on.
-function changing(total: number, listed = Math.min(total, 3000), compared = false, listedAt = 'head', rules = true) {
+// GitHub's answers for a pull request changing `total` files, which it lists up to 3,000 of, as a comparison does up to
+// 300, and the requests asked of it. Its list is at `listedAt`, the head, unless a push moved it on.
+function gitHubChanging(total: number, listed = Math.min(total, 3000), listedAt = 'head', rules = true) {
   const asked: string[] = []
   const gh = {
     rest: async (path: string) => {
@@ -131,7 +131,13 @@ function changing(total: number, listed = Math.min(total, 3000), compared = fals
     },
   } as unknown as GitHub
   const heads = { repo: REF.repo, baseOid: 'base', headOid: 'head' }
-  const pull = { number: REF.number, changedFiles: total }
+  return { gh, heads, pull: { number: REF.number, changedFiles: total }, asked }
+}
+
+// What a pull request changing `total` files changed, as gitHubChanging() has it. Two branches compared alone have only
+// the comparison's.
+function changing(total: number, listed = Math.min(total, 3000), compared = false, listedAt = 'head', rules = true) {
+  const { gh, heads, pull, asked } = gitHubChanging(total, listed, listedAt, rules)
   return readChanges(gh, compared ? heads : { ...heads, pull }).then((read) => ({ ...read, asked }))
 }
 
@@ -163,6 +169,17 @@ describe("reading a pull request's files alone", () => {
   it('fails when a push comes between its pages, whose rest would be the new head’s', async () => {
     await expect(readFileSummaries(filesIn(3, 1), 'P1', 'h1')).rejects.toThrow()
   })
+
+  it('says which came from another path, renamed or copied, as GitHub says when asked', async () => {
+    const types = ['RENAMED', 'COPIED', 'MODIFIED', 'ADDED', 'DELETED', 'CHANGED']
+    const nodes = types.map((changeType) => ({ path: changeType, viewerViewedState: 'UNVIEWED', changeType }))
+    const asked: string[] = []
+    const answer = { node: { headRefOid: 'h1', files: pageOf(nodes, false) } }
+    const gh = { query: async (query: string) => (asked.push(query), answer) } as unknown as GitHub
+    const { files } = await readFileSummaries(gh, 'P1', 'h1')
+    expect(files.filter((file) => file.renamed).map((file) => file.path)).toEqual(['RENAMED', 'COPIED'])
+    expect(asked[0]).toContain('nodes { path viewerViewedState changeType }')
+  })
 })
 
 describe('reading what a pull request changed', () => {
@@ -182,6 +199,12 @@ describe('reading what a pull request changed', () => {
   it('fails when a push since the comparison lists another head’s files, whose versions the page doesn’t show', async () => {
     await expect(changing(400, 400, false, 'newer')).rejects.toThrow()
     expect((await changing(400)).changes.files).toHaveLength(400)
+  })
+
+  it('reads the files alone as the page does, past the comparison, without the .gitattributes', async () => {
+    const { gh, heads, pull, asked } = gitHubChanging(412, 412, 'head', false)
+    expect((await readFiles(gh, { ...heads, pull })).files).toHaveLength(412)
+    expect(asked).toHaveLength(6)
   })
 
   it('fails when the .gitattributes can’t be read, rather than read as there being none', async () => {
