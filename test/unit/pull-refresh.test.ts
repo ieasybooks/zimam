@@ -9,6 +9,7 @@ import { subjectKey } from '@/lib/refs'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
+  commitsInSight,
   commitsOnScreen,
   commitBusy,
   commitTick,
@@ -1258,6 +1259,20 @@ describe('ticking commits in the commits list', () => {
     await flushPromises()
     expect(commitReads()).toEqual(['base..c1', 'c1..c2'])
     expect([...viewedWhole.value.commits]).toEqual(['c1', 'c2'])
+  })
+
+  it('reads what the commits on screen changed, and the others once they come on screen', async () => {
+    commitsInSight.value = new Set(['c2'])
+    try {
+      commitsOnScreen.value = true
+      await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED', renamed: false }] })
+      expect(commitReads()).toEqual(['c1..c2'])
+      commitsInSight.value = new Set(['c1', 'c2'])
+      await flushPromises()
+      expect(commitReads()).toEqual(['c1..c2', 'base..c1'])
+    } finally {
+      commitsInSight.value = null
+    }
   })
 
   it("reads them after the page's own list of changes", async () => {

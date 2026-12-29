@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { reactive, ref } from 'vue'
+import { reactive, ref, shallowRef } from 'vue'
 
 import { formatNumber, i18n } from '@/locale'
 
@@ -62,9 +62,12 @@ const { commit } = vi.hoisted(() => ({
 // sets it.
 const busy = reactive(new Map<string, boolean>())
 const earlier = ref(0)
+// The commits the list tells the page it has on screen.
+const sight = shallowRef<ReadonlySet<string> | null>(null)
 vi.mock('@/stores/pull', () => {
   return {
     commitBusy: (oid: string) => busy.has(oid),
+    commitsInSight: sight,
     commitTickable: () => true,
     commitTicked: (oid: string) => busy.get(oid) ?? false,
     earlierCommits: earlier,
@@ -117,5 +120,39 @@ describe('a very long pull request’s commits', () => {
     expect(rows[2].attributes('data-commit')).toBe('aaaaaaa1')
     expect(list.text()).not.toContain(i18n.global.t('pull.moreCommits', { n: formatNumber(1000) }))
     earlier.value = 0
+  })
+})
+
+describe('the commits on screen', () => {
+  it('tells the page which rows are on screen as they come and go, and none once the list is gone', async () => {
+    // The browser's watch on the rows, which tells of those the test says.
+    const watched: Element[] = []
+    let tell: ((entries: { target: Element; isIntersecting: boolean }[]) => void) | null = null
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(told: NonNullable<typeof tell>) {
+          tell = told
+        }
+        observe(row: Element) {
+          watched.push(row)
+        }
+        disconnect() {}
+      },
+    )
+    const list = mount(CommitList, { global: { plugins: [i18n] } })
+    const [first, second] = watched
+    expect(watched.map((row) => (row as HTMLElement).dataset.commit)).toEqual(['aaaaaaa1', 'bbbbbbb2'])
+    tell!([{ target: first, isIntersecting: true }])
+    expect([...sight.value!]).toEqual(['aaaaaaa1'])
+    tell!([
+      { target: first, isIntersecting: false },
+      { target: second, isIntersecting: true },
+    ])
+    expect([...sight.value!]).toEqual(['bbbbbbb2'])
+    list.unmount()
+    expect([...sight.value!]).toEqual([])
+    vi.unstubAllGlobals()
+    sight.value = null
   })
 })

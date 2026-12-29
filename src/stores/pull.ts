@@ -148,7 +148,10 @@ interface Session {
   asked: Set<string>
   /** Files' versions by `commit:path`: read with their texts, or alone for the commits list's ticks. */
   versions: Map<string, string>
-  /** The head whose commits the commits list read, or is reading: null till then, and after GitHub couldn't answer. */
+  /**
+   * The head whose commits the commits list read, or is reading, with those on screen: null till then, and after
+   * GitHub couldn't answer.
+   */
   commitsReadAt: string | null
   /** Commits whose tick from the commits list is on its way, and whether it marks them viewed. */
   ticking: Map<string, boolean>
@@ -444,22 +447,32 @@ function readRuns(s: Session, subject: Subject) {
 
 /** Whether the commits list is on screen: only then does it read what each commit changed, for its ticks. */
 export const commitsOnScreen = shallowRef(false)
+/**
+ * The commits whose rows the list has on screen, by their IDs: it reads what those changed as they come, so a long
+ * list's others wait till they're scrolled to. Null where the browser can't tell, which reads them all.
+ */
+export const commitsInSight = shallowRef<ReadonlySet<string> | null>(
+  typeof IntersectionObserver === 'function' ? new Set() : null,
+)
 // Whether anything in the pull request is viewed: till then no commit is viewed whole.
 function anyViewed(s: Session, read: Subject) {
   if (Object.keys(seenAll[s.key]?.ticked ?? {}).length) return true
   return isPull(read) && read.files.some((file) => file.viewedOnGitHub === 'VIEWED')
 }
 // It reads them once anything is viewed, after the page's own list of changes, and again after each read of the pull
-// request: a push brings new commits, and a read GitHub couldn't answer is tried again.
+// request, as others come on screen: a push brings new commits, and a read GitHub couldn't answer is tried again.
 watch(
-  () => {
-    const s = session.value
-    const read = s?.subject
-    if (!s || !read || read === 'failed' || !commitsOnScreen.value) return null
-    const all = s.changes.get(ALL)
-    return anyViewed(s, read) && all && all !== 'failed' ? `${read.headOid} ${s.readAt}` : null
-  },
-  (now) => {
+  [
+    () => {
+      const s = session.value
+      const read = s?.subject
+      if (!s || !read || read === 'failed' || !commitsOnScreen.value) return null
+      const all = s.changes.get(ALL)
+      return anyViewed(s, read) && all && all !== 'failed' ? `${read.headOid} ${s.readAt}` : null
+    },
+    commitsInSight,
+  ],
+  ([now]) => {
     const read = session.value?.subject
     if (now && read && read !== 'failed') void readCommits(session.value!, read)
   },
@@ -663,20 +676,21 @@ function markGenerated(s: Session, at: string) {
 }
 
 /**
- * What each commit changed and its files' first versions, for the commits list's ticks: once a head, a commit at a
- * time, then the versions without their texts. Commits GitHub listed only some files of never read viewed whole. Stops
- * once another pull request opens, or another head comes.
+ * What each commit on screen changed and its files' first versions, for the commits list's ticks: once a head, a commit
+ * at a time, then the versions without their texts. Commits GitHub listed only some files of never read viewed whole.
+ * Stops once another pull request opens, another head comes, or other commits come on screen.
  */
 async function readCommits(s: Session, subject: Subject) {
-  const head = subject.headOid
-  if (s.commitsReadAt === head) return
-  s.commitsReadAt = head
-  const current = () => session.value === s && s.commitsReadAt === head
+  const sight = commitsInSight.value
+  const runs = [...ownRuns(subject.commits)].flatMap(([oid, run]) => (run && (!sight || sight.has(oid)) ? [run] : []))
+  const asked = sight ? `${subject.headOid} ${runs.map((run) => run.head).join(' ')}` : subject.headOid
+  if (s.commitsReadAt === asked) return
+  s.commitsReadAt = asked
+  const current = () => session.value === s && s.commitsReadAt === asked
   let failed = false
   const firsts: string[] = []
   const coming = (at: string) => s.asked.has(at) && !s.texts.has(at)
-  for (const [, run] of ownRuns(subject.commits)) {
-    if (!run) continue
+  for (const run of runs) {
     if (!current()) return
     const found = await runChanges(s, run)
     failed ||= !found
