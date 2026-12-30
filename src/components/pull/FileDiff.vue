@@ -14,6 +14,7 @@ import FileTag from '@/components/pull/FileTag.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { useGaps } from '@/components/pull/gaps'
 import { FILE_LOOKS } from '@/components/pull/looks'
+import MediaDiff from '@/components/pull/MediaDiff.vue'
 import { asked, foldInPlace, reveal, showEnd, showFile } from '@/components/pull/navigation'
 import { scroller } from '@/components/pull/scroller'
 import { vSplit } from '@/components/pull/split'
@@ -36,6 +37,7 @@ import {
   diffOf,
   knownDiffOf,
   freshFile,
+  picturesOf,
   subjects,
   threadsByPath,
   viewedState,
@@ -70,6 +72,9 @@ const longLines = computed(() => linesOf(subject.value?.ref.repo ?? '', props.fi
 const wrap = computed(() => longLines.value.value === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
+
+// A binary image shows as itself, its old version beside its new one.
+const media = computed(() => (diff.value === 'binary' ? picturesOf(props.file) : null))
 
 // Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
 // when it folds: folded, every diff takes so little room that all would come near at once, and opening them all would
@@ -534,6 +539,7 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
 
       <div v-if="!drawn" class="diff-unread" />
       <SkeletonLines v-else-if="diff === null" :lines="5" class="p-4" />
+      <MediaDiff v-else-if="media" :old="media.old" :new="media.new" :name="base" />
       <p v-else-if="diff === 'binary'" class="px-4 py-6 text-center text-[13px] text-muted">{{ t('pull.binary') }}</p>
       <p v-else-if="diff === 'tooBig' || diff === 'failed'" class="px-4 py-6 text-center text-[13px] text-muted">
         {{ diff === 'failed' ? t('pull.readFailed') : t('pull.tooBig') }}

@@ -14,6 +14,7 @@ import {
 import { seenKey } from '@/lib/cache'
 import {
   blobAt,
+  blobPlace,
   readChanges,
   readListings,
   readAllTexts,
@@ -35,8 +36,10 @@ import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/li
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedText, type GeneratedBy } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
+import { imageType, readBlob, type Picture } from '@/lib/media'
 import { headLabel, isPost, readPull, type Pull, type PullHeads, type ReviewThread } from '@/lib/pull'
 import {
+  blobUrl,
   commitUrl,
   compareKey,
   isPullRef,
@@ -148,6 +151,8 @@ interface Session {
   asked: Set<string>
   /** Files' versions by `commit:path`: read with their texts, or alone for the commits list's ticks. */
   versions: Map<string, string>
+  /** Blobs' bytes by their ids and the types they're read as, here or on their way: see bytesOf. */
+  bytes: Map<string, Promise<Blob>>
   /**
    * The head whose commits the commits list read, or is reading, with those on screen: null till then, and after
    * GitHub couldn't answer.
@@ -229,6 +234,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     texts: shallowReactive(new Map()),
     asked: new Set(),
     versions: shallowReactive(new Map()),
+    bytes: new Map(),
     commitsReadAt: null,
     ticking: shallowReactive(new Map()),
     textsDone: 0,
@@ -1154,6 +1160,53 @@ const EMPTY: Content = { text: '' }
 export function contentOf(at: string | null): Content | undefined {
   return at === null ? EMPTY : session.value?.texts.get(at)
 }
+
+/** What `read` gives for `key`, read once a page: one that couldn't be read is asked for again next time. */
+function readOnPage<T>(cache: (s: Session) => Map<string, Promise<T>>, key: string, read: (s: Session) => Promise<T>) {
+  const s = session.value
+  if (!s) return Promise.reject(new Error('No pull request open'))
+  const kept = cache(s)
+  let found = kept.get(key)
+  if (!found) {
+    const reading = read(s)
+    reading.catch(() => kept.get(key) === reading && kept.delete(key))
+    kept.set(key, (found = reading))
+  }
+  return found
+}
+
+/**
+ * A changed file's old and new versions as the images they are by their names, once read: null for a side it doesn't
+ * have, and for the file while a side is on its way or isn't one.
+ */
+export function picturesOf(file: PullFile): { old: Picture | null; new: Picture | null } | null {
+  // A side whose name says nothing, as one renamed from `icon.xml` to `icon.svg`, is what the file's name says it is.
+  const type = (path: string) => imageType(path) ?? imageType(file.path)
+  const old = file.oldAt === null ? null : pictureAt(file.oldAt, type(file.oldPath ?? file.path))
+  const next = file.newAt === null ? null : pictureAt(file.newAt, type(file.path))
+  return old === undefined || next === undefined ? null : { old, new: next }
+}
+
+/** A binary side as an image, read by its blob. */
+function pictureAt(at: string, type: string | null): Picture | undefined {
+  const s = session.value
+  const id = s?.versions.get(at)
+  const content = contentOf(at)
+  if (!s || !type || !id || !content || !('binary' in content)) return undefined
+  const { commit, path } = blobPlace(at)
+  return { id, link: blobUrl(s.ref.repo, commit, path), read: () => bytesOf(id, type), bytes: content.binary }
+}
+
+/**
+ * A blob's bytes, as a file of `type`, read once a page: the page shows the same images again as the commits it shows
+ * change.
+ */
+const bytesOf = (oid: string, type: string) =>
+  readOnPage(
+    (s) => s.bytes,
+    `${oid} ${type}`,
+    (s) => readBlob(s.gh, s.ref.repo, oid, type),
+  )
 
 /**
  * The file's diff, once both its sides are in. Null while they load. Otherwise why it can't be shown: a binary file, a

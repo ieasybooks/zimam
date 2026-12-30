@@ -140,6 +140,44 @@ describe('requests at a time', () => {
     for (const answer of answers.splice(0)) answer()
     await Promise.all(reads)
   })
+
+  it('reads files’ bytes four at once in a lane of their own, so other reads never wait behind a slow one', async () => {
+    const asked: string[] = []
+    const answers: (() => void)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (url) => {
+        asked.push((url as string).replace('https://api.github.com', ''))
+        await new Promise<void>((resolve) => answers.push(resolve))
+        return (url as string).includes('/f') ? new Response('x') : json({})
+      }),
+    )
+    const gh = createGitHub('t')
+    const files = ['/f1', '/f2', '/f3', '/f4', '/f5'].map((path) => gh.raw(path))
+    const reads = ['/a', '/b'].map((path) => gh.rest(path))
+    await vi.waitFor(() => expect(asked).toEqual(['/f1', '/f2', '/f3', '/f4', '/a', '/b']))
+    for (const answer of answers.splice(0)) answer()
+    await vi.waitFor(() => expect(asked.at(-1)).toBe('/f5'))
+    for (const answer of answers.splice(0)) answer()
+    await Promise.all([...files, ...reads])
+  })
+})
+
+describe('raw', () => {
+  it('reads a file’s bytes as GitHub gives them, given longer than other reads', async () => {
+    const fetch = answering(() => new Response(new Uint8Array([137, 80, 78, 71])))
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const blob = await createGitHub('t').raw('/repos/o/r/git/blobs/abc')
+    expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([137, 80, 78, 71])
+    expect(fetch.mock.calls[0][0]).toBe('https://api.github.com/repos/o/r/git/blobs/abc')
+    expect(fetch.mock.calls[0][1]?.headers).toMatchObject({ Accept: 'application/vnd.github.raw+json' })
+    expect(timeout).toHaveBeenCalledWith(10 * 60_000)
+  })
+
+  it('says why GitHub refused', async () => {
+    answering(() => new Response('Not Found', { status: 404 }))
+    await expect(createGitHub('t').raw('/repos/o/r/git/blobs/abc')).rejects.toMatchObject({ kind: 'query' })
+  })
 })
 
 describe('restKept', () => {

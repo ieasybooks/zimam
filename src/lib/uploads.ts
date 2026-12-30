@@ -1,5 +1,6 @@
 // The files people upload to GitHub, as its HTML links to them. They load only from its hosts for them, which also
-// proxy the outside images people link to: the Content Security Policy in public/_headers allows these alone.
+// proxy the outside images people link to: the Content Security Policy in public/_headers allows these alone, besides
+// the files Zimam reads from GitHub itself and shows from the page's memory, as a changed image.
 
 // GitHub signs the links to uploads on this host anew in every answer. Each lasts five minutes.
 const SIGNED_HOST = 'private-user-images.githubusercontent.com'

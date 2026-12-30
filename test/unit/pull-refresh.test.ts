@@ -23,6 +23,7 @@ import {
   generatedWhy,
   listedFiles,
   pageParts,
+  picturesOf,
   pull,
   refreshPull,
   runs,
@@ -61,6 +62,8 @@ const github = vi.hoisted(() => ({
   // What runs of commits changed, by `base..head`, and the files' texts by `commit:path`, some held until let go.
   ranges: new Map<string, Changes['files']>(),
   texts: new Map<string, string>(),
+  // The binary files' sizes, by `commit:path`: their texts aren't given.
+  binaries: new Map<string, number>(),
   textHolds: new Map<string, Promise<void>>(),
   // Whether GitHub fails every read of texts.
   textsDown: false,
@@ -70,6 +73,9 @@ const github = vi.hoisted(() => ({
   versions: new Map<string, string>(),
   // The runs of commits GitHub lists only some files of, by `base..head`.
   capped: new Set<string>(),
+  // Each read of a blob's bytes, by its id and type, and how many from the next fail.
+  blobReads: [] as string[],
+  blobFails: 0,
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
@@ -108,11 +114,26 @@ vi.mock('@/lib/changes', async (original) => ({
     const down = github.textsDown
     await Promise.all(at.map((each) => github.textHolds.get(each) ?? Promise.resolve()))
     if (down) return at.map(() => ({ content: { failed: true }, version: undefined }))
-    return at.map((each) => ({ content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' }))
+    return at.map((each) =>
+      github.binaries.has(each)
+        ? { content: { binary: github.binaries.get(each)! }, version: `blob-${each}` }
+        : { content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' },
+    )
   },
   readVersions: async (gh: { lane?: string }, _repo: string, at: string[]) => {
     github.lanes.push(`${at.join(' ')} ${gh.lane ?? 'rest'}`)
     return new Map(at.flatMap((each) => (github.versions.has(each) ? [[each, github.versions.get(each)!]] : [])))
+  },
+}))
+vi.mock('@/lib/media', async (original) => ({
+  ...(await original<typeof import('@/lib/media')>()),
+  readBlob: async (_gh: unknown, _repo: string, oid: string, type: string) => {
+    github.blobReads.push(`${oid} ${type}`)
+    if (github.blobFails > 0) {
+      github.blobFails--
+      throw new Error('network')
+    }
+    return new Blob([oid], { type })
   },
 }))
 vi.mock('@/lib/checks', async (original) => ({
@@ -227,6 +248,7 @@ beforeEach(() => {
   status.value.syncedAt = null
   github.ranges = new Map()
   github.texts = new Map()
+  github.binaries = new Map()
   github.textHolds = new Map()
   github.textsDown = false
   github.attributes = new Map()
@@ -1320,5 +1342,55 @@ describe('ticking commits in the commits list', () => {
     setViewed([listedFiles.value.find((each) => each.path === 'one.ts')!], true)
     expect(viewedOfAll.value).toEqual({ n: 1, of: 1 })
     expect(viewedPressed(listedFiles.value)).toBe(true)
+  })
+})
+
+// A file renamed, and changed or not.
+const renamed = (from: string, to: string) => ({ ...file(to), status: 'renamed' as const, oldPath: from })
+
+describe('a changed file’s images', () => {
+  it('are its sides, read by their blobs once a page, and asked for again after GitHub couldn’t give them', async () => {
+    const changed = { ...file('logo.png'), status: 'modified' as const }
+    github.changes.set('h1', { mergeBase: 'base', files: [changed], capped: false })
+    github.binaries = new Map([
+      ['base:logo.png', 3282],
+      ['h1:logo.png', 4096],
+    ])
+    await opened(pullAt('h1'))
+    github.blobReads = []
+    github.blobFails = 1
+    const { old, new: next } = picturesOf(listedFiles.value[0])!
+    expect([old?.bytes, next?.bytes]).toEqual([3282, 4096])
+    await expect(next!.read()).rejects.toThrow('network')
+    const [one, again] = await Promise.all([next!.read(), picturesOf(listedFiles.value[0])!.new!.read()])
+    expect(one).toBe(again)
+    expect(one.type).toBe('image/png')
+    expect(github.blobReads).toEqual(['blob-h1:logo.png image/png', 'blob-h1:logo.png image/png'])
+  })
+
+  it('link each side to its own page on GitHub, and are what the file’s name says where a side’s name says nothing', async () => {
+    github.changes.set('h1', {
+      mergeBase: 'base',
+      files: [renamed('photo.bak', 'photo.png')],
+      capped: false,
+    })
+    github.binaries = new Map([
+      ['base:photo.bak', 10],
+      ['h1:photo.png', 20],
+    ])
+    await opened(pullAt('h1'))
+    const photo = picturesOf(listedFiles.value[0])!
+    expect((await photo.old!.read()).type).toBe('image/png')
+    expect([photo.old?.link, photo.new?.link]).toEqual([
+      'https://github.com/acme/web/blob/base/photo.bak',
+      'https://github.com/acme/web/blob/h1/photo.png',
+    ])
+  })
+
+  it('are none for a file that isn’t an image, nor for one whose side is text, as a Git LFS pointer', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('logo.png'), file('one.ts')], capped: false })
+    github.texts.set('h1:logo.png', 'version https://git-lfs.github.com/spec/v1')
+    await opened(pullAt('h1'))
+    expect(listedFiles.value.map((each) => picturesOf(each))).toEqual([null, null])
   })
 })

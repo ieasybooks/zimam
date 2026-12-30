@@ -525,6 +525,16 @@
     "unticked": "Changed since you last viewed it",
     "looseThreads": "No threads off the current code | 1 thread on code that has since changed | {n} threads on code that has since changed",
     "binary": "Binary file, not shown",
+    "media": {
+      "before": "Before",
+      "after": "After"
+    },
+    "image": {
+      "pixels": "{width} × {height} px",
+      "failed": "GitHub couldn't give this image.",
+      "broken": "This image can't be shown here.",
+      "tooBig": "Too big to show here."
+    },
     "tooBig": "Too big to show here.",
     "empty": "Only the name or mode changed.",
     "expandUp": "Show {n} line above | Show {n} lines above",
@@ -948,5 +958,10 @@
     "commit": "Copy commit ID",
     "copied": "Copied",
     "failed": "Couldn't copy"
+  },
+  "bytes": {
+    "b": "{n} B",
+    "kb": "{n} KB",
+    "mb": "{n} MB"
   }
 }

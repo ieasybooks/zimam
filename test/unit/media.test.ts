@@ -1,0 +1,27 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import type { GitHub } from '@/lib/github'
+import { imageType, readBlob, shownAt } from '@/lib/media'
+
+describe('a changed image', () => {
+  it('is told by its name, whatever its case, an SVG too', () => {
+    expect(imageType('docs/Logo.PNG')).toBe('image/png')
+    expect(imageType('photo.jpeg')).toBe('image/jpeg')
+    expect(imageType('icon.svg')).toBe('image/svg+xml')
+    for (const path of ['README.md', 'Makefile', 'png', 'a.png/b', 'clip.mp4']) expect(imageType(path)).toBeNull()
+  })
+
+  it('is read from GitHub by its blob, typed so the browser draws it', async () => {
+    const raw = vi.fn(async () => new Blob(['<svg/>']))
+    const blob = await readBlob({ raw } as unknown as GitHub, 'acme/web', 'abc', 'image/svg+xml')
+    expect(raw).toHaveBeenCalledWith('/repos/acme/web/git/blobs/abc')
+    expect([blob.type, blob.size]).toEqual(['image/svg+xml', 6])
+  })
+
+  it('shows from the page’s memory, but an SVG from a data address, whose document is of no site', async () => {
+    URL.createObjectURL = () => 'blob:png'
+    const png = await shownAt(new Blob(['png'], { type: 'image/png' }))
+    const svg = await shownAt(new Blob(['<svg/>'], { type: 'image/svg+xml' }))
+    expect([png.url, svg.url]).toEqual(['blob:png', `data:image/svg+xml;base64,${btoa('<svg/>')}`])
+  })
+})

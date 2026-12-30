@@ -594,6 +594,31 @@ body {
   --diff-del-seen: rgb(176 81 197 / 0.06);
 }
 
+/* A changed image, framed in its side's color, on squares that show where it's see-through. */
+:root {
+  --image-square: #ececee;
+}
+.dark {
+  --image-square: #232325;
+}
+.image-frame {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: 6px;
+  background: repeating-conic-gradient(var(--image-square) 0 25%, var(--ui-bg) 0 50%) 50% / 16px 16px;
+}
+.media-add {
+  border-color: var(--ui-success);
+}
+.media-del {
+  border-color: var(--ui-error);
+}
+.image-caption > * + *::before {
+  content: '·';
+  margin-inline: 0.5rem;
+}
+
 /* A diff's sizes. FileDiff.vue gives the counts: `--digits` in the longest line number, `--longest` characters in a
    side's longest line, and `--lines` a file is likely to show before it's drawn. */
 :root {

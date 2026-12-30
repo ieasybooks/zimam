@@ -26,6 +26,13 @@ describe('reading blobs', () => {
     ])
   })
 
+  it('gives a binary file’s size, and a text too long’s, in place of its text', async () => {
+    const binary = answering({ oid: 'png', text: null, isBinary: true, isTruncated: false, byteSize: 3282 })
+    const long = answering({ oid: 'log', text: 'x', isBinary: false, isTruncated: true, byteSize: 600_000 })
+    expect((await readTexts(binary.gh, 'o/r', batch))[0]).toEqual({ content: { binary: 3282 }, version: 'png' })
+    expect((await readTexts(long.gh, 'o/r', batch))[0]).toEqual({ content: { tooBig: 600_000 }, version: 'log' })
+  })
+
   it('reads files’ versions alone, leaving out those GitHub couldn’t give', async () => {
     const { gh, asked } = answering({ oid: 'abc' })
     expect(await readVersions(gh, 'o/r', batch)).toEqual(
