@@ -535,6 +535,14 @@
       "broken": "This image can't be shown here.",
       "tooBig": "Too big to show here."
     },
+    "rendered": {
+      "label": "Show the file",
+      "source": "Source",
+      "rendered": "Rendered",
+      "showSource": "Show the source",
+      "threads": "No threads on its source | 1 thread on its source | {n} threads on its source",
+      "failed": "GitHub couldn't render this file."
+    },
     "tooBig": "Too big to show here.",
     "empty": "Only the name or mode changed.",
     "expandUp": "Show {n} line above | Show {n} lines above",

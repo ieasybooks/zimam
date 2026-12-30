@@ -56,6 +56,8 @@ export interface GitHub {
   rest<T>(path: string): Promise<T>
   /** Reads a file's bytes from a REST address, as `rest` does: a blob's, or a file's at a commit. */
   raw(path: string): Promise<Blob>
+  /** Markdown as GitHub draws it on its pages, its references linked in `repo`: one REST request. */
+  markdown(text: string, repo: string): Promise<string>
   /**
    * Reads a REST list as `rest` does, and the next pages GitHub links it to, up to `pages` in all, asking whether it
    * changed since this client last read it: an unchanged one comes from that read, and GitHub doesn't count it against
@@ -97,8 +99,8 @@ export function createGitHub(token: string): GitHub {
       headers: Record<string, string>
       body?: string
       cache?: RequestCache
-      /** What the answer is, when it isn't JSON: a file's bytes. */
-      answer?: 'bytes'
+      /** What the answer is, when it isn't JSON: a file's bytes, or text. */
+      answer?: 'bytes' | 'text'
     },
     attempt = 0,
   ): Promise<{ response: Response; body: unknown }> {
@@ -114,7 +116,11 @@ export function createGitHub(token: string): GitHub {
       readHeaders(response.headers)
       // Not modified, to a read that asked: no body.
       if (response.status === 304) return { response, body: undefined }
-      body = await (response.ok ? (answer === 'bytes' ? response.blob() : response.json()) : response.text())
+      body = await (!response.ok || answer === 'text'
+        ? response.text()
+        : answer === 'bytes'
+          ? response.blob()
+          : response.json())
     } catch {
       if (attempt >= NETWORK_RETRIES) throw new GitHubError('network', 'network')
       await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
@@ -200,6 +206,19 @@ export function createGitHub(token: string): GitHub {
     }, first)
   }
 
+  function markdown(text: string, repo: string, first: boolean): Promise<string> {
+    return slot(async () => {
+      const { body } = await ask('/markdown', {
+        method: 'POST',
+        headers: { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, mode: 'gfm', context: repo }),
+        answer: 'text',
+      })
+      strikes = 0
+      return body as string
+    }, first)
+  }
+
   function restKept<T>(path: string, pages: number, stop: AbortSignal | undefined, first: boolean): Promise<T[]> {
     return slot(async () => {
       const last = kept.get(path)
@@ -251,6 +270,7 @@ export function createGitHub(token: string): GitHub {
     probe: (path) => probe(path, first),
     rest: (path) => rest(path, first),
     raw: (path) => raw(path, first),
+    markdown: (text, repo) => markdown(text, repo, first),
     restKept: (path, pages = 1, stop) => restKept(path, pages, stop, first),
     scopes: () => scopes,
     // Once the hour it describes is over, the allowance is full again whatever it said.

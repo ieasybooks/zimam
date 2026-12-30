@@ -1,4 +1,5 @@
-// What a changed file that isn't text shows in place of its diff: an image, read from GitHub by its blob.
+// What a changed file that isn't text shows in place of its diff: an image, read from GitHub by its blob. And the
+// images a Markdown file shows from its repository.
 import type { GitHub } from './github'
 
 // The image types every browser Zimam runs in draws, by extension. An SVG is text, and shows as text till asked.
@@ -39,6 +40,18 @@ export const imageType = (path: string): string | null => IMAGES[extension(path)
  */
 export async function readBlob(gh: GitHub, repo: string, oid: string, type: string): Promise<Blob> {
   const bytes = await gh.raw(`/repos/${repo}/git/blobs/${oid}`)
+  return new Blob([bytes], { type })
+}
+
+/**
+ * A file's bytes at a commit, as a file of `type`, as an image a Markdown file shows from the repository. A commit or a
+ * path that would read anything else, as through a `..`, is no file there.
+ */
+export async function readFileAt(gh: GitHub, repo: string, commit: string, path: string, type: string): Promise<Blob> {
+  const parts = path.split('/')
+  if (!/^[0-9a-f]{40,64}$/.test(commit) || parts.some((part) => !part || part === '.' || part === '..'))
+    throw new Error('No such file in the repository')
+  const bytes = await gh.raw(`/repos/${repo}/contents/${parts.map(encodeURIComponent).join('/')}?ref=${commit}`)
   return new Blob([bytes], { type })
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One changed file, diffed by Zimam from its two whole texts, with its review threads under their lines.
 import UButton from '@nuxt/ui/components/Button.vue'
+import UFieldGroup from '@nuxt/ui/components/FieldGroup.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -8,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { useArming } from '@/components/armed'
 import CopyText from '@/components/CopyText.vue'
 import LineCounts from '@/components/LineCounts.vue'
+import { shown } from '@/components/pressed'
 import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { tagTip } from '@/components/pull/fileCard'
 import FileTag from '@/components/pull/FileTag.vue'
@@ -16,6 +18,8 @@ import { useGaps } from '@/components/pull/gaps'
 import { FILE_LOOKS } from '@/components/pull/looks'
 import MediaDiff from '@/components/pull/MediaDiff.vue'
 import { asked, foldInPlace, reveal, showEnd, showFile } from '@/components/pull/navigation'
+import { isRendered, showRendered } from '@/components/pull/rendered'
+import RenderedFile from '@/components/pull/RenderedFile.vue'
 import { scroller } from '@/components/pull/scroller'
 import { vSplit } from '@/components/pull/split'
 import SplitDivider from '@/components/pull/SplitDivider.vue'
@@ -30,6 +34,7 @@ import { languageOf } from '@/lib/languages'
 import type { MoveEnd } from '@/lib/moves'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
+import { renderedAs } from '@/lib/rendered'
 import { formatNumber, rtl } from '@/locale'
 import { movesOf } from '@/stores/moves'
 import {
@@ -73,8 +78,12 @@ const wrap = computed(() => longLines.value.value === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
 
-// A binary image shows as itself, its old version beside its new one.
-const media = computed(() => (diff.value === 'binary' ? picturesOf(props.file) : null))
+// A Markdown file or an SVG can show rendered instead of as its source, once its texts are in: drawn, or as the image
+// it is.
+const renderable = computed(() => (ready.value ? renderedAs(props.file.path) : null))
+const rendered = computed(() => (renderable.value && isRendered(props.file.path) ? renderable.value : null))
+// A binary image shows as itself, its old version beside its new one, as does an SVG shown rendered.
+const media = computed(() => (diff.value === 'binary' || rendered.value === 'image' ? picturesOf(props.file) : null))
 
 // Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
 // when it folds: folded, every diff takes so little room that all would come near at once, and opening them all would
@@ -397,6 +406,8 @@ watch(
   async ([place]) => {
     if (!place || place.path !== props.file.path) return
     if (folded.value) folded.value = false
+    // Lines are in its source.
+    if (rendered.value) showRendered(props.file.path, false)
     near.value = drawn.value = true
     const thread = 'id' in place ? place : null
     if (thread && loose.value.includes(thread)) showLoose.value = true
@@ -492,6 +503,28 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
       <span v-if="threads.length" class="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted">
         <UIcon name="i-octicon-comment-discussion-16" class="size-4" />{{ formatNumber(threads.length) }}
       </span>
+      <UFieldGroup v-if="renderable" size="xs" role="group" :aria-label="t('pull.rendered.label')" class="shrink-0">
+        <component :is="tip" :text="t('pull.rendered.source')">
+          <UButton
+            v-bind="shown(!rendered)"
+            size="xs"
+            icon="i-octicon-code-16"
+            :aria-pressed="!rendered"
+            :aria-label="t('pull.rendered.source')"
+            @click="showRendered(file.path, false)"
+          />
+        </component>
+        <component :is="tip" :text="t('pull.rendered.rendered')">
+          <UButton
+            v-bind="shown(!!rendered)"
+            size="xs"
+            icon="i-octicon-file-16"
+            :aria-pressed="!!rendered"
+            :aria-label="t('pull.rendered.rendered')"
+            @click="showRendered(file.path, true)"
+          />
+        </component>
+      </UFieldGroup>
       <LineCounts
         :additions="ready?.additions ?? file.additions"
         :deletions="ready?.deletions ?? file.deletions"
@@ -537,8 +570,24 @@ const lines = computed(() => ({ '--lines': Math.max(3, props.file.additions + pr
         </div>
       </div>
 
+      <p
+        v-if="rendered && anchored.length"
+        class="flex flex-wrap items-center gap-x-2 border-b border-default bg-muted px-4 py-2 text-[12px] text-toned"
+      >
+        <UIcon name="i-octicon-comment-discussion-16" class="size-4" />
+        {{ t('pull.rendered.threads', { n: formatNumber(anchored.length) }, anchored.length) }}
+        <button
+          type="button"
+          class="font-medium text-highlighted underline-offset-2 hover:underline"
+          @click="showRendered(file.path, false)"
+        >
+          {{ t('pull.rendered.showSource') }}
+        </button>
+      </p>
+
       <div v-if="!drawn" class="diff-unread" />
       <SkeletonLines v-else-if="diff === null" :lines="5" class="p-4" />
+      <RenderedFile v-else-if="rendered === 'markdown'" :file="file" :link="onGitHub" />
       <MediaDiff v-else-if="media" :old="media.old" :new="media.new" :name="base" />
       <p v-else-if="diff === 'binary'" class="px-4 py-6 text-center text-[13px] text-muted">{{ t('pull.binary') }}</p>
       <p v-else-if="diff === 'tooBig' || diff === 'failed'" class="px-4 py-6 text-center text-[13px] text-muted">

@@ -36,7 +36,7 @@ import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/li
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedText, type GeneratedBy } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
-import { imageType, readBlob, type Picture } from '@/lib/media'
+import { imageType, readBlob, readFileAt, type Picture } from '@/lib/media'
 import { headLabel, isPost, readPull, type Pull, type PullHeads, type ReviewThread } from '@/lib/pull'
 import {
   blobUrl,
@@ -52,6 +52,7 @@ import {
   type IssueRef,
   type PullPart,
 } from '@/lib/refs'
+import { drawMarkdown, type Drawn, type Version } from '@/lib/rendered'
 import { inSight } from '@/lib/sight'
 import type { Stack } from '@/lib/stack'
 import { subjectsOf } from '@/lib/subjects'
@@ -151,8 +152,10 @@ interface Session {
   asked: Set<string>
   /** Files' versions by `commit:path`: read with their texts, or alone for the commits list's ticks. */
   versions: Map<string, string>
-  /** Blobs' bytes by their ids and the types they're read as, here or on their way: see bytesOf. */
+  /** Files' bytes by their blobs or `commit:path`, and the types they're read as, here or on their way: see bytesOf. */
   bytes: Map<string, Promise<Blob>>
+  /** Markdown files drawn as GitHub draws them, by their blobs, here or on their way. */
+  drawn: Map<string, Promise<Drawn>>
   /**
    * The head whose commits the commits list read, or is reading, with those on screen: null till then, and after
    * GitHub couldn't answer.
@@ -235,6 +238,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     asked: new Set(),
     versions: shallowReactive(new Map()),
     bytes: new Map(),
+    drawn: new Map(),
     commitsReadAt: null,
     ticking: shallowReactive(new Map()),
     textsDone: 0,
@@ -1187,14 +1191,19 @@ export function picturesOf(file: PullFile): { old: Picture | null; new: Picture 
   return old === undefined || next === undefined ? null : { old, new: next }
 }
 
-/** A binary side as an image, read by its blob. */
+/** A side as an image, read by its blob: a text one, as an SVG, is its own image. */
 function pictureAt(at: string, type: string | null): Picture | undefined {
   const s = session.value
   const id = s?.versions.get(at)
   const content = contentOf(at)
-  if (!s || !type || !id || !content || !('binary' in content)) return undefined
+  if (!s || !type || !id || !content) return undefined
   const { commit, path } = blobPlace(at)
-  return { id, link: blobUrl(s.ref.repo, commit, path), read: () => bytesOf(id, type), bytes: content.binary }
+  const link = blobUrl(s.ref.repo, commit, path)
+  if ('text' in content) {
+    const { text } = content
+    return { id, link, read: async () => new Blob([text], { type }) }
+  }
+  return { id, link, read: () => bytesOf(id, type), bytes: 'binary' in content ? content.binary : undefined }
 }
 
 /**
@@ -1207,6 +1216,31 @@ const bytesOf = (oid: string, type: string) =>
     `${oid} ${type}`,
     (s) => readBlob(s.gh, s.ref.repo, oid, type),
   )
+
+/** A file's bytes at a commit, as a file of `type`, read once a page, as an image a Markdown file shows. */
+export const bytesAt = (commit: string, path: string, type: string) =>
+  readOnPage(
+    (s) => s.bytes,
+    `${blobAt(commit, path)} ${type}`,
+    (s) => readFileAt(s.gh, s.ref.repo, commit, path, type),
+  )
+
+/**
+ * A Markdown file's text at a `commit:path`, as GitHub draws it, with where it was read, once its text is in. Drawn
+ * once a page by its blob: the same text renamed, or at another commit, isn't drawn again.
+ */
+export async function drawnOf(at: string): Promise<Version> {
+  const s = session.value
+  const content = s?.texts.get(at)
+  if (!s || !content || !('text' in content)) throw new Error('No text to draw')
+  const { text } = content
+  const drawn = await readOnPage(
+    (each) => each.drawn,
+    s.versions.get(at) ?? at,
+    (each) => drawMarkdown(each.gh, each.ref.repo, text),
+  )
+  return { ...drawn, repo: s.ref.repo, ...blobPlace(at) }
+}
 
 /**
  * The file's diff, once both its sides are in. Null while they load. Otherwise why it can't be shown: a binary file, a

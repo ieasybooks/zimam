@@ -180,6 +180,19 @@ describe('raw', () => {
   })
 })
 
+describe('markdown', () => {
+  it('asks GitHub to draw Markdown as its pages do, references linked in the repository, and gives the HTML', async () => {
+    const fetch = answering(() => new Response('<h1>Guide</h1>', { headers: { 'Content-Type': 'text/html' } }))
+    expect(await createGitHub('t').markdown('# Guide', 'acme/web')).toBe('<h1>Guide</h1>')
+    const [url, init] = fetch.mock.calls[0]
+    expect([url, init?.method, JSON.parse(init?.body as string)]).toEqual([
+      'https://api.github.com/markdown',
+      'POST',
+      { text: '# Guide', mode: 'gfm', context: 'acme/web' },
+    ])
+  })
+})
+
 describe('restKept', () => {
   it('asks again with the last answer, and keeps it while GitHub says it’s unchanged', async () => {
     const fetch = answering(

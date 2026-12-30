@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { GitHub } from '@/lib/github'
-import { imageType, readBlob, shownAt } from '@/lib/media'
+import { imageType, readBlob, readFileAt, shownAt } from '@/lib/media'
 
 describe('a changed image', () => {
   it('is told by its name, whatever its case, an SVG too', () => {
@@ -16,6 +16,24 @@ describe('a changed image', () => {
     const blob = await readBlob({ raw } as unknown as GitHub, 'acme/web', 'abc', 'image/svg+xml')
     expect(raw).toHaveBeenCalledWith('/repos/acme/web/git/blobs/abc')
     expect([blob.type, blob.size]).toEqual(['image/svg+xml', 6])
+  })
+
+  it('reads a file at a commit from GitHub, its path’s parts escaped, and nothing outside the repository', async () => {
+    const commit = 'a'.repeat(40)
+    const raw = vi.fn(async () => new Blob(['png']))
+    const gh = { raw } as unknown as GitHub
+    const blob = await readFileAt(gh, 'acme/web', commit, 'docs/my shot#1.png', 'image/png')
+    expect(raw).toHaveBeenCalledWith(`/repos/acme/web/contents/docs/my%20shot%231.png?ref=${commit}`)
+    expect(blob.type).toBe('image/png')
+    for (const [at, path] of [
+      [commit, '../../../user'],
+      [commit, 'docs/./a.png'],
+      [commit, '/a.png'],
+      ['main', 'a.png'],
+      [`${commit}/../x`, 'a.png'],
+    ])
+      await expect(readFileAt(gh, 'acme/web', at, path, 'image/png')).rejects.toThrow()
+    expect(raw).toHaveBeenCalledTimes(1)
   })
 
   it('shows from the page’s memory, but an SVG from a data address, whose document is of no site', async () => {

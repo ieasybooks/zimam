@@ -76,6 +76,7 @@ const answering = (query: GitHub['query']): GitHub => ({
   rate: () => null,
   rest: () => Promise.reject(new Error('unused')),
   raw: () => Promise.reject(new Error('unused')),
+  markdown: () => Promise.reject(new Error('unused')),
   restKept: () => Promise.reject(new Error('unused')),
   probe: async () => 'same',
   async request<T>(text: string, variables?: Record<string, unknown>) {
