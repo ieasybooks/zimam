@@ -125,7 +125,7 @@ const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
           variant="ghost"
           size="sm"
           :aria-label="t('nav.settings')"
-          @click="openSettings"
+          @click="openSettings('pull')"
         />
       </UTooltip>
     </header>

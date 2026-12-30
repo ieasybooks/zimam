@@ -59,7 +59,7 @@ const workspaceItems = computed<DropdownMenuItem[][]>(() => [
   })),
   [
     { label: t('nav.newWorkspace'), icon: 'i-octicon-plus-16', onSelect: () => openSetup('new') },
-    { label: t('nav.settings'), icon: 'i-octicon-gear-16', onSelect: openSettings },
+    { label: t('nav.settings'), icon: 'i-octicon-gear-16', onSelect: () => openSettings('general') },
   ],
 ])
 
@@ -166,7 +166,7 @@ function viewMenu(view: View): DropdownMenuItem[][] {
           variant="ghost"
           :label="t('nav.settings')"
           :ui="{ base: 'px-2 text-toned', leadingIcon: 'text-muted' }"
-          @click="openSettings"
+          @click="openSettings('general')"
         />
         <UTooltip :text="t('keys.title')" :kbds="kbds('help')">
           <UButton

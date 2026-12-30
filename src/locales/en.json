@@ -396,7 +396,15 @@
   },
   "settings": {
     "title": "Settings",
-    "display": "Display",
+    "close": "Close settings",
+    "tabs": {
+      "general": "General",
+      "lists": "Lists",
+      "pull": "Pull requests",
+      "code": "Code colors",
+      "rules": "Rules",
+      "workspace": "Workspace"
+    },
     "language": "Language",
     "theme": "Theme",
     "themes": {
@@ -419,8 +427,6 @@
       "checks": "Checks",
       "size": "Lines changed"
     },
-    "workspace": "This workspace",
-    "editSources": "Edit sources and token",
     "reload": "Fetch everything again",
     "reloadHelp": "Clears what this browser saved for the workspace and loads it from GitHub again",
     "delete": "Delete workspace",
@@ -439,7 +445,6 @@
       "mac": "To install, choose File, then Add to Dock"
     },
     "pull": {
-      "title": "Pull requests",
       "bots": {
         "title": "Bot comments",
         "show": "Show",
@@ -458,9 +463,27 @@
         "title": "Changed files"
       },
       "codeTheme": {
-        "title": "Code colors",
         "default": "Default"
       }
+    },
+    "backup": "Export or import",
+    "sources": "Sources and token",
+    "edit": "Edit",
+    "reloadButton": "Fetch again",
+    "deleteButton": "Delete",
+    "notes": {
+      "language": "Zimam's own words. What people wrote on GitHub stays as they wrote it.",
+      "theme": "System follows your device.",
+      "density": "Compact fits more rows on the screen.",
+      "rows": "The repository, number, title and when it last changed always show.",
+      "diffView": "Split puts the old beside the new. Phones always show it unified.",
+      "files": "All on one page, or one file at a time.",
+      "longLines": "Your rules can say otherwise for some files.",
+      "bots": "Comments bots post, like test and coverage reports.",
+      "code": "How code looks in diffs.",
+      "workspace": "Only for “{name}”. The other tabs apply in every workspace.",
+      "sources": "The accounts and repositories it gathers from, and the token it reads them with.",
+      "delete": "Its views go with it. Your other workspaces stay."
     }
   },
   "repos": {

@@ -1,5 +1,7 @@
 import { reactive, ref } from 'vue'
 
+export type SettingsTab = 'general' | 'lists' | 'pull' | 'code' | 'rules' | 'workspace'
+
 export const ui = reactive({
   menuOpen: false,
   settingsOpen: false,
@@ -29,7 +31,11 @@ export function openSetup(mode: 'new' | 'edit', contributions = false) {
   Object.assign(ui, { menuOpen: false, settingsOpen: false, setup: mode, contributions })
 }
 
-export function openSettings() {
+/** The tab Settings shows. */
+export const settingsTab = ref<SettingsTab>('general')
+
+export function openSettings(tab: SettingsTab) {
+  settingsTab.value = tab
   Object.assign(ui, { menuOpen: false, settingsOpen: true })
 }
 

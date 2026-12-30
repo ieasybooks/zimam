@@ -14,7 +14,7 @@ import KeysHelp from '@/components/KeysHelp.vue'
 import PullLoading from '@/components/pull/PullLoading.vue'
 import PullUnavailable from '@/components/pull/PullUnavailable.vue'
 import ReposPage from '@/components/ReposPage.vue'
-import SettingsPanel from '@/components/SettingsPanel.vue'
+import SettingsDialog from '@/components/settings/SettingsDialog.vue'
 import SideBar from '@/components/SideBar.vue'
 import ViewDialog from '@/components/ViewDialog.vue'
 import { sides } from '@/locale'
@@ -35,7 +35,7 @@ const PullPage = defineAsyncComponent({
 useKeys(
   {
     help: openKeys,
-    settings: openSettings,
+    settings: () => openSettings(isOwnPage(page.value) ? 'pull' : 'general'),
     refresh: () => syncNow(true),
     views: (_, index) => {
       const view = activeWorkspace.value?.views[index]
@@ -56,7 +56,7 @@ useKeys(
     {{ t('nav.skip') }}
   </button>
   <KeysHelp />
-  <SettingsPanel />
+  <SettingsDialog />
   <PullPage v-if="isOwnPage(page)" />
   <div v-else class="enter flex h-dvh">
     <aside class="hidden w-66 shrink-0 border-e border-default bg-muted lg:flex">
