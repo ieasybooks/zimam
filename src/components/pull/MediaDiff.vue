@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A changed image: the old one beside the new one, or the one a file adds or removes alone. Old on the left
+// A changed image or video: the old one beside the new one, or the one a file adds or removes alone. Old on the left
 // and new on the right, as in a split diff, whichever way the page reads.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'

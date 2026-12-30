@@ -1,5 +1,5 @@
-// What a changed file that isn't text shows in place of its diff: an image, read from GitHub by its blob. And the
-// images a Markdown file shows from its repository.
+// What a changed file that isn't text shows in place of its diff: an image, or a video once asked for, read from
+// GitHub by its blob. And the images a Markdown file shows from its repository.
 import type { GitHub } from './github'
 
 // The image types every browser Zimam runs in draws, by extension. An SVG is text, and shows as text till asked.
@@ -15,16 +15,27 @@ const IMAGES: Record<string, string> = {
   svg: 'image/svg+xml',
 }
 
+// The video types browsers play, by extension. A QuickTime movie is the same kind of file as an MP4, and plays as one
+// where its codecs do.
+const VIDEOS: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/mp4',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+}
+
 /** The largest file GitHub's REST API gives a blob's bytes of. */
 export const LARGEST_BLOB = 100 * 1024 * 1024
 
 const extension = (path: string) => /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? ''
 
 /**
- * An image to show: what tells it apart, as its blob's id, how to read its bytes, their size if known, and its page on
- * GitHub.
+ * An image or a video to show: which it is, what tells it apart, as its blob's id, how to read its bytes, their size
+ * if known, and its page on GitHub.
  */
 export interface Picture {
+  kind: 'image' | 'video'
   id: string
   read: () => Promise<Blob>
   bytes?: number
@@ -33,6 +44,14 @@ export interface Picture {
 
 /** The type of image a file is by its name, or null for one that isn't. */
 export const imageType = (path: string): string | null => IMAGES[extension(path)] ?? null
+
+/** Whether a file is an image or a video by its name, and its type: null for one that's neither. */
+export function mediaOf(path: string): { kind: Picture['kind']; type: string } | null {
+  const image = imageType(path)
+  if (image) return { kind: 'image', type: image }
+  const video = VIDEOS[extension(path)]
+  return video ? { kind: 'video', type: video } : null
+}
 
 /**
  * A blob's bytes, as a file of `type`: GitHub gives them untyped, and a browser draws an SVG only when it's told it is

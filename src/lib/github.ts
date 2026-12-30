@@ -3,7 +3,7 @@ const MAX_IN_FLIGHT = 4
 const NETWORK_RETRIES = 2
 // A request that hangs would hold up every sync after it, so it is given up on after this long.
 const TIMEOUT = 30_000
-// A file's bytes, as a large image's, can take minutes to come on a slow connection.
+// A file's bytes, as a video's, can take minutes to come on a slow connection.
 const FILE_TIMEOUT = 10 * 60_000
 // When GitHub asks for a pause without saying how long, each pause in a row is twice the last, up to the longest.
 const FIRST_PAUSE = 30_000
@@ -81,7 +81,7 @@ export function createGitHub(token: string): GitHub {
   const etags = new Map<string, string>()
   const kept = new Map<string, { etag: string; body: unknown }>()
   const slot = lane(MAX_IN_FLIGHT)
-  // Files' bytes go in a lane of their own: a large one can take minutes, and syncs and texts won't wait for it.
+  // Files' bytes go in a lane of their own: a video can take minutes, and syncs and texts won't wait for it.
   const fileSlot = lane(MAX_IN_FLIGHT)
 
   function request<T>(text: string, variables: Record<string, unknown>, first: boolean): Promise<Answer<T>> {

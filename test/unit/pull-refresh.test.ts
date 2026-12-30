@@ -1371,7 +1371,7 @@ describe('ticking commits in the commits list', () => {
 // A file renamed, and changed or not.
 const renamed = (from: string, to: string) => ({ ...file(to), status: 'renamed' as const, oldPath: from })
 
-describe('a changed file’s images', () => {
+describe('a changed file’s images and videos', () => {
   it('are its sides, read by their blobs once a page, and asked for again after GitHub couldn’t give them', async () => {
     const changed = { ...file('logo.png'), status: 'modified' as const }
     github.changes.set('h1', { mergeBase: 'base', files: [changed], capped: false })
@@ -1383,12 +1383,23 @@ describe('a changed file’s images', () => {
     github.blobReads = []
     github.blobFails = 1
     const { old, new: next } = picturesOf(listedFiles.value[0])!
-    expect([old?.bytes, next?.bytes]).toEqual([3282, 4096])
+    expect([old?.kind, old?.bytes, next?.kind, next?.bytes]).toEqual(['image', 3282, 'image', 4096])
     await expect(next!.read()).rejects.toThrow('network')
     const [one, again] = await Promise.all([next!.read(), picturesOf(listedFiles.value[0])!.new!.read()])
     expect(one).toBe(again)
     expect(one.type).toBe('image/png')
     expect(github.blobReads).toEqual(['blob-h1:logo.png image/png', 'blob-h1:logo.png image/png'])
+  })
+
+  it('read a video’s bytes each time, and keep none', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('demo.mp4')], capped: false })
+    github.binaries = new Map([['h1:demo.mp4', 5_000_000]])
+    await opened(pullAt('h1'))
+    github.blobReads = []
+    const { old, new: video } = picturesOf(listedFiles.value[0])!
+    expect([old, video?.kind]).toEqual([null, 'video'])
+    expect(await video!.read()).not.toBe(await video!.read())
+    expect(github.blobReads).toEqual(['blob-h1:demo.mp4 video/mp4', 'blob-h1:demo.mp4 video/mp4'])
   })
 
   it('link each side to its own page on GitHub, and are what the file’s name says where a side’s name says nothing', async () => {
@@ -1403,7 +1414,12 @@ describe('a changed file’s images', () => {
     ])
     await opened(pullAt('h1'))
     const [svg, photo] = listedFiles.value.map((each) => picturesOf(each)!)
-    expect([svg.old, svg.new, photo.old, photo.new].every(Boolean)).toBe(true)
+    expect([svg.old?.kind, svg.new?.kind, photo.old?.kind, photo.new?.kind]).toEqual([
+      'image',
+      'image',
+      'image',
+      'image',
+    ])
     expect((await svg.old!.read()).type).toBe('image/svg+xml')
     expect([photo.old?.link, photo.new?.link]).toEqual([
       'https://github.com/acme/web/blob/base/photo.bak',

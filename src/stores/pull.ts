@@ -36,7 +36,7 @@ import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/li
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedText, type GeneratedBy } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
-import { imageType, readBlob, readFileAt, type Picture } from '@/lib/media'
+import { mediaOf, readBlob, readFileAt, type Picture } from '@/lib/media'
 import { headLabel, isPost, readPull, type Pull, type PullHeads, type ReviewThread } from '@/lib/pull'
 import {
   blobUrl,
@@ -1180,42 +1180,49 @@ function readOnPage<T>(cache: (s: Session) => Map<string, Promise<T>>, key: stri
 }
 
 /**
- * A changed file's old and new versions as the images they are by their names, once read: null for a side it doesn't
- * have, and for the file while a side is on its way or isn't one.
+ * A changed file's old and new versions as the images or videos they are by their names, once read: null for a side it
+ * doesn't have, and for the file while a side is on its way or isn't one.
  */
 export function picturesOf(file: PullFile): { old: Picture | null; new: Picture | null } | null {
   // A side whose name says nothing, as one renamed from `icon.xml` to `icon.svg`, is what the file's name says it is.
-  const type = (path: string) => imageType(path) ?? imageType(file.path)
-  const old = file.oldAt === null ? null : pictureAt(file.oldAt, type(file.oldPath ?? file.path))
-  const next = file.newAt === null ? null : pictureAt(file.newAt, type(file.path))
+  const media = (path: string) => mediaOf(path) ?? mediaOf(file.path)
+  const old = file.oldAt === null ? null : pictureAt(file.oldAt, media(file.oldPath ?? file.path))
+  const next = file.newAt === null ? null : pictureAt(file.newAt, media(file.path))
   return old === undefined || next === undefined ? null : { old, new: next }
 }
 
-/** A side as an image, read by its blob: a text one, as an SVG, is its own image. */
-function pictureAt(at: string, type: string | null): Picture | undefined {
+/** A side as an image or a video, read by its blob: a text one, as an SVG, is its own image. */
+function pictureAt(at: string, media: ReturnType<typeof mediaOf>): Picture | undefined {
   const s = session.value
   const id = s?.versions.get(at)
   const content = contentOf(at)
-  if (!s || !type || !id || !content) return undefined
+  if (!s || !media || !id || !content) return undefined
+  const { kind, type } = media
   const { commit, path } = blobPlace(at)
   const link = blobUrl(s.ref.repo, commit, path)
   if ('text' in content) {
     const { text } = content
-    return { id, link, read: async () => new Blob([text], { type }) }
+    return { kind, id, link, read: async () => new Blob([text], { type }) }
   }
-  return { id, link, read: () => bytesOf(id, type), bytes: 'binary' in content ? content.binary : undefined }
+  return {
+    kind,
+    id,
+    link,
+    read: () => bytesOf(id, type, kind),
+    bytes: 'binary' in content ? content.binary : undefined,
+  }
 }
 
 /**
- * A blob's bytes, as a file of `type`, read once a page: the page shows the same images again as the commits it shows
- * change.
+ * A blob's bytes, as a file of `type`. An image's are read once a page: the page shows the same images again as the
+ * commits it shows change. A video's, which can be a hundred megabytes, are read each time it's asked for, and kept
+ * only while it shows.
  */
-const bytesOf = (oid: string, type: string) =>
-  readOnPage(
-    (s) => s.bytes,
-    `${oid} ${type}`,
-    (s) => readBlob(s.gh, s.ref.repo, oid, type),
-  )
+function bytesOf(oid: string, type: string, kind: Picture['kind']): Promise<Blob> {
+  const read = (s: Session) => readBlob(s.gh, s.ref.repo, oid, type)
+  if (kind === 'image') return readOnPage((s) => s.bytes, `${oid} ${type}`, read)
+  return session.value ? read(session.value) : Promise.reject(new Error('No pull request open'))
+}
 
 /** A file's bytes at a commit, as a file of `type`, read once a page, as an image a Markdown file shows. */
 export const bytesAt = (commit: string, path: string, type: string) =>

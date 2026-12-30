@@ -535,6 +535,13 @@
       "broken": "This image can't be shown here.",
       "tooBig": "Too big to show here."
     },
+    "video": {
+      "load": "Load the video",
+      "loading": "Loading the video…",
+      "failed": "GitHub couldn't give this video.",
+      "broken": "This video can't be played here.",
+      "tooBig": "Too big to play here."
+    },
     "rendered": {
       "label": "Show the file",
       "source": "Source",

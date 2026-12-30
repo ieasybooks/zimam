@@ -5,6 +5,20 @@ import MediaDiff from '@/components/pull/MediaDiff.vue'
 import type { Picture } from '@/lib/media'
 import { i18n } from '@/locale'
 
+// Nuxt UI's button needs its Vite plugin: a plain one stands in, saying its label.
+vi.mock('@nuxt/ui/components/Button.vue', async () => {
+  const vue = await import('vue')
+  return {
+    default: vue.defineComponent({
+      props: { label: String, loading: Boolean },
+      setup:
+        (props, { attrs }) =>
+        () =>
+          vue.h('button', { ...attrs, disabled: props.loading }, props.label),
+    }),
+  }
+})
+
 // jsdom keeps no bytes behind an address: each blob gets one of its own, and what's let go is noted.
 let made = 0
 const released: string[] = []
@@ -16,6 +30,7 @@ const page = (id: string) => `https://github.com/acme/web/blob/${id}`
 /** An image of `bytes` bytes, read as soon as asked, or held until let go. */
 function picture(id: string, bytes = 3, gate?: Promise<void>, type = 'image/png'): Picture {
   return {
+    kind: 'image',
     id,
     link: page(id),
     read: async () => {
@@ -30,7 +45,8 @@ function held() {
   const promise = new Promise<void>((resolve) => (gate.open = resolve))
   return { promise, open: () => gate.open?.() }
 }
-const failing = (id: string): Picture => ({
+const failing = (id: string, kind: Picture['kind'] = 'image'): Picture => ({
+  kind,
   id,
   link: page(id),
   read: () => Promise.reject(new Error('network')),
@@ -125,7 +141,7 @@ describe('a changed image', () => {
 
   it('sends an image too big for GitHub to give to GitHub, without asking for it', async () => {
     const read = vi.fn(() => Promise.reject(new Error('too big')))
-    const diff = show(null, { id: 'b', link: page('b'), bytes: 101 * 1024 * 1024, read })
+    const diff = show(null, { kind: 'image', id: 'b', link: page('b'), bytes: 101 * 1024 * 1024, read })
     await flushPromises()
     expect(read).not.toHaveBeenCalled()
     expect(diff.text()).toContain('Too big to show here.')
@@ -155,5 +171,88 @@ describe('a changed image', () => {
     await flushPromises()
     expect(diff.findAll('img').map((each) => each.attributes('src'))).toEqual(['blob:1', 'blob:2'])
     expect(made).toBe(2)
+  })
+})
+
+const showVideo = (old: Picture | null, next: Picture | null) =>
+  mount(MediaDiff, {
+    props: { old, new: next, name: 'demo.mp4' },
+    global: { plugins: [i18n] },
+  })
+/** A video of `bytes` bytes, as GitHub says before it's read, counting how many times it's read. */
+function clip(id: string, bytes: number) {
+  const reads = { count: 0 }
+  const video: Picture = {
+    kind: 'video',
+    id,
+    link: page(id),
+    bytes,
+    read: async () => {
+      reads.count++
+      return new Blob(['x'.repeat(Math.min(bytes, 10))], { type: 'video/mp4' })
+    },
+  }
+  return { picture: video, reads }
+}
+
+describe('a changed video', () => {
+  it('reads nothing till asked, then plays here, with its size in pixels and its bytes', async () => {
+    const old = clip('a', 3 * 1024 * 1024)
+    const next = clip('b', 12.4 * 1024 * 1024)
+    const diff = showVideo(old.picture, next.picture)
+    await flushPromises()
+    expect(diff.findAll('button').map((each) => each.text())).toEqual(['Load the video', 'Load the video'])
+    expect(diff.findAll('figcaption').map((each) => each.findAll('span').map((part) => part.text()))).toEqual([
+      ['Before', '3 MB'],
+      ['After', '12.4 MB'],
+    ])
+    expect([old.reads.count, next.reads.count, diff.find('video').exists()]).toEqual([0, 0, false])
+    await diff.findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect([old.reads.count, next.reads.count]).toEqual([0, 1])
+    const video = diff.find('video')
+    expect([video.attributes('src'), video.attributes('aria-label')]).toEqual(['blob:1', 'demo.mp4, After'])
+    Object.defineProperty(video.element, 'videoWidth', { value: 1280 })
+    Object.defineProperty(video.element, 'videoHeight', { value: 720 })
+    await video.trigger('loadedmetadata')
+    expect(
+      diff
+        .findAll('figcaption')[1]
+        .findAll('span')
+        .map((part) => part.text()),
+    ).toEqual(['After', '1,280 × 720 px', '10 B'])
+  })
+
+  it('sends a version too big for GitHub to give here to its own page on GitHub', async () => {
+    const diff = showVideo(clip('a', 101 * 1024 * 1024).picture, clip('b', 10).picture)
+    await flushPromises()
+    expect(diff.findAll('button')).toHaveLength(1)
+    expect(diff.text()).toContain('Too big to play here.')
+    expect(diff.find('a').attributes('href')).toBe(page('a'))
+  })
+
+  it('says so when GitHub can’t give a video, or the browser can’t play it', async () => {
+    const diff = showVideo(failing('a', 'video'), clip('b', 10).picture)
+    for (const button of diff.findAll('button')) await button.trigger('click')
+    await flushPromises()
+    expect(diff.text()).toContain("GitHub couldn't give this video.")
+    await diff.find('video').trigger('error')
+    expect(diff.text()).toContain("This video can't be played here.")
+    expect(released).toEqual(['blob:1'])
+  })
+
+  it('asks again for another video in its place, and lets go of the bytes of one gone', async () => {
+    const diff = showVideo(null, clip('a', 10).picture)
+    await diff.find('button').trigger('click')
+    await flushPromises()
+    await diff.setProps({ new: clip('b', 20).picture })
+    await flushPromises()
+    expect(released).toEqual(['blob:1'])
+    expect(diff.find('video').exists()).toBe(false)
+    expect(diff.find('button').text()).toBe('Load the video')
+    await diff.find('button').trigger('click')
+    await flushPromises()
+    diff.unmount()
+    expect(released).toEqual(['blob:1', 'blob:2'])
   })
 })

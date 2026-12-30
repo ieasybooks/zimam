@@ -660,7 +660,7 @@ body {
   --diff-del-seen: rgb(176 81 197 / 0.06);
 }
 
-/* A changed image, framed in its side's color, on squares that show where it's see-through. */
+/* A changed image or video, framed in its side's color: an image on squares that show where it's see-through. */
 :root {
   --image-square: #ececee;
 }
@@ -673,6 +673,15 @@ body {
   border: 1px solid var(--ui-border-accented);
   border-radius: 6px;
   background: repeating-conic-gradient(var(--image-square) 0 25%, var(--ui-bg) 0 50%) 50% / 16px 16px;
+}
+.video-frame {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: 6px;
+  background: var(--ui-bg-muted);
 }
 .media-add {
   border-color: var(--ui-success);

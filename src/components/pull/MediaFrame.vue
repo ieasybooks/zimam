@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// One image of a changed file, read once it shows, with its size in pixels and in bytes.
+// One image or video of a changed file, with its size in pixels and in bytes. An image is read once it shows, a video
+// only once asked for: it can be a hundred megabytes.
+import UButton from '@nuxt/ui/components/Button.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -14,7 +16,7 @@ const props = defineProps<{ picture: Picture; label: string | null; tone: 'add' 
 const { t } = useI18n()
 
 // `failed`: GitHub couldn't give it. `broken`: the browser couldn't show what it gave.
-const state = ref<'reading' | 'ready' | 'failed' | 'broken'>('reading')
+const state = ref<'asking' | 'reading' | 'ready' | 'failed' | 'broken'>('asking')
 const shown = ref<Shown | null>(null)
 const url = computed(() => shown.value?.url ?? null)
 const bytes = ref<number | null>(null)
@@ -39,14 +41,15 @@ function broken() {
   shown.value = null
   state.value = 'broken'
 }
-// Another picture in its place starts over.
+// Another picture in its place starts over: an image is read at once, a video asked for afresh.
 let reading = 0
 watch(
   () => props.picture.id,
   () => {
     reading++
     forget()
-    if (!tooBig.value) void load()
+    state.value = 'asking'
+    if (props.picture.kind === 'image' && !tooBig.value) void load()
   },
   { immediate: true },
 )
@@ -73,35 +76,65 @@ async function load() {
 }
 
 function measure(event: Event) {
-  const { naturalWidth: wide, naturalHeight: high } = event.target as HTMLImageElement
-  width.value = wide || SOME_WIDTH
+  const media = event.target as HTMLImageElement | HTMLVideoElement
+  const [wide, high] =
+    'videoWidth' in media ? [media.videoWidth, media.videoHeight] : [media.naturalWidth, media.naturalHeight]
+  if (media instanceof HTMLImageElement) width.value = wide || SOME_WIDTH
   pixels.value = wide && high && !vector.value ? { width: wide, height: high } : null
 }
 </script>
 
 <template>
   <!-- In the reader's direction, though the pair it's one of keeps old on the left. -->
-  <figure class="flex max-w-full min-w-0 flex-col items-center gap-2" :dir="rtl ? 'rtl' : 'ltr'">
-    <div class="image-frame" :class="tone && `media-${tone}`">
-      <img
-        v-if="state === 'ready' && url"
-        :src="url"
-        :alt="name"
-        :width="width ?? undefined"
-        class="block max-h-128 max-w-full object-contain"
-        @load="measure"
-        @error="broken"
-      />
+  <figure
+    class="flex max-w-full min-w-0 flex-col items-center gap-2"
+    :class="picture.kind === 'video' && 'w-full'"
+    :dir="rtl ? 'rtl' : 'ltr'"
+  >
+    <div :class="[picture.kind === 'image' ? 'image-frame' : 'video-frame', tone && `media-${tone}`]">
+      <template v-if="state === 'ready' && url">
+        <img
+          v-if="picture.kind === 'image'"
+          :src="url"
+          :alt="name"
+          :width="width ?? undefined"
+          class="block max-h-128 max-w-full object-contain"
+          @load="measure"
+          @error="broken"
+        />
+        <video
+          v-else
+          :src="url"
+          :aria-label="name"
+          controls
+          playsinline
+          preload="metadata"
+          class="block max-h-128 max-w-full"
+          @loadedmetadata="measure"
+          @error="broken"
+        />
+      </template>
       <p v-else-if="tooBig" class="px-4 py-6 text-center text-[13px] text-muted">
-        {{ t('pull.image.tooBig') }}
+        {{ t(`pull.${picture.kind}.tooBig`) }}
         <a :href="picture.link" target="_blank" rel="noopener" class="font-medium text-toned underline">{{
           t('pull.onGitHub')
         }}</a>
       </p>
       <p v-else-if="state === 'failed' || state === 'broken'" class="px-4 py-6 text-center text-[13px] text-muted">
-        {{ t(`pull.image.${state}`) }}
+        {{ t(`pull.${picture.kind}.${state}`) }}
       </p>
-      <div v-else class="h-40 w-56 max-w-full animate-pulse bg-elevated/60" />
+      <div v-else-if="picture.kind === 'image'" class="h-40 w-56 max-w-full animate-pulse bg-elevated/60" />
+      <div v-else class="flex h-40 w-full items-center justify-center px-4">
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-octicon-play-16"
+          :loading="state === 'reading'"
+          :label="state === 'reading' ? t('pull.video.loading') : t('pull.video.load')"
+          @click="load"
+        />
+      </div>
     </div>
     <figcaption
       v-if="label || pixels || size !== null"

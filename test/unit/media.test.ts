@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { GitHub } from '@/lib/github'
-import { imageType, readBlob, readFileAt, shownAt } from '@/lib/media'
+import { imageType, mediaOf, readBlob, readFileAt, shownAt } from '@/lib/media'
 
 describe('a changed image', () => {
   it('is told by its name, whatever its case, an SVG too', () => {
@@ -41,5 +41,19 @@ describe('a changed image', () => {
     const png = await shownAt(new Blob(['png'], { type: 'image/png' }))
     const svg = await shownAt(new Blob(['<svg/>'], { type: 'image/svg+xml' }))
     expect([png.url, svg.url]).toEqual(['blob:png', `data:image/svg+xml;base64,${btoa('<svg/>')}`])
+  })
+})
+
+describe('a changed video', () => {
+  it('is told by its name, a QuickTime movie played as the MP4 it is', () => {
+    expect(['clip.mp4', 'a.M4V', 'screen.mov', 'b.webm', 'c.ogv'].map((path) => mediaOf(path)?.type)).toEqual([
+      'video/mp4',
+      'video/mp4',
+      'video/mp4',
+      'video/webm',
+      'video/ogg',
+    ])
+    expect([mediaOf('clip.mp4')?.kind, mediaOf('logo.png')?.kind]).toEqual(['video', 'image'])
+    for (const path of ['clip.mp3', 'README.md', 'mov']) expect(mediaOf(path)).toBeNull()
   })
 })

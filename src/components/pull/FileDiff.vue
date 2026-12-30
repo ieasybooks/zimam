@@ -82,7 +82,7 @@ const viewed = computed(() => viewedState(props.file))
 // it is.
 const renderable = computed(() => (ready.value ? renderedAs(props.file.path) : null))
 const rendered = computed(() => (renderable.value && isRendered(props.file.path) ? renderable.value : null))
-// A binary image shows as itself, its old version beside its new one, as does an SVG shown rendered.
+// A binary image or video shows as itself, its old version beside its new one, as does an SVG shown rendered.
 const media = computed(() => (diff.value === 'binary' || rendered.value === 'image' ? picturesOf(props.file) : null))
 
 // Highlighted once near the screen and diffed, and kept. Its lines are drawn once near while open, and forgotten
