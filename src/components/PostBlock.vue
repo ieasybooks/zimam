@@ -22,8 +22,6 @@ const props = defineProps<{
   action?: string
   fresh?: boolean
 }>()
-/** `unfold`: shown in full by hand. */
-const emit = defineEmits<{ unfold: [] }>()
 const { t } = useI18n()
 
 const folds = computed(
@@ -31,10 +29,6 @@ const folds = computed(
 )
 const unfolded = ref(false)
 const folded = computed(() => folds.value && !unfolded.value)
-function unfold() {
-  unfolded.value = true
-  emit('unfold')
-}
 const small = computed(() => props.place === 'thread')
 const ago = computed(() => relativeTime(Date.parse(props.post.createdAt), now.value))
 </script>
@@ -52,7 +46,7 @@ const ago = computed(() => relativeTime(Date.parse(props.post.createdAt), now.va
       <span class="-ms-1 min-w-0 flex-1 truncate">
         · {{ post.hidden ? t(`issue.hidden.${post.hidden}`) : `${action ?? t('pull.commented')} ${ago}` }}
       </span>
-      <UButton color="neutral" variant="ghost" size="xs" :label="t('issue.show')" @click="unfold" />
+      <UButton color="neutral" variant="ghost" size="xs" :label="t('issue.show')" @click="unfolded = true" />
     </div>
     <template v-else>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">

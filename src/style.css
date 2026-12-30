@@ -453,6 +453,11 @@ body {
     border-radius: 4px;
     vertical-align: middle;
   }
+  /* While its post is read for a fresh link to it (IssueText.vue), an image that failed shows nothing rather than as
+     broken. */
+  & img[data-renewing] {
+    visibility: hidden;
+  }
 
   /* As tall as GitHub shows one at most. */
   & video {

@@ -68,7 +68,6 @@ const thread = (edition: string, shown: number): Thread => ({
   comments: Array.from({ length: shown }, (_, index) => post(`c${index}`, `${edition} comment ${index}`)),
   total: TOTAL,
   after: shown < TOTAL ? `after ${shown}` : null,
-  readAt: Date.now(),
 })
 const edition = (answer: Thread) => answer.title.replace('The issue, ', '')
 const nextPage = (answer: Thread) => thread(edition(answer), Math.min(TOTAL, answer.comments.length + PAGE))
@@ -319,39 +318,29 @@ describe('the focus, once the issue loads', () => {
   })
 })
 
-// An answer whose first comment is hidden, read from GitHub at `readAt`.
-const withHidden = (readAt: number): Thread => {
+// An answer whose first comment is hidden.
+const withHidden = (): Thread => {
   const answer = thread('first', PAGE)
   return {
     ...answer,
-    readAt,
     comments: answer.comments.map((each, index) => (index === 0 ? { ...each, hidden: 'outdated' } : each)),
   }
 }
 const showHidden = () => wrapper?.findAll('button').find((button) => button.text() === 'Show')
 
 describe('a hidden comment, shown', () => {
-  it('comes from the answer it was in while its links still work', async () => {
+  it('comes from the answer it was in, however long ago: its images renew their own links', async () => {
     open()
     await flushPromises()
-    reads[0]?.answer(withHidden(Date.now()))
+    reads[0]?.answer(withHidden())
     await flushPromises()
     expect(wrapper?.text()).not.toContain('first comment 0')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 10 * 60_000)
     await showHidden()?.trigger('click')
     await flushPromises()
     expect(wrapper?.text()).toContain('first comment 0')
     expect(reads).toHaveLength(1)
-  })
-
-  it('has the issue read again for fresh links when they are about to stop working', async () => {
-    open()
-    await flushPromises()
-    reads[0]?.answer(withHidden(0))
-    await flushPromises()
-    await showHidden()?.trigger('click')
-    await flushPromises()
-    expect(wrapper?.text()).toContain('first comment 0')
-    expect(reads).toHaveLength(2)
   })
 })
 
