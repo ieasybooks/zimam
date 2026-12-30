@@ -1,0 +1,44 @@
+/* living.css: only what the engine needs to work, and of that only what this page uses. The look is in src/style.css. */
+[data-living] {
+  position: relative;
+  overflow-x: clip;
+  isolation: isolate;
+}
+
+/* tracks: height = how many screens the scene lasts */
+[data-track] {
+  position: relative;
+  height: calc(var(--screens, 3) * 100vh);
+  height: calc(var(--screens, 3) * var(--screen, 100svh));
+}
+[data-pin] {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: var(--screen, 100svh);
+  overflow: hidden;
+  overflow: clip;
+}
+
+[data-demo] {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.demo-hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  pointer-events: none;
+  transition: opacity 0.3s;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3));
+  transform-origin: 20% 10%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-living] * {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}

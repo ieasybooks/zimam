@@ -14,7 +14,8 @@ const en = {
   find: 'Find',
   by: (login: string) => `by ${login}`,
   updated: (time: string) => `updated ${time}`,
-  more: (n: string) => `${n} more, type to narrow them down`,
+  more: (n: string) => `${n} more`,
+  open: (n: string) => `${n} open`,
   nothing: 'Nothing matches',
   clear: 'Clear filters',
   approved: 'Approved',
@@ -49,7 +50,8 @@ const ar: Strings = {
   find: 'ابحث',
   by: (login) => `بقلم ${login}`,
   updated: (time) => `تحرّك ${time}`,
-  more: (n) => `و${n} غيرها، اكتب لتضييقها`,
+  more: (n) => `و${n} غيرها`,
+  open: (n) => `المفتوح: ${n}`,
   nothing: 'لا شيء يطابق',
   clear: 'أزِل التصفية',
   approved: 'مُجاز',
@@ -75,8 +77,60 @@ const ar: Strings = {
     })[new Intl.PluralRules('ar').select(n)],
 }
 
+// The words of the pull request on the page.
+const read = {
+  areas: 'Areas',
+  files: 'Files',
+  stack: 'Stack',
+  approved: 'Approved',
+  changes: 'Changes requested',
+  since: 'Since your last visit',
+  sinceWhat: '4 commits, 4 files changed',
+  diff: 'What the file changed',
+  area: { b: 'Backend', f: 'Frontend', l: 'Translations', t: 'Tests' },
+  lines: (n: number) => `${n} changed lines`,
+  inFiles: (n: number) => `in ${n} files`,
+  howMany: (n: number) => `${n} files`,
+  viewed: (a: number, b: number) => `${a} of ${b} viewed`,
+  same: (n: number) => (n === 1 ? '1 unchanged line' : `${n} unchanged lines`),
+  // As it was, and with changes.
+  moved: { to: ['Moved to', 'Moved with changes to'], from: ['Moved from', 'Moved with changes from'] },
+  linesAt: 'lines',
+  tick: (name: string) => `Viewed: ${name}`,
+  merging: 'Merging #7544 merges #7543 with it',
+  blocked: '#7543 has changes requested',
+  passing: 'Checks pass on both',
+}
+const count = (n: number, one: string, two: string, few: string, many: string) =>
+  ({ zero: many, one, two, few: `${n} ${few}`, many: `${n} ${many}`, other: `${n} ${many}` })[
+    new Intl.PluralRules('ar').select(n)
+  ]
+const readAr: typeof read = {
+  areas: 'المجالات',
+  files: 'الملفات',
+  stack: 'المكدّس',
+  approved: 'مُجاز',
+  changes: 'مطلوب تعديله',
+  since: 'منذ زيارتك الأخيرة',
+  sinceWhat: '4 إيداعات، تغيّرت 4 ملفات',
+  diff: 'ما تغيّر في الملف',
+  area: { b: 'الواجهة الخلفية', f: 'الواجهة الأمامية', l: 'الترجمات', t: 'الاختبارات' },
+  lines: (n) => count(n, 'سطر واحد تغيّر', 'سطران تغيّرا', 'أسطر تغيّرت', 'سطرًا تغيّر'),
+  inFiles: (n) => `في ${count(n, 'ملف واحد', 'ملفين', 'ملفات', 'ملفًا')}`,
+  howMany: (n) => count(n, 'ملف واحد', 'ملفان', 'ملفات', 'ملفًا'),
+  viewed: (a, b) => `قُرئ ${a} من ${b}`,
+  same: (n) => count(n, 'سطر واحد لم يتغيّر', 'سطران لم يتغيّرا', 'أسطر لم تتغيّر', 'سطرًا لم يتغيّر'),
+  moved: { to: ['نُقلت إلى', 'نُقلت مع تعديلات إلى'], from: ['نُقلت من', 'نُقلت مع تعديلات من'] },
+  linesAt: 'الأسطر',
+  tick: (name) => `قُرئ: ${name}`,
+  merging: 'دمج ‎#7544 يدمج معه ‎#7543',
+  blocked: 'مطلوب تعديل ‎#7543',
+  passing: 'الفحوص ناجحة في كليهما',
+}
+
 export const lang = document.documentElement.lang === 'ar' ? 'ar' : 'en'
 export const s: Strings = lang === 'ar' ? ar : en
+export const r = lang === 'ar' ? readAr : read
 // Western digits in both languages, as in the app.
 export const locale = lang === 'ar' ? 'ar-u-nu-latn' : 'en'
 const numbers = new Intl.NumberFormat(locale)

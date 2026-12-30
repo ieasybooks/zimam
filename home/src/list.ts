@@ -1,5 +1,5 @@
 // The list on the home page: a real workspace, saved from GitHub, filtered the way Zimam filters it. Every filter shows
-// how many items picking it would leave, given the others.
+// how many items picking it would leave, given the others. The story sets it, and so does the visitor.
 import { normalize } from '../../src/lib/text'
 import { icon } from './icons'
 import { ago, n, s } from './strings'
@@ -63,7 +63,13 @@ type Facet = {
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const ticks = (t: string) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>')
 
-export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row: HTMLElement | null) => void }) {
+export interface List {
+  // The whole state at once, so every step of the story is right from wherever the visitor comes to it.
+  set: (state: { picks?: Record<string, string[]>; query?: string; marked?: boolean }) => void
+}
+
+export function mountList(root: HTMLElement, ws: Workspace, narrow: boolean): List {
+  root.innerHTML = `<div class="l-head"><h3>${s.title} <span class="num" data-count></span></h3><label class="l-find">${icon('search')}<span class="sr-only">${s.find}</span><input type="search" placeholder="${s.find}" data-search autocomplete="off" spellcheck="false"><kbd>/</kbd></label></div><div class="l-chips" data-chips></div><div class="l-rows" data-rows role="list"></div><p class="l-more" data-more></p>`
   const items: Item[] = ws.items.map((r) => {
     const [owner, name, archived] = ws.repos[r[1]]
     return {
@@ -88,8 +94,9 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
     }
   })
   items.sort((a, b) => a.updated - b.updated)
-  // The row the ring lands on: the one GitHub had changed last.
-  const freshItem = items[0]
+  // What GitHub had changed in the last hour, marked when the story asks what moved.
+  const fresh = new Set(items.filter((it) => it.updated < 60))
+  let marked = true
 
   const repoName = (i: number) => {
     const [owner, name] = ws.repos[i]
@@ -124,7 +131,6 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
     },
   ]
   const picked = new Map<string, Set<string>>(facets.map((f) => [f.key, new Set()]))
-  picked.get('status')!.add('active')
   let query = ''
 
   // Typed filters, as Zimam reads them: author:, label:, repo:, is:, no:, and a minus to leave matches out.
@@ -189,45 +195,45 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
   const moreEl = root.querySelector<HTMLElement>('[data-more]')!
   const countEl = root.querySelector<HTMLElement>('[data-count]')!
   const searchEl = root.querySelector<HTMLInputElement>('[data-search]')!
-  searchEl.placeholder = s.find
 
-  const avatar = (p: number) => {
-    const a = ws.people[p][1]
-    return a ? `https://avatars.githubusercontent.com/${a}?s=32&v=4` : ''
+  // The part of a title that the search found, marked. Offsets hold only while folding keeps the title's length.
+  const found = (title: string) => {
+    const q = normalize(query)
+    const flat = normalize(title)
+    const at = q && !query.includes(':') && flat.length === title.length ? flat.indexOf(q) : -1
+    if (at < 0) return ticks(title)
+    return `${esc(title.slice(0, at))}<mark>${esc(title.slice(at, at + q.length))}</mark>${esc(title.slice(at + q.length))}`
   }
-  const rowHTML = (it: Item, fresh: boolean) => {
-    const kind = it.kind === 'p' ? (it.draft ? 'git_pull_request_draft' : 'git_pull_request') : 'issue_opened'
-    const what = it.kind === 'p' ? (it.draft ? s.draftPr : s.pr) : s.issue
-    const labels = it.labels
-      .slice(0, 2)
-      .map((l) => `<span class="tag"><i style="background:#${ws.labels[l][1]}"></i>${esc(ws.labels[l][0])}</span>`)
-      .join('')
-    const ck =
-      it.checks === 's'
-        ? `<span class="ck-s" title="${s.passing}">${icon('check')}</span>`
-        : it.checks === 'f'
-          ? `<span class="ck-f" title="${s.failing}">${icon('x')}</span>`
-          : it.checks === 'p'
-            ? `<span class="ck-p" title="${s.running}">${icon('dot_fill')}</span>`
-            : ''
-    const rv =
-      it.kind === 'p' && it.review === 'a'
-        ? `<span class="rv-a" title="${s.approved}">${icon('check_circle_fill')}</span>`
-        : it.kind === 'p' && it.review === 'c'
-          ? `<span class="rv-c" title="${s.changes}">${icon('x_circle_fill')}</span>`
-          : ''
-    const conf = it.conflicts ? `<span class="conf">${s.conflicts}</span>` : ''
-    const size =
-      it.kind === 'p'
-        ? `<span class="size" dir="ltr"><span class="a">+${n(it.added)}</span> <span class="d">−${n(it.removed)}</span></span>`
-        : ''
-    const cm = it.comments
-      ? `<span class="cm" title="${s.comments(it.comments)}">${icon('comment')}${n(it.comments)}</span>`
-      : '<span class="cm"></span>'
-    const av = avatar(it.author)
-    const [, name] = ws.repos[it.repo]
-    const when = fresh ? s.justNow : ago(it.updated)
-    return `<div class="row${fresh ? ' fresh' : ''}" role="listitem">${fresh ? '<span class="dot"></span>' : ''}<span class="ic" title="${what}">${icon(kind)}</span><div class="main"><div class="t"><span class="tt" dir="auto">${ticks(it.title)}</span>${labels}</div><div class="meta"><span class="ref" dir="ltr">${esc(name)}#${it.number}</span>${av ? `<img src="${av}" alt="" loading="lazy" width="16" height="16">` : ''}<span class="by">${esc(s.by(ws.people[it.author][0]))}</span><span class="upd">${esc(s.updated(when))}</span></div></div><div class="side">${conf}${size}${rv}${ck}${cm}</div></div>`
+  const rowHTML = (it: Item) => {
+    const [owner, name] = ws.repos[it.repo]
+    const isPull = it.kind === 'p'
+    const kind = isPull ? (it.draft ? 'git_pull_request_draft' : 'git_pull_request') : 'issue_opened'
+    const labels = narrow
+      ? ''
+      : it.labels
+          .slice(0, 1)
+          .map((l) => `<span class="tag"><i style="background:#${ws.labels[l][1]}"></i>${esc(ws.labels[l][0])}</span>`)
+          .join('')
+    const checks = {
+      s: `<span title="${s.passing}">${icon('check')}</span>`,
+      f: `<span class="bad" title="${s.failing}">${icon('x')}</span>`,
+      p: `<span class="run" title="${s.running}">${icon('dot_fill')}</span>`,
+    }[it.checks]
+    const review = {
+      a: `<span class="ok" title="${s.approved}">${icon('check_circle_fill')}</span>`,
+      c: `<span class="bad" title="${s.changes}">${icon('x_circle_fill')}</span>`,
+    }[it.review]
+    const size = isPull
+      ? `<span class="size" dir="ltr"><span class="a">+${n(it.added)}</span> <span class="d">−${n(it.removed)}</span></span>`
+      : ''
+    const comments = `<span class="cm">${it.comments ? icon('comment') + n(it.comments) : ''}</span>`
+    const face = ws.people[it.author][1]
+    const by = narrow
+      ? ''
+      : `${face ? `<img src="https://avatars.githubusercontent.com/${face}?s=36&v=4" alt="" loading="lazy" width="17" height="17">` : ''}<span>${esc(s.by(ws.people[it.author][0]))}</span>`
+    const isFresh = marked && fresh.has(it)
+    const href = `https://app.zimam.codes/${owner}/${name}/${isPull ? 'pull' : 'issues'}/${it.number}`
+    return `<a class="l-row${isFresh ? ' fresh' : ''}" role="listitem" href="${href}" target="_blank" rel="noopener"><span class="ic">${icon(kind)}</span><span><span class="l-t"><span dir="auto">${found(it.title)}</span>${labels}</span><span class="l-m"><span class="ref" dir="ltr">${esc(name)}#${it.number}</span>${by}<span class="upd">${esc(s.updated(ago(it.updated)))}</span></span></span><span class="l-side">${narrow ? '' : size}${isPull ? (review ?? '') + (checks ?? '') : ''}${narrow ? '' : comments}</span></a>`
   }
 
   let menu: HTMLElement | null = null
@@ -235,103 +241,78 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
     menu?.remove()
     menu = null
   }
-
+  const facet = (key: string) => facets.find((f) => f.key === key)!
   const chipHTML = (f: Facet, v: string, c: number) =>
     `<button class="chip" type="button" data-f="${f.key}" data-v="${v}" aria-pressed="${picked.get(f.key)!.has(v)}">${esc(f.name(v))}<span class="num">${n(c)}</span></button>`
-
-  const facetButton = (f: Facet) => {
-    const want = picked.get(f.key)!
-    const label =
-      want.size === 1 ? `${f.title}: ${f.name([...want][0])}` : want.size ? `${f.title} · ${want.size}` : f.title
-    return `<button class="chip facet" type="button" data-menu="${f.key}" aria-haspopup="true" aria-pressed="${want.size > 0}">${esc(label)}${icon('chevron_down')}</button>`
+  const menuButton = (f: Facet, counts: Map<string, Map<string, number>>) => {
+    const want = [...picked.get(f.key)!]
+    const label = want.length === 1 ? f.name(want[0]) : want.length ? `${f.title} · ${want.length}` : f.title
+    const c = want.length === 1 ? `<span class="num">${n(counts.get(f.key)!.get(want[0]) ?? 0)}</span>` : ''
+    return `<button class="chip" type="button" data-menu="${f.key}" aria-haspopup="true" aria-pressed="${want.length > 0}">${esc(label)}${c}${icon('chevron_down')}</button>`
   }
+  const ROOM = narrow ? Math.max(3, Math.floor((root.offsetHeight - 160) / 74)) : 6
+  const MENUS = narrow ? ['review', 'checks'] : ['repo', 'label', 'author', 'review', 'checks']
+
   const render = () => {
     const t = terms()
     const pool = t.length ? items.filter((it) => typed(it, t)) : items
     const counts = count(pool)
     const shown = pool.filter((it) => matches(it))
     countEl.textContent = n(shown.length)
-
-    const group = (key: string, values: string[]) => {
-      const f = facets.find((x) => x.key === key)!
-      return `<span class="group">${values.map((v) => chipHTML(f, v, counts.get(key)!.get(v) ?? 0)).join('')}</span>`
-    }
+    const kind = facet('kind')
     chipsEl.innerHTML =
-      group('kind', ['i', 'p']) +
-      group('status', ['active', 'archived']) +
-      facets
-        .filter((f) => f.menu)
-        .map(facetButton)
-        .join('')
-
-    // Five rows at most, fewer when the frame is short, and the count of the rest under them. The room is measured from
-    // heights alone, since the scene centers what it holds.
-    const scene = root.closest<HTMLElement>('.scene')
-    const below = moreEl.offsetHeight || 40
-    const above = rowsEl.getBoundingClientRect().top - root.getBoundingClientRect().top
-    const head = scene?.querySelector<HTMLElement>('.scene-head')?.offsetHeight ?? 0
-    const room = root.classList.contains('fit')
-      ? Math.max(3, Math.min(5, Math.floor(((scene?.clientHeight ?? 0) - head - 16 - above - below) / 64)))
-      : Math.max(3, Math.floor(rowsEl.clientHeight / 64) || 8)
-    if (root.classList.contains('fit')) rowsEl.style.height = `${room * 64}px`
-    const top = shown.slice(0, room)
-    rowsEl.innerHTML = top.length
-      ? top.map((it) => rowHTML(it, it === freshItem)).join('')
-      : `<div class="empty">${s.nothing} · <button class="link" type="button" data-clear>${s.clear}</button></div>`
-    const rest = shown.length - top.length
+      (narrow
+        ? ''
+        : `<span class="group">${['i', 'p'].map((v) => chipHTML(kind, v, counts.get('kind')!.get(v) ?? 0)).join('')}</span>`) +
+      MENUS.map((key) => menuButton(facet(key), counts)).join('')
+    rowsEl.innerHTML = shown.length
+      ? shown.slice(0, ROOM).map(rowHTML).join('')
+      : `<div class="l-empty">${s.nothing} · <button type="button" data-clear>${s.clear}</button></div>`
+    const rest = shown.length - ROOM
     moreEl.textContent = rest > 0 ? s.more(n(rest)) : ''
-    opts.fresh(rowsEl.querySelector<HTMLElement>('.row.fresh'))
     if (menu) openMenu(menu.dataset.key!, counts)
   }
 
-  const openMenu = (key: string, counts = count(terms().length ? items.filter((it) => typed(it, terms())) : items)) => {
-    const f = facets.find((x) => x.key === key)!
+  const openMenu = (key: string, counts?: Map<string, Map<string, number>>) => {
+    const f = facet(key)
+    const t = terms()
+    const all = counts ?? count(t.length ? items.filter((it) => typed(it, t)) : items)
     const button = chipsEl.querySelector<HTMLElement>(`[data-menu="${key}"]`)!
-    const had = menu?.dataset.key === key ? (menu.querySelector('input')?.value ?? '') : ''
-    const focus = menu?.dataset.key === key && document.activeElement === menu.querySelector('input')
     closeMenu()
-    const values = [...counts.get(key)!.entries()].toSorted((a, b) => b[1] - a[1])
     const want = picked.get(key)!
-    // Picked values stay listed even when nothing else leaves them a count.
-    for (const v of want) if (!counts.get(key)!.has(v)) values.unshift([v, 0])
+    const values = [...all.get(key)!.entries()].toSorted((a, b) => b[1] - a[1])
+    for (const v of want) if (!all.get(key)!.has(v)) values.unshift([v, 0])
     menu = document.createElement('div')
-    menu.className = 'menu'
+    menu.className = 'l-menu'
     menu.dataset.key = key
     menu.setAttribute('role', 'dialog')
     menu.setAttribute('aria-label', f.title)
-    const list = (filter: string) =>
-      values
-        .filter(([v]) => f.name(v).toLowerCase().includes(filter.toLowerCase()))
-        .slice(0, 60)
-        .map(
-          ([v, c]) =>
-            `<li><button type="button" data-v="${v}" aria-pressed="${want.has(v)}">${want.has(v) ? icon('check') : '<span></span>'}<span class="nm" dir="auto">${esc(f.name(v))}</span><span class="num">${n(c)}</span></button></li>`,
-        )
-        .join('')
-    menu.innerHTML = `${values.length > 8 ? `<input type="search" placeholder="${s.find}" aria-label="${s.find}" value="${esc(had)}">` : ''}<ul>${list(had)}</ul>`
-    document.body.append(menu)
-    const r = button.getBoundingClientRect()
-    const rtl = document.dir === 'rtl'
-    menu.style.top = `${Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - 8)}px`
-    menu.style.left = `${Math.max(8, Math.min(rtl ? r.right - 260 : r.left, innerWidth - 268))}px`
-    const input = menu.querySelector('input')
-    input?.addEventListener('input', () => {
-      menu!.querySelector('ul')!.innerHTML = list(input.value)
-    })
-    if (focus || !had) (input ?? menu.querySelector<HTMLElement>('li button'))?.focus({ preventScroll: true })
+    menu.innerHTML = `<ul>${values
+      .slice(0, 40)
+      .map(
+        ([v, c]) =>
+          `<li><button type="button" data-v="${v}" aria-pressed="${want.has(v)}"><span class="nm" dir="auto">${esc(f.name(v))}</span><span class="num">${n(c)}</span></button></li>`,
+      )
+      .join('')}</ul>`
+    chipsEl.append(menu)
+    const end =
+      document.dir === 'rtl' ? chipsEl.offsetWidth - button.offsetLeft - button.offsetWidth : button.offsetLeft
+    menu.style.insetInlineStart = `${Math.max(8, Math.min(end, chipsEl.offsetWidth - 268))}px`
+    menu.style.top = '42px'
     menu.addEventListener('click', (e) => {
-      const b = (e.target as Element).closest<HTMLElement>('li button')
-      if (!b) return
-      const v = b.dataset.v!
+      const v = (e.target as Element).closest<HTMLElement>('li button')?.dataset.v
+      if (v === undefined) return
+      e.stopPropagation()
       if (want.has(v)) want.delete(v)
       else want.add(v)
+      closeMenu()
       render()
+      chipsEl.querySelector<HTMLElement>(`[data-menu="${key}"]`)?.focus({ preventScroll: true })
     })
     menu.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeMenu()
-        button.focus()
-      }
+      if (e.key !== 'Escape') return
+      closeMenu()
+      chipsEl.querySelector<HTMLElement>(`[data-menu="${key}"]`)?.focus({ preventScroll: true })
     })
   }
 
@@ -339,8 +320,9 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
     const b = (e.target as Element).closest<HTMLElement>('button')
     if (!b) return
     if (b.dataset.menu) {
-      if (menu?.dataset.key === b.dataset.menu) closeMenu()
-      else openMenu(b.dataset.menu)
+      if (menu?.dataset.key === b.dataset.menu) return closeMenu()
+      openMenu(b.dataset.menu)
+      menu!.querySelector<HTMLElement>('li button')?.focus({ preventScroll: true })
       return
     }
     // In a pair, picking one drops the other, and picking the lit one again shows both.
@@ -353,14 +335,11 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
   })
   rowsEl.addEventListener('click', (e) => {
     if (!(e.target as Element).closest('[data-clear]')) return
-    for (const set of picked.values()) set.clear()
-    query = searchEl.value = ''
-    render()
+    api.set({})
   })
   document.addEventListener('pointerdown', (e) => {
     if (menu && !menu.contains(e.target as Node) && !(e.target as Element).closest?.('[data-menu]')) closeMenu()
   })
-  addEventListener('scroll', () => menu && closeMenu(), { passive: true })
   searchEl.addEventListener('input', () => {
     query = searchEl.value.trim()
     render()
@@ -372,7 +351,19 @@ export function mountDemo(root: HTMLElement, ws: Workspace, opts: { fresh: (row:
     e.preventDefault()
     searchEl.focus({ preventScroll: true })
   })
-  new ResizeObserver(() => render()).observe(root.parentElement!)
+  const api: List = {
+    set({ picks = {}, query: q = '', marked: m = true }) {
+      closeMenu()
+      for (const [key, set] of picked) {
+        set.clear()
+        for (const v of picks[key] ?? []) set.add(v)
+      }
+      query = q
+      searchEl.value = q
+      marked = m
+      render()
+    },
+  }
   render()
-  return { rowHTML: (i: number) => rowHTML(items[i], false), items, freshItem }
+  return api
 }

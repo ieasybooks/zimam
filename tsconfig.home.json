@@ -14,5 +14,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["home/src/**/*.ts", "src/lib/text.ts", "vite.home.config.ts"]
+  "include": ["home/src/**/*.ts", "home/kit/index.d.ts", "src/lib/text.ts", "vite.home.config.ts"]
 }

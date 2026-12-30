@@ -1,5 +1,7 @@
-// Any GitHub pull request or compare link opens on the same path in Zimam.
-const APP_HOST = 'app.zimam.codes'
+// Any GitHub pull request, issue or compare link opens on the same path in Zimam. The short host is all there is to type:
+// the site sends such a path on to the app (public/forward.js), where the button goes straight away.
+const HOST = 'zimam.codes'
+const APP = 'https://app.zimam.codes'
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export function mountSwap(form: HTMLFormElement) {
@@ -18,15 +20,15 @@ export function mountSwap(form: HTMLFormElement) {
     host.textContent = ''
     host.classList.add('on')
     await wait(180)
-    for (let i = 1; i <= APP_HOST.length; i++) {
-      host.textContent = APP_HOST.slice(0, i)
+    for (let i = 1; i <= HOST.length; i++) {
+      host.textContent = HOST.slice(0, i)
       await wait(65)
     }
     await wait(600)
     host.style.setProperty('--caret', '0')
   }
   if (still) {
-    host.textContent = APP_HOST
+    host.textContent = HOST
     host.classList.add('on')
   } else
     new IntersectionObserver(
@@ -55,6 +57,6 @@ export function mountSwap(form: HTMLFormElement) {
       input.select()
       return
     }
-    window.open(`https://${APP_HOST}${path}`, '_blank', 'noopener')
+    window.open(`${APP}${path}`, '_blank', 'noopener')
   })
 }
