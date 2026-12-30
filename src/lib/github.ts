@@ -3,6 +3,8 @@ const MAX_IN_FLIGHT = 4
 const NETWORK_RETRIES = 2
 // A request that hangs would hold up every sync after it, so it is given up on after this long.
 const TIMEOUT = 30_000
+// A file's bytes, as a video's, can take minutes to come on a slow connection.
+const FILE_TIMEOUT = 10 * 60_000
 // When GitHub asks for a pause without saying how long, each pause in a row is twice the last, up to the longest.
 const FIRST_PAUSE = 30_000
 const LONGEST_PAUSE = 15 * 60_000
@@ -52,6 +54,10 @@ export interface GitHub {
   probe(path: string): Promise<Probe>
   /** Reads a REST address. GitHub counts these against its REST allowance, apart from the GraphQL points. */
   rest<T>(path: string): Promise<T>
+  /** Reads a file's bytes from a REST address, as `rest` does: a blob's, or a file's at a commit. */
+  raw(path: string): Promise<Blob>
+  /** Markdown as GitHub draws it on its pages, its references linked in `repo`: one REST request. */
+  markdown(text: string, repo: string): Promise<string>
   /**
    * Reads a REST list as `rest` does, and the next pages GitHub links it to, up to `pages` in all, asking whether it
    * changed since this client last read it: an unchanged one comes from that read, and GitHub doesn't count it against
@@ -68,26 +74,15 @@ export interface GitHub {
 }
 
 export function createGitHub(token: string): GitHub {
-  let inFlight = 0
   let scopes: string[] | null = null
   let rate: RateLimit | null = null
   // Pauses GitHub asked for in a row without saying how long.
   let strikes = 0
   const etags = new Map<string, string>()
   const kept = new Map<string, { etag: string; body: unknown }>()
-  const waiting = { first: [] as (() => void)[], rest: [] as (() => void)[] }
-
-  async function slot<T>(task: () => Promise<T>, first: boolean): Promise<T> {
-    if (inFlight < MAX_IN_FLIGHT) inFlight++
-    else await new Promise<void>((resolve) => waiting[first ? 'first' : 'rest'].push(resolve))
-    try {
-      return await task()
-    } finally {
-      const next = waiting.first.shift() ?? waiting.rest.shift()
-      if (next) next()
-      else inFlight--
-    }
-  }
+  const slot = lane(MAX_IN_FLIGHT)
+  // Files' bytes go in a lane of their own: a video can take minutes, and syncs and texts won't wait for it.
+  const fileSlot = lane(MAX_IN_FLIGHT)
 
   function request<T>(text: string, variables: Record<string, unknown>, first: boolean): Promise<Answer<T>> {
     return slot(() => send<T>(text, variables), first)
@@ -99,21 +94,33 @@ export function createGitHub(token: string): GitHub {
    */
   async function ask(
     path: string,
-    init: { method?: string; headers: Record<string, string>; body?: string; cache?: RequestCache },
+    init: {
+      method?: string
+      headers: Record<string, string>
+      body?: string
+      cache?: RequestCache
+      /** What the answer is, when it isn't JSON: a file's bytes, or text. */
+      answer?: 'bytes' | 'text'
+    },
     attempt = 0,
   ): Promise<{ response: Response; body: unknown }> {
     let response: Response
     let body: unknown
+    const { answer, ...sent } = init
     try {
       response = await fetch(`${API}${path}`, {
-        ...init,
+        ...sent,
         headers: { Authorization: `bearer ${token}`, ...init.headers },
-        signal: AbortSignal.timeout(TIMEOUT),
+        signal: AbortSignal.timeout(answer === 'bytes' ? FILE_TIMEOUT : TIMEOUT),
       })
       readHeaders(response.headers)
       // Not modified, to a read that asked: no body.
       if (response.status === 304) return { response, body: undefined }
-      body = await (response.ok ? response.json() : response.text())
+      body = await (!response.ok || answer === 'text'
+        ? response.text()
+        : answer === 'bytes'
+          ? response.blob()
+          : response.json())
     } catch {
       if (attempt >= NETWORK_RETRIES) throw new GitHubError('network', 'network')
       await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
@@ -191,6 +198,27 @@ export function createGitHub(token: string): GitHub {
     }, first)
   }
 
+  function raw(path: string, first: boolean): Promise<Blob> {
+    return fileSlot(async () => {
+      const { body } = await ask(path, { headers: { Accept: 'application/vnd.github.raw+json' }, answer: 'bytes' })
+      strikes = 0
+      return body as Blob
+    }, first)
+  }
+
+  function markdown(text: string, repo: string, first: boolean): Promise<string> {
+    return slot(async () => {
+      const { body } = await ask('/markdown', {
+        method: 'POST',
+        headers: { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, mode: 'gfm', context: repo }),
+        answer: 'text',
+      })
+      strikes = 0
+      return body as string
+    }, first)
+  }
+
   function restKept<T>(path: string, pages: number, stop: AbortSignal | undefined, first: boolean): Promise<T[]> {
     return slot(async () => {
       const last = kept.get(path)
@@ -241,6 +269,8 @@ export function createGitHub(token: string): GitHub {
     request: (text, variables = {}) => request(text, variables, first),
     probe: (path) => probe(path, first),
     rest: (path) => rest(path, first),
+    raw: (path) => raw(path, first),
+    markdown: (text, repo) => markdown(text, repo, first),
     restKept: (path, pages = 1, stop) => restKept(path, pages, stop, first),
     scopes: () => scopes,
     // Once the hour it describes is over, the allowance is full again whatever it said.
@@ -249,6 +279,26 @@ export function createGitHub(token: string): GitHub {
   })
   const ahead = client(true)
   return client(false)
+}
+
+/**
+ * Runs tasks `most` at a time, and those waiting in turn: the reader's first, the others after. Each GitHub request
+ * takes a slot, so a sync's burst of them doesn't trip GitHub's limits on requests at once.
+ */
+function lane(most: number) {
+  let inFlight = 0
+  const waiting = { first: [] as (() => void)[], rest: [] as (() => void)[] }
+  return async function slot<T>(task: () => Promise<T>, first: boolean): Promise<T> {
+    if (inFlight < most) inFlight++
+    else await new Promise<void>((resolve) => waiting[first ? 'first' : 'rest'].push(resolve))
+    try {
+      return await task()
+    } finally {
+      const next = waiting.first.shift() ?? waiting.rest.shift()
+      if (next) next()
+      else inFlight--
+    }
+  }
 }
 
 // The address of a list's next page, as GitHub links an answer to it, or null after the last.

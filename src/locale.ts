@@ -65,6 +65,14 @@ const percents = computed(
 )
 
 export const formatNumber = (value: number) => numbers.value.format(value)
+const tenths = computed(() => new Intl.NumberFormat(language.value.intl, { maximumFractionDigits: 1 }))
+/** A file's size, in the unit that keeps it short, of 1,024 of the one before as GitHub counts: «3.2 KB». */
+export function formatBytes(bytes: number): string {
+  const { t } = i18n.global
+  if (bytes < 1024) return t('bytes.b', { n: numbers.value.format(bytes) })
+  if (bytes < 1024 * 1024) return t('bytes.kb', { n: tenths.value.format(bytes / 1024) })
+  return t('bytes.mb', { n: tenths.value.format(bytes / 1024 / 1024) })
+}
 export const fullDate = (time: string | number) => dates.value.format(new Date(time))
 export const clockTime = (time: number) => clock.value.format(new Date(time))
 /** A month and its year: «March 2014». */

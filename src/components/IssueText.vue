@@ -2,13 +2,11 @@
 import { onMounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { opensHere } from '@/components/keys'
+import { followHere, placeText, textOptions } from '@/components/issueText'
 import { keepSideways } from '@/components/sideways'
-import { addressOf, ADDRESSED, clean, direction, videoLink } from '@/lib/clean'
-import { parseLink } from '@/lib/refs'
+import { addressOf, ADDRESSED, clean, videoLink } from '@/lib/clean'
 import { signed, unsigned } from '@/lib/uploads'
 import { postHtml } from '@/stores/data'
-import { placeLink, showPlace } from '@/stores/view'
 
 /**
  * The text of an issue or a comment, as GitHub renders it, cleaned. `link` is where it is on GitHub, and `id` its ID
@@ -17,19 +15,7 @@ import { placeLink, showPlace } from '@/stores/view'
 const props = defineProps<{ html: string; link: string; id: string }>()
 const { t } = useI18n()
 const root = useTemplateRef<HTMLElement>('root')
-const watchOn = () => ({ href: props.link, label: t('issue.video') })
-// A link to a pull request, an issue or two branches compared leads to its page in Zimam, as Zimam's own links do.
-function here(href: string) {
-  const place = parseLink(href)
-  return place && placeLink(place)
-}
-const options = () => ({ video: watchOn(), here })
-
-function follow(event: MouseEvent) {
-  const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]')
-  const place = link && parseLink(link.href)
-  if (place && opensHere(event)) showPlace(place)
-}
+const options = () => textOptions(props.link)
 
 // For each video, the link that failed while its post is read for a fresh one, and when it last took a fresh link from
 // such a read: see renew.
@@ -99,10 +85,7 @@ function render() {
     kept.push([media, old])
   }
 
-  const dir = direction(fragment)
-  if (dir) element.dir = dir
-  else element.removeAttribute('dir')
-  element.replaceChildren(fragment)
+  placeText(element, fragment)
   for (const [media, old] of kept) media.replaceWith(old)
   addressed = [...element.querySelectorAll(ADDRESSED)]
 }
@@ -139,9 +122,9 @@ async function renew(event: Event) {
   // A play the browser refuses leaves it paused, for the reader to press.
   if (!paused) video.play().catch(() => {})
 }
-const giveWay = (video: HTMLVideoElement) => video.replaceWith(videoLink(document, watchOn()))
+const giveWay = (video: HTMLVideoElement) => video.replaceWith(videoLink(document, options().video))
 </script>
 
 <template>
-  <div ref="root" class="issue-text" @click="follow" @wheel="keepSideways" @error.capture="renew" />
+  <div ref="root" class="issue-text" @click="followHere" @wheel="keepSideways" @error.capture="renew" />
 </template>

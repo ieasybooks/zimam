@@ -3,11 +3,20 @@ import type { GitHub } from './github'
 
 export type FileStatus = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
 
-/** A file's text at a commit. `missing`: no such file there. `failed`: GitHub couldn't give it. */
-export type Content = { text: string } | { binary: true } | { tooBig: number } | { missing: true } | { failed: true }
+/**
+ * A file's text at a commit, or what it is without one: a binary file or a text too long, by their sizes in bytes.
+ * `missing`: no such file there. `failed`: GitHub couldn't give it.
+ */
+export type Content = { text: string } | { binary: number } | { tooBig: number } | { missing: true } | { failed: true }
 
 /** The expression GitHub reads a file at a commit by. */
 export const blobAt = (commit: string, path: string) => `${commit}:${path}`
+
+/** The commit and the path a blobAt expression reads a file at. */
+export function blobPlace(at: string): { commit: string; path: string } {
+  const colon = at.indexOf(':')
+  return { commit: at.slice(0, colon), path: at.slice(colon + 1) }
+}
 
 export interface FileChange {
   path: string
@@ -173,7 +182,7 @@ export async function readTexts(gh: GitHub, repo: string, batch: string[]): Prom
   return blobs.map((blob): Found => {
     if (blob === 'failed') return { content: { failed: true }, version: undefined }
     if (!blob) return { content: { missing: true }, version: NO_FILE }
-    if (blob.isBinary) return { content: { binary: true }, version: blob.oid }
+    if (blob.isBinary) return { content: { binary: blob.byteSize }, version: blob.oid }
     if (blob.isTruncated) return { content: { tooBig: blob.byteSize }, version: blob.oid }
     return { content: { text: blob.text ?? '' }, version: blob.oid }
   })

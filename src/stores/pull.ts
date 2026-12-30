@@ -14,6 +14,7 @@ import {
 import { seenKey } from '@/lib/cache'
 import {
   blobAt,
+  blobPlace,
   readChanges,
   readListings,
   readAllTexts,
@@ -35,8 +36,10 @@ import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/li
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedText, type GeneratedBy } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
+import { mediaOf, readBlob, readFileAt, type Picture } from '@/lib/media'
 import { headLabel, isPost, readPull, type Pull, type PullHeads, type ReviewThread } from '@/lib/pull'
 import {
+  blobUrl,
   commitUrl,
   compareKey,
   isPullRef,
@@ -49,6 +52,7 @@ import {
   type IssueRef,
   type PullPart,
 } from '@/lib/refs'
+import { drawMarkdown, type Drawn, type Version } from '@/lib/rendered'
 import { inSight } from '@/lib/sight'
 import type { Stack } from '@/lib/stack'
 import { subjectsOf } from '@/lib/subjects'
@@ -148,6 +152,10 @@ interface Session {
   asked: Set<string>
   /** Files' versions by `commit:path`: read with their texts, or alone for the commits list's ticks. */
   versions: Map<string, string>
+  /** Files' bytes by their blobs or `commit:path`, and the types they're read as, here or on their way: see bytesOf. */
+  bytes: Map<string, Promise<Blob>>
+  /** Markdown files drawn as GitHub draws them, by their blobs, here or on their way. */
+  drawn: Map<string, Promise<Drawn>>
   /**
    * The head whose commits the commits list read, or is reading, with those on screen: null till then, and after
    * GitHub couldn't answer.
@@ -229,6 +237,8 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     texts: shallowReactive(new Map()),
     asked: new Set(),
     versions: shallowReactive(new Map()),
+    bytes: new Map(),
+    drawn: new Map(),
     commitsReadAt: null,
     ticking: shallowReactive(new Map()),
     textsDone: 0,
@@ -1153,6 +1163,90 @@ const EMPTY: Content = { text: '' }
 /** A side's text: here, on its way (undefined), or empty for a side the file doesn't have. */
 export function contentOf(at: string | null): Content | undefined {
   return at === null ? EMPTY : session.value?.texts.get(at)
+}
+
+/** What `read` gives for `key`, read once a page: one that couldn't be read is asked for again next time. */
+function readOnPage<T>(cache: (s: Session) => Map<string, Promise<T>>, key: string, read: (s: Session) => Promise<T>) {
+  const s = session.value
+  if (!s) return Promise.reject(new Error('No pull request open'))
+  const kept = cache(s)
+  let found = kept.get(key)
+  if (!found) {
+    const reading = read(s)
+    reading.catch(() => kept.get(key) === reading && kept.delete(key))
+    kept.set(key, (found = reading))
+  }
+  return found
+}
+
+/**
+ * A changed file's old and new versions as the images or videos they are by their names, once read: null for a side it
+ * doesn't have, and for the file while a side is on its way or isn't one.
+ */
+export function picturesOf(file: PullFile): { old: Picture | null; new: Picture | null } | null {
+  // A side whose name says nothing, as one renamed from `icon.xml` to `icon.svg`, is what the file's name says it is.
+  const media = (path: string) => mediaOf(path) ?? mediaOf(file.path)
+  const old = file.oldAt === null ? null : pictureAt(file.oldAt, media(file.oldPath ?? file.path))
+  const next = file.newAt === null ? null : pictureAt(file.newAt, media(file.path))
+  return old === undefined || next === undefined ? null : { old, new: next }
+}
+
+/** A side as an image or a video, read by its blob: a text one, as an SVG, is its own image. */
+function pictureAt(at: string, media: ReturnType<typeof mediaOf>): Picture | undefined {
+  const s = session.value
+  const id = s?.versions.get(at)
+  const content = contentOf(at)
+  if (!s || !media || !id || !content) return undefined
+  const { kind, type } = media
+  const { commit, path } = blobPlace(at)
+  const link = blobUrl(s.ref.repo, commit, path)
+  if ('text' in content) {
+    const { text } = content
+    return { kind, id, link, read: async () => new Blob([text], { type }) }
+  }
+  return {
+    kind,
+    id,
+    link,
+    read: () => bytesOf(id, type, kind),
+    bytes: 'binary' in content ? content.binary : undefined,
+  }
+}
+
+/**
+ * A blob's bytes, as a file of `type`. An image's are read once a page: the page shows the same images again as the
+ * commits it shows change. A video's, which can be a hundred megabytes, are read each time it's asked for, and kept
+ * only while it shows.
+ */
+function bytesOf(oid: string, type: string, kind: Picture['kind']): Promise<Blob> {
+  const read = (s: Session) => readBlob(s.gh, s.ref.repo, oid, type)
+  if (kind === 'image') return readOnPage((s) => s.bytes, `${oid} ${type}`, read)
+  return session.value ? read(session.value) : Promise.reject(new Error('No pull request open'))
+}
+
+/** A file's bytes at a commit, as a file of `type`, read once a page, as an image a Markdown file shows. */
+export const bytesAt = (commit: string, path: string, type: string) =>
+  readOnPage(
+    (s) => s.bytes,
+    `${blobAt(commit, path)} ${type}`,
+    (s) => readFileAt(s.gh, s.ref.repo, commit, path, type),
+  )
+
+/**
+ * A Markdown file's text at a `commit:path`, as GitHub draws it, with where it was read, once its text is in. Drawn
+ * once a page by its blob: the same text renamed, or at another commit, isn't drawn again.
+ */
+export async function drawnOf(at: string): Promise<Version> {
+  const s = session.value
+  const content = s?.texts.get(at)
+  if (!s || !content || !('text' in content)) throw new Error('No text to draw')
+  const { text } = content
+  const drawn = await readOnPage(
+    (each) => each.drawn,
+    s.versions.get(at) ?? at,
+    (each) => drawMarkdown(each.gh, each.ref.repo, text),
+  )
+  return { ...drawn, repo: s.ref.repo, ...blobPlace(at) }
 }
 
 /**

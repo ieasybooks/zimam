@@ -9,6 +9,7 @@ import { subjectKey } from '@/lib/refs'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
+  bytesAt,
   commitsInSight,
   commitsOnScreen,
   commitBusy,
@@ -16,6 +17,7 @@ import {
   commitTicked,
   commitTickable,
   contentOf,
+  drawnOf,
   earlierCommits,
   filesState,
   freshCounts,
@@ -23,6 +25,7 @@ import {
   generatedWhy,
   listedFiles,
   pageParts,
+  picturesOf,
   pull,
   refreshPull,
   runs,
@@ -61,6 +64,10 @@ const github = vi.hoisted(() => ({
   // What runs of commits changed, by `base..head`, and the files' texts by `commit:path`, some held until let go.
   ranges: new Map<string, Changes['files']>(),
   texts: new Map<string, string>(),
+  // The binary files' sizes, by `commit:path`: their texts aren't given.
+  binaries: new Map<string, number>(),
+  // Texts' versions, by `commit:path`, where a test tells them apart: any other text's is `v`.
+  textVersions: new Map<string, string>(),
   textHolds: new Map<string, Promise<void>>(),
   // Whether GitHub fails every read of texts.
   textsDown: false,
@@ -70,6 +77,12 @@ const github = vi.hoisted(() => ({
   versions: new Map<string, string>(),
   // The runs of commits GitHub lists only some files of, by `base..head`.
   capped: new Set<string>(),
+  // Each read of a blob's bytes, by its id and type, or of a file's at a commit, and how many from the next fail.
+  blobReads: [] as string[],
+  blobFails: 0,
+  // Each Markdown text GitHub was asked to draw, where, and how many from the next fail.
+  drawings: [] as string[],
+  drawFails: 0,
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
@@ -108,11 +121,41 @@ vi.mock('@/lib/changes', async (original) => ({
     const down = github.textsDown
     await Promise.all(at.map((each) => github.textHolds.get(each) ?? Promise.resolve()))
     if (down) return at.map(() => ({ content: { failed: true }, version: undefined }))
-    return at.map((each) => ({ content: { text: github.texts.get(each) ?? 'a\n' }, version: 'v' }))
+    return at.map((each) =>
+      github.binaries.has(each)
+        ? { content: { binary: github.binaries.get(each)! }, version: `blob-${each}` }
+        : { content: { text: github.texts.get(each) ?? 'a\n' }, version: github.textVersions.get(each) ?? 'v' },
+    )
   },
   readVersions: async (gh: { lane?: string }, _repo: string, at: string[]) => {
     github.lanes.push(`${at.join(' ')} ${gh.lane ?? 'rest'}`)
     return new Map(at.flatMap((each) => (github.versions.has(each) ? [[each, github.versions.get(each)!]] : [])))
+  },
+}))
+vi.mock('@/lib/media', async (original) => ({
+  ...(await original<typeof import('@/lib/media')>()),
+  readBlob: async (_gh: unknown, _repo: string, oid: string, type: string) => {
+    github.blobReads.push(`${oid} ${type}`)
+    if (github.blobFails > 0) {
+      github.blobFails--
+      throw new Error('network')
+    }
+    return new Blob([oid], { type })
+  },
+  readFileAt: async (_gh: unknown, _repo: string, commit: string, path: string, type: string) => {
+    github.blobReads.push(`${commit}:${path} ${type}`)
+    return new Blob([path], { type })
+  },
+}))
+vi.mock('@/lib/rendered', async (original) => ({
+  ...(await original<typeof import('@/lib/rendered')>()),
+  drawMarkdown: async (_gh: unknown, _repo: string, text: string) => {
+    github.drawings.push(text)
+    if (github.drawFails > 0) {
+      github.drawFails--
+      throw new Error('network')
+    }
+    return { html: `<p>${text}</p>`, front: null }
   },
 }))
 vi.mock('@/lib/checks', async (original) => ({
@@ -227,6 +270,8 @@ beforeEach(() => {
   status.value.syncedAt = null
   github.ranges = new Map()
   github.texts = new Map()
+  github.binaries = new Map()
+  github.textVersions = new Map()
   github.textHolds = new Map()
   github.textsDown = false
   github.attributes = new Map()
@@ -1320,5 +1365,121 @@ describe('ticking commits in the commits list', () => {
     setViewed([listedFiles.value.find((each) => each.path === 'one.ts')!], true)
     expect(viewedOfAll.value).toEqual({ n: 1, of: 1 })
     expect(viewedPressed(listedFiles.value)).toBe(true)
+  })
+})
+
+// A file renamed, and changed or not.
+const renamed = (from: string, to: string) => ({ ...file(to), status: 'renamed' as const, oldPath: from })
+
+describe('a changed file’s images and videos', () => {
+  it('are its sides, read by their blobs once a page, and asked for again after GitHub couldn’t give them', async () => {
+    const changed = { ...file('logo.png'), status: 'modified' as const }
+    github.changes.set('h1', { mergeBase: 'base', files: [changed], capped: false })
+    github.binaries = new Map([
+      ['base:logo.png', 3282],
+      ['h1:logo.png', 4096],
+    ])
+    await opened(pullAt('h1'))
+    github.blobReads = []
+    github.blobFails = 1
+    const { old, new: next } = picturesOf(listedFiles.value[0])!
+    expect([old?.kind, old?.bytes, next?.kind, next?.bytes]).toEqual(['image', 3282, 'image', 4096])
+    await expect(next!.read()).rejects.toThrow('network')
+    const [one, again] = await Promise.all([next!.read(), picturesOf(listedFiles.value[0])!.new!.read()])
+    expect(one).toBe(again)
+    expect(one.type).toBe('image/png')
+    expect(github.blobReads).toEqual(['blob-h1:logo.png image/png', 'blob-h1:logo.png image/png'])
+  })
+
+  it('read a video’s bytes each time, and keep none', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('demo.mp4')], capped: false })
+    github.binaries = new Map([['h1:demo.mp4', 5_000_000]])
+    await opened(pullAt('h1'))
+    github.blobReads = []
+    const { old, new: video } = picturesOf(listedFiles.value[0])!
+    expect([old, video?.kind]).toEqual([null, 'video'])
+    expect(await video!.read()).not.toBe(await video!.read())
+    expect(github.blobReads).toEqual(['blob-h1:demo.mp4 video/mp4', 'blob-h1:demo.mp4 video/mp4'])
+  })
+
+  it('link each side to its own page on GitHub, and are what the file’s name says where a side’s name says nothing', async () => {
+    github.changes.set('h1', {
+      mergeBase: 'base',
+      files: [renamed('icon.xml', 'icon.svg'), renamed('photo.bak', 'photo.png')],
+      capped: false,
+    })
+    github.binaries = new Map([
+      ['base:photo.bak', 10],
+      ['h1:photo.png', 20],
+    ])
+    await opened(pullAt('h1'))
+    const [svg, photo] = listedFiles.value.map((each) => picturesOf(each)!)
+    expect([svg.old?.kind, svg.new?.kind, photo.old?.kind, photo.new?.kind]).toEqual([
+      'image',
+      'image',
+      'image',
+      'image',
+    ])
+    expect((await svg.old!.read()).type).toBe('image/svg+xml')
+    expect([photo.old?.link, photo.new?.link]).toEqual([
+      'https://github.com/acme/web/blob/base/photo.bak',
+      'https://github.com/acme/web/blob/h1/photo.png',
+    ])
+  })
+
+  it('take an SVG’s text as its image, and are none for a file that’s neither', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('logo.svg'), file('one.ts')], capped: false })
+    github.texts.set('h1:logo.svg', '<svg/>')
+    await opened(pullAt('h1'))
+    github.blobReads = []
+    const [svg, code] = listedFiles.value
+    const blob = await picturesOf(svg)!.new!.read()
+    expect([blob.type, await blob.text(), github.blobReads]).toEqual(['image/svg+xml', '<svg/>', []])
+    expect(picturesOf(code)).toBeNull()
+  })
+
+  it('read a file’s bytes at a commit once a page too, apart from its blob’s', async () => {
+    await opened(pullAt('h1'))
+    github.blobReads = []
+    await Promise.all([bytesAt('h1', 'docs/shot.png', 'image/png'), bytesAt('h1', 'docs/shot.png', 'image/png')])
+    await bytesAt('base', 'docs/shot.png', 'image/png')
+    expect(github.blobReads).toEqual(['h1:docs/shot.png image/png', 'base:docs/shot.png image/png'])
+  })
+})
+
+describe('a Markdown file drawn', () => {
+  it('is drawn once a page from its text, and asked for again after GitHub couldn’t draw it', async () => {
+    github.texts.set('h1:one.ts', '# Guide')
+    await opened(pullAt('h1'))
+    github.drawings = []
+    github.drawFails = 1
+    await expect(drawnOf('h1:one.ts')).rejects.toThrow('network')
+    const [one, again] = await Promise.all([drawnOf('h1:one.ts'), drawnOf('h1:one.ts')])
+    expect(again).toEqual(one)
+    // Drawn with where it was read, which its relative links lead from.
+    expect(one).toEqual({ repo: 'acme/web', commit: 'h1', path: 'one.ts', html: '<p># Guide</p>', front: null })
+    expect(github.drawings).toEqual(['# Guide', '# Guide'])
+  })
+
+  it('is drawn once for the same text under another name, each with where it was read', async () => {
+    github.changes.set('h1', {
+      mergeBase: 'base',
+      files: [renamed('docs/old.md', 'docs/new.md')],
+      capped: false,
+    })
+    for (const at of ['base:docs/old.md', 'h1:docs/new.md']) {
+      github.texts.set(at, '# Same')
+      github.textVersions.set(at, 'blob-same')
+    }
+    await opened(pullAt('h1'))
+    github.drawings = []
+    const [old, next] = await Promise.all([drawnOf('base:docs/old.md'), drawnOf('h1:docs/new.md')])
+    expect([old.commit, old.path, next.commit, next.path]).toEqual(['base', 'docs/old.md', 'h1', 'docs/new.md'])
+    expect(github.drawings).toEqual(['# Same'])
+  })
+
+  it('isn’t drawn from a text not read', async () => {
+    await opened(pullAt('h1'))
+    await expect(drawnOf('h1:missing.md')).rejects.toThrow()
   })
 })
