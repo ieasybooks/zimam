@@ -10,7 +10,7 @@
     "reportUnusedDisableDirectives": "error",
     "typeAware": true
   },
-  "ignorePatterns": ["dist/**"],
+  "ignorePatterns": ["dist/**", "home/kit/**"],
   "rules": {
     "import/no-unassigned-import": [
       "error",

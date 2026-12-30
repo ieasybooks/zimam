@@ -1,0 +1,2970 @@
+[
+  {
+    "path": "app/controllers/admin/accounts/moderation_actions_controller.rb",
+    "status": "a",
+    "area": "b",
+    "add": 106,
+    "del": 0,
+    "fresh": true,
+    "rows": [
+      ["a", 0, 1, "<i class=m># frozen_string_literal: true</i>", 0],
+      ["a", 0, 2, "", 0],
+      [
+        "a",
+        0,
+        3,
+        "<i class=k>class</i> <i class=f>Admin::Accounts</i><i class=u>::</i><i class=f>ModerationActionsController</i> <i class=u>&lt;</i> <i class=f>Admin</i><i class=u>::</i><i class=f>BaseController</i>",
+        0
+      ],
+      ["a", 0, 4, "  before_action <i class=c>:set_report</i>", 0],
+      ["a", 0, 5, "  before_action <i class=c>:set_account</i>", 0],
+      ["a", 0, 6, "", 0],
+      ["a", 0, 7, "  <i class=k>def</i> <i class=f>new</i>", 0],
+      ["a", 0, 8, "    authorize @target_account<i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["a", 0, 9, "", 0],
+      [
+        "a",
+        0,
+        10,
+        "    @account_action  <i class=k>=</i> <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>.</i><i class=k>new</i>(<i class=c>type:</i> <i class=f>get_param(</i><i class=s>'type'</i><i class=f>)</i><i class=u>,</i> <i class=c>report_id:</i> <i class=f>get_param(</i><i class=s>'report_id'</i><i class=f>)</i><i class=u>,</i> <i class=c>send_email_notification:</i> <i class=c>true</i><i class=u>,</i> <i class=c>include_statuses:</i> <i class=c>true</i>)",
+        0
+      ],
+      [
+        "a",
+        0,
+        11,
+        "    @warning_presets <i class=k>=</i> <i class=c>AccountWarningPreset</i><i class=u>.</i><i class=f>all</i>",
+        0
+      ],
+      ["a", 0, 12, "  <i class=k>end</i>", 0],
+      ["a", 0, 13, "", 0],
+      ["a", 0, 14, "  <i class=k>def</i> <i class=f>preview</i>", 0],
+      ["a", 0, 15, "    authorize @report<i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["a", 0, 16, "", 0],
+      ["a", 0, 17, "    @moderation_action <i class=k>=</i> action_from_params", 2],
+      ["a", 0, 18, "  <i class=k>end</i>", 0],
+      ["a", 0, 19, "", 0],
+      ["a", 0, 20, "  <i class=k>def</i> <i class=f>create</i>", 0],
+      ["a", 0, 21, "    authorize @report<i class=u>,</i> <i class=c>:show?</i> <i class=k>if</i> with_report?", 0],
+      ["a", 0, 22, "    authorize @target_account<i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["a", 0, 23, "", 0],
+      [
+        "a",
+        0,
+        24,
+        "    @account_action <i class=k>=</i> <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>.</i><i class=k>new</i>(account_action_params)",
+        0
+      ],
+      ["a", 0, 25, "", 0],
+      ["a", 0, 26, "    <i class=k>case</i> action_from_params", 2],
+      [
+        "a",
+        0,
+        27,
+        "    <i class=k>when</i> <i class=s>'delete'</i><i class=u>,</i> <i class=s>'mark_as_sensitive'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        28,
+        "      <i class=c>Admin</i><i class=u>::</i><i class=c>ModerationAction</i><i class=u>.</i><i class=k>new</i>(shared_params)<i class=u>.</i><i class=f>save!</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        29,
+        "    <i class=k>when</i> <i class=s>'silence'</i><i class=u>,</i> <i class=s>'suspend'</i><i class=u>,</i> <i class=s>'none'</i><i class=u>,</i> <i class=s>'disable'</i><i class=u>,</i> <i class=s>'sensitive'</i>",
+        0
+      ],
+      ["a", 0, 30, "      @account_action<i class=u>.</i><i class=f>save!</i>", 0],
+      ["a", 0, 31, "    <i class=k>else</i>", 0],
+      [
+        "a",
+        0,
+        32,
+        "      @warning_presets <i class=k>=</i> <i class=c>AccountWarningPreset</i><i class=u>.</i><i class=f>all</i>",
+        2
+      ],
+      ["a", 0, 33, "", 0],
+      ["a", 0, 34, "      <i class=k>return</i> render <i class=c>:new</i>", 2],
+      ["a", 0, 35, "    <i class=k>end</i>", 0],
+      ["a", 0, 36, "", 0],
+      ["a", 0, 37, "    redirect_path_success", 0],
+      ["a", 0, 38, "  <i class=k>end</i>", 0],
+      ["a", 0, 39, "", 0],
+      ["a", 0, 40, "  <i class=k>private</i>", 0],
+      ["a", 0, 41, "", 0],
+      ["a", 0, 42, "  <i class=k>def</i> <i class=f>redirect_path_success</i>", 0],
+      ["a", 0, 43, "    <i class=k>if</i> with_report?", 0],
+      [
+        "a",
+        0,
+        44,
+        "      redirect_to admin_reports_path<i class=u>,</i> <i class=c>notice:</i> <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>'admin.reports.processed_msg'</i><i class=u>,</i> <i class=c>id:</i> @report<i class=u>.</i><i class=f>id</i>)",
+        0
+      ],
+      ["a", 0, 45, "    <i class=k>else</i>", 0],
+      [
+        "a",
+        0,
+        46,
+        "      redirect_to <i class=f>admin_account_path(@target_account</i><i class=u>.</i><i class=f>id)</i>",
+        0
+      ],
+      ["a", 0, 47, "    <i class=k>end</i>", 0],
+      ["m", "app/controllers/admin/reports/actions_controller.rb", 30, 39, 1],
+      ["a", 0, 48, "  <i class=k>end</i>", 1],
+      ["a", 0, 49, "", 1],
+      ["a", 0, 50, "  <i class=k>def</i> <i class=f>account_action_params</i>", 1],
+      ["a", 0, 51, "    shared_params", 1],
+      ["a", 0, 52, "      <i class=u>.</i><i class=f>merge</i>(<i class=c>target_account:</i> @target_account)", 1],
+      ["a", 0, 53, "  <i class=k>end</i>", 1],
+      ["a", 0, 54, "", 1],
+      ["a", 0, 55, "  <i class=k>def</i> <i class=f>shared_params</i>", 1],
+      ["a", 0, 56, "    {", 1],
+      ["a", 0, 57, "      <i class=c>current_account:</i> current_account<i class=u>,</i>", 1],
+      [
+        "a",
+        0,
+        58,
+        "      <i class=c>send_email_notification:</i> <i class=f>get_param(</i><i class=s>'send_email_notification'</i><i class=f>)</i><i class=u>,</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        59,
+        "      <i class=c>report_id:</i> <i class=f>get_param(</i><i class=s>'report_id'</i><i class=f>)</i><i class=u>,</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        60,
+        "      <i class=c>text:</i> <i class=f>get_param(</i><i class=s>'text'</i><i class=f>)</i><i class=u>,</i>",
+        0
+      ],
+      ["a", 0, 61, "      <i class=c>type:</i> action_from_params<i class=u>,</i>", 2],
+      [
+        "a",
+        0,
+        62,
+        "      <i class=c>include_statuses:</i> <i class=f>get_param(</i><i class=s>'include_statuses'</i><i class=f>)</i><i class=u>,</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        63,
+        "      <i class=c>warning_preset_id:</i> <i class=f>get_param(</i><i class=s>'warning_preset_id'</i><i class=f>)</i><i class=u>,</i>",
+        0
+      ],
+      ["a", 0, 64, "    }", 0],
+      ["a", 0, 65, "  <i class=k>end</i>", 0],
+      ["a", 0, 66, "", 0],
+      ["a", 0, 67, "  <i class=k>def</i> <i class=f>moderation_params</i>", 0],
+      ["a", 0, 68, "    {", 0],
+      ["a", 0, 69, "      <i class=c>current_account:</i> current_account<i class=u>,</i>", 0],
+      [
+        "a",
+        0,
+        70,
+        "      <i class=c>send_email_notification:</i> <i class=k>!</i>@report<i class=u>.</i><i class=f>spam?</i><i class=u>,</i>",
+        0
+      ],
+      ["a", 0, 71, "      <i class=c>report_id:</i> @report<i class=u>.</i><i class=f>id</i><i class=u>,</i>", 0],
+      [
+        "a",
+        0,
+        72,
+        "      <i class=c>text:</i> <i class=f>get_param(</i><i class=s>'text'</i><i class=f>)</i><i class=u>,</i>",
+        0
+      ],
+      ["a", 0, 73, "      <i class=c>type:</i> action_from_params<i class=u>,</i>", 2],
+      ["a", 0, 74, "    }", 0],
+      ["a", 0, 75, "  <i class=k>end</i>", 0],
+      ["a", 0, 76, "", 0],
+      ["a", 0, 77, "  <i class=k>def</i> <i class=f>action_from_params</i>", 2],
+      [
+        "a",
+        0,
+        78,
+        "    params[<i class=c>:admin_account_action</i>][<i class=c>:type</i>] <i class=k>if</i> params[<i class=c>:admin_account_action</i>]<i class=u>.</i><i class=f>is_a?</i>(<i class=c>ActionController</i><i class=u>::</i><i class=c>Parameters</i>) <i class=k>&amp;&amp;</i> params[<i class=c>:admin_account_action</i>][<i class=c>:type</i>]",
+        0
+      ],
+      ["a", 0, 79, "  <i class=k>end</i>", 0],
+      ["a", 0, 80, "", 0],
+      ["a", 0, 81, "  <i class=k>def</i> <i class=f>get_param</i>(<i class=p>param</i>)", 0],
+      ["a", 0, 82, "    <i class=k>if</i> params[<i class=s>'admin_account_action'</i>]", 0],
+      ["a", 0, 83, "      params[<i class=s>'admin_account_action'</i>][param]", 0],
+      ["a", 0, 84, "    <i class=k>else</i>", 0],
+      ["a", 0, 85, "      params[param]", 0],
+      ["a", 0, 86, "    <i class=k>end</i>", 0],
+      ["a", 0, 87, "  <i class=k>end</i>", 0],
+      ["a", 0, 88, "", 0],
+      ["a", 0, 89, "  <i class=k>def</i> <i class=f>set_account</i>", 0],
+      [
+        "a",
+        0,
+        90,
+        "    @target_account <i class=k>=</i> <i class=c>Account</i><i class=u>.</i><i class=f>find</i>(params[<i class=c>:account_id</i>])",
+        0
+      ],
+      ["a", 0, 91, "  <i class=k>end</i>", 0],
+      ["a", 0, 92, "", 0],
+      ["a", 0, 93, "  <i class=k>def</i> <i class=f>set_report</i>", 0],
+      ["a", 0, 94, "    <i class=k>return</i> <i class=k>unless</i> with_report?", 0],
+      ["a", 0, 95, "", 0],
+      [
+        "a",
+        0,
+        96,
+        "    @report <i class=k>=</i> <i class=c>Report</i><i class=u>.</i><i class=f>find</i>(report_id)",
+        0
+      ],
+      ["a", 0, 97, "  <i class=k>end</i>", 0],
+      ["a", 0, 98, "", 0],
+      ["a", 0, 99, "  <i class=k>def</i> <i class=f>report_id</i>", 0],
+      ["a", 0, 100, "    <i class=f>get_param(</i><i class=s>'report_id'</i><i class=f>)</i>", 0],
+      ["a", 0, 101, "  <i class=k>end</i>", 0],
+      ["a", 0, 102, "", 0],
+      ["a", 0, 103, "  <i class=k>def</i> <i class=f>with_report?</i>", 0],
+      ["a", 0, 104, "    report_id<i class=u>.</i><i class=f>present?</i>", 0],
+      ["a", 0, 105, "  <i class=k>end</i>", 0],
+      ["a", 0, 106, "<i class=k>end</i>", 0]
+    ]
+  },
+  {
+    "path": "app/controllers/admin/reports/actions_controller.rb",
+    "status": "m",
+    "area": "b",
+    "add": 8,
+    "del": 45,
+    "fresh": true,
+    "rows": [
+      ["s", 1, 1, "<i class=m># frozen_string_literal: true</i>", 0],
+      ["s", 2, 2, "", 0],
+      ["a", 0, 3, "<i class=m># TODO: can be removed after 5.0.0</i>", 2],
+      [
+        "s",
+        3,
+        4,
+        "<i class=k>class</i> <i class=f>Admin::Reports</i><i class=u>::</i><i class=f>ActionsController</i> <i class=u>&lt;</i> <i class=f>Admin</i><i class=u>::</i><i class=f>BaseController</i>",
+        0
+      ],
+      ["s", 4, 5, "  before_action <i class=c>:set_report</i>", 0],
+      ["a", 0, 6, "  before_action <i class=c>:set_account</i>", 2],
+      ["s", 5, 7, "", 0],
+      ["s", 6, 8, "  <i class=k>def</i> <i class=f>preview</i>", 0],
+      ["d", 7, 0, "    authorize @<mark>report</mark><i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["d", 8, 0, "    @moderation_action <i class=k>=</i> action_from_button", 0],
+      ["a", 0, 9, "    authorize @<mark>target_account</mark><i class=u>,</i> <i class=c>:show?</i>", 2],
+      [
+        "a",
+        0,
+        10,
+        "    redirect_to <i class=f>new_admin_account_moderation_action_path(</i><i class=c>account_id:</i><i class=f> @target_account</i><i class=u>.</i><i class=f>id)</i>",
+        2
+      ],
+      ["s", 9, 11, "  <i class=k>end</i>", 0],
+      ["s", 10, 12, "", 0],
+      ["s", 11, 13, "  <i class=k>def</i> <i class=f>create</i>", 0],
+      ["d", 12, 0, "    authorize @<mark>report</mark><i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["d", 13, 0, "", 0],
+      ["d", 14, 0, "    <i class=k>case</i> action_from_button", 0],
+      [
+        "d",
+        15,
+        0,
+        "    <i class=k>when</i> <i class=s>'delete'</i><i class=u>,</i> <i class=s>'mark_as_sensitive'</i>",
+        0
+      ],
+      [
+        "d",
+        16,
+        0,
+        "      <i class=c>Admin</i><i class=u>::</i><i class=c>ModerationAction</i><i class=u>.</i><i class=k>new</i>(moderation_action_params)<i class=u>.</i><i class=f>save!</i>",
+        0
+      ],
+      ["d", 17, 0, "    <i class=k>when</i> <i class=s>'silence'</i><i class=u>,</i> <i class=s>'suspend'</i>", 0],
+      [
+        "d",
+        18,
+        0,
+        "      <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>.</i><i class=k>new</i>(account_action_params)<i class=u>.</i><i class=f>save!</i>",
+        0
+      ],
+      ["d", 19, 0, "    <i class=k>else</i>", 0],
+      [
+        "d",
+        20,
+        0,
+        "      <i class=k>return</i> redirect_to <i class=f>admin_report_path(@report)</i><i class=u>,</i> <i class=c>alert:</i> <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>'admin.reports.unknown_action_msg'</i><i class=u>,</i> <i class=c>action:</i> action_from_button)",
+        0
+      ],
+      ["a", 0, 14, "    authorize @<mark>target_account</mark><i class=u>,</i> <i class=c>:show?</i>", 2],
+      [
+        "a",
+        0,
+        15,
+        "    redirect_to <i class=f>new_admin_account_moderation_action_path(</i><i class=c>account_id:</i><i class=f> @target_account</i><i class=u>.</i><i class=f>id)</i>",
+        2
+      ],
+      ["s", 21, 16, "  <i class=k>end</i>", 0],
+      ["s", 22, 17, "", 0],
+      [
+        "d",
+        23,
+        0,
+        "    redirect_to admin_reports_path<i class=u>,</i> <i class=c>notice:</i> <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>'admin.reports.processed_msg'</i><i class=u>,</i> <i class=c>id:</i> @report<i class=u>.</i><i class=f>id</i>)",
+        0
+      ],
+      ["d", 24, 0, "  <i class=k>end</i>", 0],
+      ["d", 25, 0, "", 0],
+      ["s", 26, 18, "  <i class=k>private</i>", 0],
+      ["s", 27, 19, "", 0],
+      ["d", 28, 0, "  <i class=k>def</i> <i class=f>moderation_action_params</i>", 0],
+      ["d", 29, 0, "    shared_params", 0],
+      ["m", "app/controllers/admin/accounts/moderation_actions_controller.rb", 48, 57, 1],
+      ["d", 30, 0, "  <i class=k>end</i>", 1],
+      ["d", 31, 0, "", 1],
+      ["d", 32, 0, "  <i class=k>def</i> <i class=f>account_action_params</i>", 1],
+      ["d", 33, 0, "    shared_params", 1],
+      [
+        "d",
+        34,
+        0,
+        "      <i class=u>.</i><i class=f>merge</i>(<i class=c>target_account:</i> @<mark>report</mark><mark><i class=u>.</i></mark><i class=f>target_account</i>)",
+        1
+      ],
+      ["d", 35, 0, "  <i class=k>end</i>", 1],
+      ["d", 36, 0, "", 1],
+      ["d", 37, 0, "  <i class=k>def</i> <i class=f>shared_params</i>", 1],
+      ["d", 38, 0, "    {", 1],
+      ["d", 39, 0, "      <i class=c>current_account:</i> current_account<i class=u>,</i>", 1],
+      ["d", 40, 0, "      <i class=c>report_id:</i> @report<i class=u>.</i><i class=f>id</i><i class=u>,</i>", 0],
+      [
+        "d",
+        41,
+        0,
+        "      <i class=c>send_email_notification:</i> <i class=k>!</i>@report<i class=u>.</i><i class=f>spam?</i><i class=u>,</i>",
+        0
+      ],
+      ["d", 42, 0, "      <i class=c>text:</i> params[<i class=c>:text</i>]<i class=u>,</i>", 0],
+      ["d", 43, 0, "      <i class=c>type:</i> action_from_button<i class=u>,</i>", 0],
+      ["d", 44, 0, "    }", 0],
+      ["d", 45, 0, "  <i class=k>end</i>", 0],
+      ["d", 46, 0, "", 0],
+      ["s", 47, 20, "  <i class=k>def</i> <i class=f>set_report</i>", 0],
+      [
+        "s",
+        48,
+        21,
+        "    @report <i class=k>=</i> <i class=c>Report</i><i class=u>.</i><i class=f>find</i>(params[<i class=c>:report_id</i>])",
+        0
+      ],
+      ["s", 49, 22, "  <i class=k>end</i>", 0],
+      ["s", 50, 23, "", 0],
+      ["d", 51, 0, "  <i class=k>def</i> <i class=f>action_from_button</i>", 0],
+      ["d", 52, 0, "    <i class=k>if</i> params[<i class=c>:delete</i>]", 0],
+      ["d", 53, 0, "      <i class=s>'delete'</i>", 0],
+      ["d", 54, 0, "    <i class=k>elsif</i> params[<i class=c>:mark_as_sensitive</i>]", 0],
+      ["d", 55, 0, "      <i class=s>'mark_as_sensitive'</i>", 0],
+      ["d", 56, 0, "    <i class=k>elsif</i> params[<i class=c>:silence</i>]", 0],
+      ["d", 57, 0, "      <i class=s>'silence'</i>", 0],
+      ["d", 58, 0, "    <i class=k>elsif</i> params[<i class=c>:suspend</i>]", 0],
+      ["d", 59, 0, "      <i class=s>'suspend'</i>", 0],
+      ["d", 60, 0, "    <i class=k>elsif</i> params[<i class=c>:moderation_action</i>]", 0],
+      ["d", 61, 0, "      params[<i class=c>:moderation_action</i>]", 0],
+      ["d", 62, 0, "    <i class=k>end</i>", 0],
+      ["a", 0, 24, "  <i class=k>def</i> <i class=f>set_account</i>", 2],
+      ["a", 0, 25, "    @target_account <i class=k>=</i> @report<i class=u>.</i><i class=f>target_account</i>", 2],
+      ["s", 63, 26, "  <i class=k>end</i>", 0],
+      ["s", 64, 27, "<i class=k>end</i>", 0]
+    ]
+  },
+  {
+    "path": "app/controllers/admin/account_actions_controller.rb",
+    "status": "d",
+    "area": "b",
+    "add": 0,
+    "del": 45,
+    "fresh": false,
+    "rows": [
+      ["d", 1, 0, "<i class=m># frozen_string_literal: true</i>", 0],
+      ["d", 2, 0, "", 0],
+      ["d", 3, 0, "<i class=k>module</i> <i class=f>Admin</i>", 0],
+      [
+        "d",
+        4,
+        0,
+        "  <i class=k>class</i> <i class=f>AccountActionsController</i> <i class=u>&lt;</i> <i class=f>BaseController</i>",
+        0
+      ],
+      ["d", 5, 0, "    before_action <i class=c>:set_account</i>", 0],
+      ["d", 6, 0, "", 0],
+      ["d", 7, 0, "    <i class=k>def</i> <i class=f>new</i>", 0],
+      ["d", 8, 0, "      authorize @account<i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["d", 9, 0, "", 0],
+      [
+        "d",
+        10,
+        0,
+        "      @account_action  <i class=k>=</i> <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>.</i><i class=k>new</i>(<i class=c>type:</i> params[<i class=c>:type</i>]<i class=u>,</i> <i class=c>report_id:</i> params[<i class=c>:report_id</i>]<i class=u>,</i> <i class=c>send_email_notification:</i> <i class=c>true</i><i class=u>,</i> <i class=c>include_statuses:</i> <i class=c>true</i>)",
+        0
+      ],
+      [
+        "d",
+        11,
+        0,
+        "      @warning_presets <i class=k>=</i> <i class=c>AccountWarningPreset</i><i class=u>.</i><i class=f>all</i>",
+        0
+      ],
+      ["d", 12, 0, "    <i class=k>end</i>", 0],
+      ["d", 13, 0, "", 0],
+      ["d", 14, 0, "    <i class=k>def</i> <i class=f>create</i>", 0],
+      ["d", 15, 0, "      authorize @account<i class=u>,</i> <i class=c>:show?</i>", 0],
+      ["d", 16, 0, "", 0],
+      [
+        "d",
+        17,
+        0,
+        "      @account_action                 <i class=k>=</i> <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>.</i><i class=k>new</i>(resource_params)",
+        0
+      ],
+      ["d", 18, 0, "      @account_action<i class=u>.</i><i class=f>target_account</i>  <i class=k>=</i> @account", 0],
+      [
+        "d",
+        19,
+        0,
+        "      @account_action<i class=u>.</i><i class=f>current_account</i> <i class=k>=</i> current_account",
+        0
+      ],
+      ["d", 20, 0, "", 0],
+      ["d", 21, 0, "      <i class=k>if</i> @account_action<i class=u>.</i><i class=f>save</i>", 0],
+      ["d", 22, 0, "        <i class=k>if</i> @account_action<i class=u>.</i><i class=f>with_report?</i>", 0],
+      [
+        "d",
+        23,
+        0,
+        "          redirect_to admin_reports_path<i class=u>,</i> <i class=c>notice:</i> <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>'admin.reports.processed_msg'</i><i class=u>,</i> <i class=c>id:</i> resource_params[<i class=c>:report_id</i>])",
+        0
+      ],
+      ["d", 24, 0, "        <i class=k>else</i>", 0],
+      [
+        "d",
+        25,
+        0,
+        "          redirect_to <i class=f>admin_account_path(@account</i><i class=u>.</i><i class=f>id)</i>",
+        0
+      ],
+      ["d", 26, 0, "        <i class=k>end</i>", 0],
+      ["d", 27, 0, "      <i class=k>else</i>", 0],
+      [
+        "d",
+        28,
+        0,
+        "        @warning_presets <i class=k>=</i> <i class=c>AccountWarningPreset</i><i class=u>.</i><i class=f>all</i>",
+        0
+      ],
+      ["d", 29, 0, "", 0],
+      ["d", 30, 0, "        render <i class=c>:new</i>", 0],
+      ["d", 31, 0, "      <i class=k>end</i>", 0],
+      ["d", 32, 0, "    <i class=k>end</i>", 0],
+      ["d", 33, 0, "", 0],
+      ["d", 34, 0, "    <i class=k>private</i>", 0],
+      ["d", 35, 0, "", 0],
+      ["d", 36, 0, "    <i class=k>def</i> <i class=f>set_account</i>", 0],
+      [
+        "d",
+        37,
+        0,
+        "      @account <i class=k>=</i> <i class=c>Account</i><i class=u>.</i><i class=f>find</i>(params[<i class=c>:account_id</i>])",
+        0
+      ],
+      ["d", 38, 0, "    <i class=k>end</i>", 0],
+      ["d", 39, 0, "", 0],
+      ["d", 40, 0, "    <i class=k>def</i> <i class=f>resource_params</i>", 0],
+      ["d", 41, 0, "      params", 0],
+      [
+        "d",
+        42,
+        0,
+        "        <i class=u>.</i><i class=f>expect</i>(<i class=c>admin_account_action:</i> [<i class=c>:type</i><i class=u>,</i> <i class=c>:report_id</i><i class=u>,</i> <i class=c>:warning_preset_id</i><i class=u>,</i> <i class=c>:text</i><i class=u>,</i> <i class=c>:send_email_notification</i><i class=u>,</i> <i class=c>:include_statuses</i>])",
+        0
+      ],
+      ["d", 43, 0, "    <i class=k>end</i>", 0],
+      ["d", 44, 0, "  <i class=k>end</i>", 0],
+      ["d", 45, 0, "<i class=k>end</i>", 0]
+    ]
+  },
+  {
+    "path": "app/models/admin/moderation_action.rb",
+    "status": "m",
+    "area": "b",
+    "add": 14,
+    "del": 2,
+    "fresh": false,
+    "rows": [
+      ["g", 7],
+      ["s", 8, 8, "", 0],
+      [
+        "s",
+        9,
+        9,
+        "  validates <i class=c>:report_id</i><i class=u>,</i> <i class=c>presence:</i> <i class=c>true</i>",
+        0
+      ],
+      ["s", 10, 10, "", 0],
+      ["a", 0, 11, "  <i class=k>attr_accessor</i> <i class=c>:warning_preset_id</i>", 0],
+      ["a", 0, 12, "", 0],
+      [
+        "a",
+        0,
+        13,
+        "  attribute <i class=c>:include_statuses</i><i class=u>,</i> <i class=c>:boolean</i><i class=u>,</i> <i class=c>default:</i> <i class=c>true</i>",
+        0
+      ],
+      ["a", 0, 14, "", 0],
+      ["a", 0, 15, "  <i class=k>alias</i> include_statuses? include_statuses", 0],
+      ["a", 0, 16, "", 0],
+      ["s", 11, 17, "  <i class=k>private</i>", 0],
+      ["s", 12, 18, "", 0],
+      ["s", 13, 19, "  <i class=k>def</i> <i class=f>status_ids</i>", 0],
+      ["d", 14, 0, "    report<i class=u>.</i><i class=f>status_ids</i>", 0],
+      [
+        "a",
+        0,
+        20,
+        "    report<i class=u>.</i><i class=f>status_ids</i><mark> </mark><mark><i class=k>if</i></mark><mark> include_statuses?</mark>",
+        0
+      ],
+      ["s", 15, 21, "  <i class=k>end</i>", 0],
+      ["s", 16, 22, "", 0],
+      ["s", 17, 23, "  <i class=k>def</i> <i class=f>statuses</i>", 0],
+      ["g", 98],
+      ["s", 116, 122, "    report<i class=u>.</i><i class=f>target_account</i>", 0],
+      ["s", 117, 123, "  <i class=k>end</i>", 0],
+      ["s", 118, 124, "", 0],
+      [
+        "d",
+        119,
+        0,
+        "  <i class=k>def</i> <i class=f>text_for_warning</i><mark> </mark><mark><i class=k>=</i></mark><mark> </mark><mark><i class=p>text</i></mark>",
+        0
+      ],
+      ["a", 0, 125, "  <i class=k>def</i> <i class=f>text_for_warning</i>", 0],
+      [
+        "a",
+        0,
+        126,
+        "    [warning_preset<i class=k>&amp;.</i><i class=f>text</i><i class=u>,</i> text]<i class=u>.</i><i class=f>compact</i><i class=u>.</i><i class=f>join</i>(<i class=s>\"\\n\\n\"</i>)",
+        0
+      ],
+      ["a", 0, 127, "  <i class=k>end</i>", 0],
+      ["a", 0, 128, "", 0],
+      ["a", 0, 129, "  <i class=k>def</i> <i class=f>warning_preset</i>", 0],
+      [
+        "a",
+        0,
+        130,
+        "    @warning_preset <i class=k>||=</i> <i class=c>AccountWarningPreset</i><i class=u>.</i><i class=f>find</i>(warning_preset_id) <i class=k>if</i> warning_preset_id<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      ["a", 0, 131, "  <i class=k>end</i>", 0],
+      ["s", 120, 132, "<i class=k>end</i>", 0]
+    ]
+  },
+  {
+    "path": "config/routes/admin.rb",
+    "status": "m",
+    "area": "b",
+    "add": 9,
+    "del": 1,
+    "fresh": true,
+    "rows": [
+      ["g", 147],
+      ["s", 148, 148, "  <i class=k>end</i>", 0],
+      ["s", 149, 149, "", 0],
+      [
+        "s",
+        150,
+        150,
+        "  resources <i class=c>:reports</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:index</i><i class=u>,</i> <i class=c>:show</i>] <i class=k>do</i>",
+        0
+      ],
+      ["a", 0, 151, "    <i class=m># TODO: can be removed after 5.0.0</i>", 2],
+      [
+        "s",
+        151,
+        152,
+        "    resources <i class=c>:actions</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:create</i>]<i class=u>,</i> <i class=c>module:</i> <i class=c>:reports</i> <i class=k>do</i>",
+        0
+      ],
+      ["s", 152, 153, "      collection <i class=k>do</i>", 0],
+      ["s", 153, 154, "        post <i class=c>:preview</i>", 0],
+      ["g", 25],
+      ["s", 179, 180, "      post <i class=c>:unblock_email</i>", 0],
+      ["s", 180, 181, "    <i class=k>end</i>", 0],
+      ["s", 181, 182, "", 0],
+      [
+        "a",
+        0,
+        183,
+        "    resource <i class=c>:moderation_action</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:new</i><i class=u>,</i> <i class=c>:create</i>]<i class=u>,</i> <i class=c>controller:</i> <i class=s>'accounts/moderation_actions'</i> <i class=k>do</i>",
+        0
+      ],
+      ["a", 0, 184, "      collection <i class=k>do</i>", 0],
+      ["a", 0, 185, "        post <i class=c>:preview</i>", 0],
+      ["a", 0, 186, "      <i class=k>end</i>", 0],
+      ["a", 0, 187, "    <i class=k>end</i>", 0],
+      [
+        "s",
+        182,
+        188,
+        "    resource <i class=c>:change_email</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:show</i><i class=u>,</i> <i class=c>:update</i>]",
+        0
+      ],
+      [
+        "s",
+        183,
+        189,
+        "    resource <i class=c>:reset</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:create</i>]",
+        0
+      ],
+      [
+        "d",
+        184,
+        0,
+        "    resource <i class=c>:action</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:new</i><i class=u>,</i> <i class=c>:create</i>]<i class=u>,</i> <i class=c>controller:</i> <i class=s>'account_actions'</i>",
+        0
+      ],
+      ["a", 0, 190, "", 2],
+      ["a", 0, 191, "    <i class=m># TODO: can be removed after 5.0.0</i>", 2],
+      [
+        "a",
+        0,
+        192,
+        "    resource <i class=c>:action</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:new</i><i class=u>,</i> <i class=c>:create</i>]<i class=u>,</i> <i class=c>controller:</i> <i class=s>'accounts/moderation_actions'</i>",
+        2
+      ],
+      ["s", 185, 193, "", 0],
+      [
+        "s",
+        186,
+        194,
+        "    resources <i class=c>:collections</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:index</i><i class=u>,</i> <i class=c>:show</i>]<i class=u>,</i> <i class=c>concerns:</i> <i class=c>:batch</i>",
+        0
+      ],
+      [
+        "s",
+        187,
+        195,
+        "    resources <i class=c>:statuses</i><i class=u>,</i> <i class=c>only:</i> [<i class=c>:index</i><i class=u>,</i> <i class=c>:show</i>]<i class=u>,</i> <i class=c>concerns:</i> <i class=c>:batch</i>",
+        0
+      ],
+      ["g", 62]
+    ]
+  },
+  {
+    "path": "app/helpers/admin/account_actions_helper.rb",
+    "status": "m",
+    "area": "f",
+    "add": 21,
+    "del": 2,
+    "fresh": false,
+    "rows": [
+      ["g", 9],
+      ["s", 10, 10, "    )", 0],
+      ["s", 11, 11, "  <i class=k>end</i>", 0],
+      ["s", 12, 12, "", 0],
+      [
+        "d",
+        13,
+        0,
+        "  <i class=k>def</i> <mark><i class=f>label_and_categories_collection</i></mark>(<i class=p>warning_presets</i>)",
+        0
+      ],
+      [
+        "a",
+        0,
+        13,
+        "  <i class=k>def</i> <mark><i class=f>account_action_label_and_categories_collection</i></mark>(<i class=p>warning_presets</i>)",
+        0
+      ],
+      [
+        "s",
+        14,
+        14,
+        "    warning_presets<i class=u>.</i><i class=f>map</i> { <i class=u>|</i>p<i class=u>|</i> [[<i class=f>p</i><i class=u>.</i><i class=f>title</i><i class=u>.</i><i class=f>presence</i><i class=u>,</i> <i class=f>truncate(p</i><i class=u>.</i><i class=f>text)</i>]<i class=u>.</i><i class=f>compact</i><i class=u>.</i><i class=f>join</i>(<i class=s>' - '</i>)<i class=u>,</i> <i class=f>p</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> { <i class=c>data:</i> { <i class=c>type:</i> <i class=f>p</i><i class=u>.</i><i class=f>action_category</i> } }] }",
+        0
+      ],
+      ["s", 15, 15, "  <i class=k>end</i>", 0],
+      ["s", 16, 16, "", 0],
+      ["d", 17, 0, "  <i class=k>def</i> <i class=f>combined_types_collection</i>", 0],
+      ["a", 0, 17, "  <i class=k>def</i> <i class=f>account_actions_combined_types_collection</i>", 0],
+      [
+        "s",
+        18,
+        18,
+        "    <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>::</i><i class=c>TYPES</i> <i class=k>+</i> <i class=c>Admin</i><i class=u>::</i><i class=c>ModerationAction</i><i class=u>::</i><i class=c>TYPES</i>",
+        0
+      ],
+      ["a", 0, 19, "  <i class=k>end</i>", 0],
+      ["a", 0, 20, "", 0],
+      ["a", 0, 21, "  <i class=k>def</i> <i class=f>account_actions_button_collection</i>", 0],
+      ["a", 0, 22, "    key_map <i class=k>=</i>", 0],
+      ["a", 0, 23, "      {", 0],
+      [
+        "a",
+        0,
+        24,
+        "        <i class=s>'delete'</i> <i class=k>=&gt;</i> <i class=s>'delete_statuses'</i><i class=u>,</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        25,
+        "        <i class=s>'mark_as_sensitive'</i> <i class=k>=&gt;</i> <i class=s>'mark_statuses_as_sensitive'</i><i class=u>,</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        26,
+        "        <i class=s>'sensitive'</i> <i class=k>=&gt;</i> <i class=s>'sensitive'</i><i class=u>,</i>",
+        0
+      ],
+      ["a", 0, 27, "        <i class=s>'silence'</i> <i class=k>=&gt;</i> <i class=s>'silence'</i><i class=u>,</i>", 0],
+      ["a", 0, 28, "        <i class=s>'suspend'</i> <i class=k>=&gt;</i> <i class=s>'suspend'</i><i class=u>,</i>", 0],
+      ["a", 0, 29, "        <i class=s>'disable'</i> <i class=k>=&gt;</i> <i class=s>'disable'</i><i class=u>,</i>", 0],
+      ["a", 0, 30, "      }", 0],
+      ["a", 0, 31, "", 0],
+      [
+        "a",
+        0,
+        32,
+        "    types <i class=k>=</i> <i class=k>if</i> params[<i class=c>:report_id</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      ["a", 0, 33, "              account_actions_combined_types_collection", 0],
+      ["a", 0, 34, "            <i class=k>else</i>", 0],
+      [
+        "a",
+        0,
+        35,
+        "              <i class=c>Admin</i><i class=u>::</i><i class=c>AccountAction</i><i class=u>::</i><i class=c>TYPES</i>",
+        0
+      ],
+      ["a", 0, 36, "            <i class=k>end</i>", 0],
+      [
+        "a",
+        0,
+        37,
+        "    types<i class=u>.</i><i class=f>map</i> { <i class=u>|</i>type<i class=u>|</i> [type<i class=u>,</i> type<i class=u>,</i> { <i class=c>data:</i> { <i class=c>button_label:</i> <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>\"admin.account_actions.types.</i><i class=s>#{type}</i><i class=s>\"</i>)<i class=u>,</i> <i class=c>strike_card:</i> <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>\"user_mailer.warning.explanation.</i><i class=s>#{key_map[type]}</i><i class=s>\"</i><i class=u>,</i> <i class=c>instance:</i> <i class=c>Rails</i><i class=u>.</i><i class=f>configuration</i><i class=u>.</i><i class=f>x</i><i class=u>.</i><i class=f>local_domain</i>) } }] }",
+        0
+      ],
+      ["s", 19, 38, "  <i class=k>end</i>", 0],
+      ["s", 20, 39, "<i class=k>end</i>", 0]
+    ]
+  },
+  {
+    "path": "app/javascript/entrypoints/admin.tsx",
+    "status": "m",
+    "area": "f",
+    "add": 39,
+    "del": 5,
+    "fresh": true,
+    "rows": [
+      ["g", 214],
+      ["s", 215, 215, "    }", 0],
+      ["s", 216, 216, "  });", 0],
+      ["s", 217, 217, "", 0],
+      [
+        "a",
+        0,
+        218,
+        "  <i class=k>const</i> <i class=c>mailContent</i> <i class=k>=</i> <i class=c>document</i><i class=f>.getElementById</i>(<i class=s>'mail-content'</i>) <i class=k>as</i> <i class=f>HTMLElement</i>;",
+        0
+      ],
+      ["a", 0, 219, "", 0],
+      ["a", 0, 220, "  <i class=k>if</i> (<i class=k>!</i><i class=c>target</i>.checked) {", 0],
+      ["a", 0, 221, "    <i class=c>mailContent</i>.hidden <i class=k>=</i> <i class=c>true</i>;", 0],
+      ["a", 0, 222, "  } <i class=k>else</i> {", 0],
+      ["a", 0, 223, "    <i class=c>mailContent</i>.hidden <i class=k>=</i> <i class=c>false</i>;", 0],
+      ["a", 0, 224, "  }", 0],
+      ["a", 0, 225, "", 0],
+      [
+        "s",
+        218,
+        226,
+        "  <i class=k>const</i> <i class=c>statusesCheckbox</i> <i class=k>=</i> <i class=c>document</i><i class=f>.getElementById</i>(",
+        0
+      ],
+      ["s", 219, 227, "    <i class=s>'include_statuses'</i><i class=u>,</i>", 0],
+      ["d", 220, 0, "  ) <i class=k>as</i> <i class=f>HTMLInputElement</i>;", 0],
+      [
+        "a",
+        0,
+        228,
+        "  ) <i class=k>as</i> <i class=f>HTMLInputElement</i><mark> </mark><mark><i class=k>|</i></mark><mark> </mark><mark><i class=c>null</i></mark>;",
+        0
+      ],
+      ["s", 221, 229, "", 0],
+      ["a", 0, 230, "  <i class=k>if</i> (statusesCheckbox) {", 0],
+      ["s", 222, 231, "    <i class=k>if</i> (<i class=k>!</i><i class=c>target</i>.checked) {", 0],
+      [
+        "d",
+        223,
+        0,
+        "<mark>    </mark><i class=c>statusesCheckbox</i>.<mark>disabled</mark> <i class=k>=</i> <mark><i class=c>true</i></mark>;",
+        0
+      ],
+      ["d", 224, 0, "  } <i class=k>else</i> {", 2],
+      ["d", 225, 0, "    <i class=c>statusesCheckbox</i>.disabled <i class=k>=</i> <i class=c>false</i>;", 0],
+      [
+        "a",
+        0,
+        232,
+        "<mark>      </mark><i class=c>statusesCheckbox</i>.<mark>checked</mark> <i class=k>=</i> <mark><i class=c>false</i></mark>;",
+        0
+      ],
+      ["s", 226, 233, "    }", 0],
+      ["a", 0, 234, "  }", 0],
+      ["s", 227, 235, "};", 0],
+      ["s", 228, 236, "", 0],
+      ["s", 229, 237, "<i class=f>on</i>(", 0],
+      ["g", 9],
+      [
+        "s",
+        239,
+        247,
+        "<i class=k>const</i> <i class=f>onChangeAccountActionSelection</i> <i class=k>=</i> (target<i class=k>:</i> <i class=f>HTMLSelectElement</i>) <i class=k>=&gt;</i> {",
+        0
+      ],
+      [
+        "s",
+        240,
+        248,
+        "  <i class=k>const</i> <i class=c>accountAction</i> <i class=k>=</i> <i class=c>target</i>.value;",
+        0
+      ],
+      ["s", 241, 249, "  <i class=k>if</i> (<i class=k>!</i><i class=c>target</i>.value) <i class=k>return</i>;", 0],
+      ["a", 0, 250, "", 0],
+      [
+        "a",
+        0,
+        251,
+        "  <i class=k>const</i> <i class=c>selectedOption</i> <i class=k>=</i> <i class=c>target</i>.options[<i class=c>target</i>.selectedIndex];",
+        0
+      ],
+      ["a", 0, 252, "", 0],
+      [
+        "a",
+        0,
+        253,
+        "  <i class=k>const</i> <i class=c>button</i> <i class=k>=</i> <i class=c>document</i><i class=f>.querySelector</i>&lt;<i class=f>HTMLElement</i>&gt;(",
+        0
+      ],
+      ["a", 0, 254, "    <i class=s>'form#action_type button[type=submit]'</i><i class=u>,</i>", 0],
+      ["a", 0, 255, "  );", 0],
+      [
+        "a",
+        0,
+        256,
+        "  <i class=k>const</i> <i class=c>buttonContent</i> <i class=k>=</i> <i class=c>selectedOption</i>?.<i class=c>dataset</i>.buttonLabel <i class=k>??</i> <i class=c>null</i>;",
+        0
+      ],
+      ["a", 0, 257, "  <i class=k>if</i> (button) {", 0],
+      ["a", 0, 258, "    <i class=c>button</i>.textContent <i class=k>=</i> buttonContent;", 0],
+      ["a", 0, 259, "  }", 0],
+      ["a", 0, 260, "", 0],
+      [
+        "a",
+        0,
+        261,
+        "  <i class=k>const</i> <i class=c>strikeCardParent</i> <i class=k>=</i> <i class=c>document</i><i class=f>.querySelector</i>&lt;<i class=f>HTMLElement</i>&gt;(",
+        0
+      ],
+      ["a", 0, 262, "    <i class=s>'#data-action-strike-card .preview'</i><i class=u>,</i>", 0],
+      ["a", 0, 263, "  );", 0],
+      [
+        "a",
+        0,
+        264,
+        "  <i class=k>const</i> <i class=c>strikeCard</i> <i class=k>=</i> <i class=c>document</i><i class=f>.querySelector</i>&lt;<i class=f>HTMLElement</i>&gt;(",
+        0
+      ],
+      ["a", 0, 265, "    <i class=s>'#data-action-strike-card .preview p'</i><i class=u>,</i>", 0],
+      ["a", 0, 266, "  );", 0],
+      [
+        "a",
+        0,
+        267,
+        "  <i class=k>const</i> <i class=c>strikeCardContent</i> <i class=k>=</i> <i class=c>selectedOption</i>?.<i class=c>dataset</i>.strikeCard <i class=k>??</i> <i class=c>null</i>;",
+        0
+      ],
+      ["a", 0, 268, "  <i class=k>if</i> (strikeCard) {", 0],
+      [
+        "a",
+        0,
+        269,
+        "    <i class=k>if</i> (accountAction <i class=k>===</i> <i class=s>'none'</i> <i class=k>&amp;&amp;</i> strikeCardParent) {",
+        0
+      ],
+      ["a", 0, 270, "      <i class=c>strikeCardParent</i>.hidden <i class=k>=</i> <i class=c>true</i>;", 0],
+      ["a", 0, 271, "    } <i class=k>else</i> <i class=k>if</i> (strikeCardParent) {", 0],
+      ["a", 0, 272, "      <i class=c>strikeCardParent</i>.hidden <i class=k>=</i> <i class=c>false</i>;", 0],
+      ["a", 0, 273, "    }", 0],
+      ["a", 0, 274, "    <i class=c>strikeCard</i>.textContent <i class=k>=</i> strikeCardContent;", 0],
+      ["a", 0, 275, "  }", 0],
+      ["s", 242, 276, "", 0],
+      [
+        "s",
+        243,
+        277,
+        "  <i class=k>const</i> <i class=c>presetsDropdown</i> <i class=k>=</i> <i class=c>document</i><i class=f>.getElementById</i>(",
+        0
+      ],
+      ["s", 244, 278, "    <i class=s>'presets_dropdown'</i><i class=u>,</i>", 0],
+      ["g", 320]
+    ]
+  },
+  {
+    "path": "app/javascript/styles/mastodon/forms.scss",
+    "status": "m",
+    "area": "f",
+    "add": 18,
+    "del": 0,
+    "fresh": false,
+    "rows": [
+      ["g", 1559],
+      ["s", 1560, 1560, "    <i class=c>width</i><i class=k>:</i> <i class=c>100</i><i class=k>%</i>;", 0],
+      ["s", 1561, 1561, "  }", 0],
+      ["s", 1562, 1562, "}", 0],
+      ["a", 0, 1563, "", 0],
+      ["a", 0, 1564, "<i class=f>.strike-card.preview</i> {", 0],
+      [
+        "a",
+        0,
+        1565,
+        "  <i class=c>color</i><i class=k>:</i> <i class=f>var</i><i class=c>(--color-text-secondary)</i>;",
+        0
+      ],
+      [
+        "a",
+        0,
+        1566,
+        "  <i class=c>background</i><i class=k>:</i> <i class=f>var</i><i class=c>(--color-bg-brand-softest)</i>;",
+        0
+      ],
+      ["a", 0, 1567, "  <i class=c>font-size</i><i class=k>:</i> <i class=c>14</i><i class=k>px</i>;", 0],
+      ["a", 0, 1568, "}", 0],
+      ["a", 0, 1569, "", 0],
+      ["a", 0, 1570, "<i class=s>h1</i> <i class=f>.admin_account_action_type</i> {", 0],
+      ["a", 0, 1571, "  <i class=c>display</i><i class=k>:</i> <i class=c>inline</i>;", 0],
+      ["a", 0, 1572, "", 0],
+      ["a", 0, 1573, "  <i class=s>select</i><i class=f>#admin_account_action_type.select.optional</i> {", 0],
+      ["a", 0, 1574, "    <i class=c>padding</i><i class=k>:</i> <i class=c>7</i><i class=k>px</i>;", 0],
+      ["a", 0, 1575, "  }", 0],
+      ["a", 0, 1576, "}", 0],
+      ["a", 0, 1577, "", 0],
+      ["a", 0, 1578, "<i class=f>.new_admin_account_action</i> <i class=f>.filters</i> {", 0],
+      ["a", 0, 1579, "  <i class=c>height</i><i class=k>:</i> <i class=c>20</i><i class=k>px</i>;", 0],
+      ["a", 0, 1580, "}", 0]
+    ]
+  },
+  {
+    "path": "app/views/admin/account_actions/new.html.haml",
+    "status": "d",
+    "area": "f",
+    "add": 0,
+    "del": 73,
+    "fresh": false,
+    "rows": [
+      ["d", 1, 0, "- content_for <i class=c>:page_title</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        2,
+        0,
+        "  = <i class=f>t(</i><i class=s>'admin.account_actions.title'</i><i class=u>,</i> <i class=c>acct:</i><i class=f> @account</i><i class=u>.</i><i class=f>pretty_acct)</i>",
+        0
+      ],
+      ["d", 3, 0, "", 0],
+      ["d", 4, 0, ":ruby", 0],
+      [
+        "d",
+        5,
+        0,
+        "  @report_id <i class=k>=</i> params[<i class=c>:report_id</i>] <i class=k>if</i> params[<i class=c>:report_id</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      [
+        "d",
+        6,
+        0,
+        "  @type <i class=k>=</i> params[<i class=c>:type</i>] <i class=k>if</i> params[<i class=c>:type</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      [
+        "d",
+        7,
+        0,
+        "  @report <i class=k>=</i> <i class=c>Report</i><i class=u>.</i><i class=f>find</i>(@report_id) <i class=k>if</i> @report_id",
+        0
+      ],
+      ["d", 8, 0, "", 0],
+      ["d", 9, 0, "- <i class=k>if</i> @account<i class=u>.</i><i class=f>suspended_locally?</i>", 0],
+      ["m", "app/views/admin/accounts/moderation_actions/new.html.haml", 8, 13, 1],
+      ["d", 10, 0, "  <i class=f>.flash-message.alert</i>", 1],
+      [
+        "d",
+        11,
+        0,
+        "    = <i class=f>t(</i><i class=s>'admin.account_actions.already_suspended'</i><i class=f>)</i>",
+        1
+      ],
+      ["d", 12, 0, "- <i class=k>elsif</i> @<mark>account</mark><i class=u>.</i><i class=f>silenced?</i>", 1],
+      ["d", 13, 0, "  <i class=f>.flash-message.warn</i>", 1],
+      ["d", 14, 0, "    = <i class=f>t(</i><i class=s>'admin.account_actions.already_silenced'</i><i class=f>)</i>", 1],
+      ["d", 15, 0, "", 1],
+      [
+        "d",
+        16,
+        0,
+        "= simple_form_for @account_action<i class=u>,</i> <i class=c>url:</i> <i class=f>admin_account_action_path(@account</i><i class=u>.</i><i class=f>id)</i><i class=u>,</i> <i class=c>html:</i> { <i class=c>id:</i> <i class=s>'action_type'</i> } <i class=k>do</i> <i class=u>|</i>f<i class=u>|</i>",
+        0
+      ],
+      ["d", 17, 0, "  = f<i class=u>.</i><i class=f>input</i> <i class=c>:report_id</i>,", 0],
+      ["d", 18, 0, "            as: :hidden", 0],
+      ["d", 19, 0, "", 0],
+      ["d", 20, 0, "  - content_for <i class=c>:heading_actions</i> <i class=k>do</i>", 0],
+      ["d", 21, 0, "    <i class=f>.fields-group</i>", 0],
+      ["d", 22, 0, "      = f<i class=u>.</i><i class=f>input</i> <i class=c>:type</i>,", 0],
+      ["d", 23, 0, "                as: :select,", 0],
+      ["d", 24, 0, "                collection: Admin::AccountAction::TYPES,", 0],
+      ["d", 25, 0, "                include_blank: false,", 0],
+      [
+        "d",
+        26,
+        0,
+        "                label_method: -&gt;(type) { I18n.t(\"admin.warning_presets.dropdown.#{type}\") },",
+        0
+      ],
+      ["d", 27, 0, "                required: false,", 0],
+      ["d", 28, 0, "                input_html: { form: 'action_type' }", 0],
+      ["d", 29, 0, "", 0],
+      [
+        "d",
+        30,
+        0,
+        "  %<i class=s>div</i>{ <i class=s>'id'</i> <i class=k>=&gt;</i> <i class=s>'data-action-text-box'</i> }",
+        0
+      ],
+      [
+        "d",
+        31,
+        0,
+        "    = render <i class=c>partial:</i> <i class=s>'actions_text_box'</i><i class=u>,</i> <i class=c>locals:</i> { <i class=c>account:</i> @account<i class=u>,</i> <i class=c>report:</i> @report }",
+        0
+      ],
+      ["d", 32, 0, "", 0],
+      ["d", 33, 0, "  - <i class=k>if</i> @account<i class=u>.</i><i class=f>local?</i>", 0],
+      ["m", "app/views/admin/accounts/moderation_actions/new.html.haml", 35, 42, 0],
+      ["d", 34, 0, "    %<i class=s>hr</i><i class=f>.spacer</i>/", 1],
+      [
+        "d",
+        35,
+        0,
+        "    %<i class=s>h3</i>= <i class=f>t(</i><i class=s>'admin.account_actions.notification_title'</i><i class=f>)</i>",
+        1
+      ],
+      ["d", 36, 0, "", 1],
+      ["d", 37, 0, "    <i class=f>.fields-group</i>", 1],
+      ["d", 38, 0, "      = f<i class=u>.</i><i class=f>input</i> <i class=c>:send_email_notification</i>,", 1],
+      ["d", 39, 0, "                as: :boolean,", 1],
+      ["d", 40, 0, "                wrapper: :with_label", 1],
+      ["d", 41, 0, "", 1],
+      ["d", 42, 0, "    %<i class=s>hr</i><i class=f>.spacer</i>/", 0],
+      ["d", 43, 0, "", 0],
+      ["d", 44, 0, "    - <i class=k>unless</i> @warning_presets<i class=u>.</i><i class=f>empty?</i>", 0],
+      ["d", 45, 0, "      <i class=f>.fields-group</i>", 0],
+      ["d", 46, 0, "        = f<i class=u>.</i><i class=f>input</i> <i class=c>:warning_preset_id</i>,", 0],
+      ["d", 47, 0, "                  collection: label_and_categories_collection(@warning_presets),", 0],
+      ["d", 48, 0, "                  wrapper: :with_block_label,", 0],
+      [
+        "d",
+        49,
+        0,
+        "                  hint: t('simple_form.hints.admin_account_action.warning_preset_html', path: admin_warning_presets_path),",
+        0
+      ],
+      ["d", 50, 0, "                  input_html: { id: 'presets_dropdown' }", 0],
+      ["d", 51, 0, "", 0],
+      ["d", 52, 0, "    <i class=f>.fields-group</i>", 0],
+      ["d", 53, 0, "      = f<i class=u>.</i><i class=f>input</i> <i class=c>:text</i>,", 0],
+      ["d", 54, 0, "                as: :text,", 0],
+      ["d", 55, 0, "                hint: t('simple_form.hints.admin_account_action.text'),", 0],
+      ["d", 56, 0, "                wrapper: :with_block_label", 0],
+      ["d", 57, 0, "", 0],
+      [
+        "d",
+        58,
+        0,
+        "    - <i class=k>if</i> @account<i class=u>.</i><i class=f>local?</i> <i class=k>&amp;&amp;</i> params[<i class=c>:report_id</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      ["d", 59, 0, "      %<i class=s>hr</i><i class=f>.spacer</i>/", 0],
+      ["d", 60, 0, "", 0],
+      ["d", 61, 0, "      <i class=f>.fields-group</i>", 0],
+      ["d", 62, 0, "        = f<i class=u>.</i><i class=f>input</i> <i class=c>:include_statuses</i>,", 0],
+      ["d", 63, 0, "                  as: :boolean,", 0],
+      ["d", 64, 0, "                  wrapper: :with_label,", 0],
+      ["d", 65, 0, "                  input_html: { id: 'include_statuses' }", 0],
+      ["d", 66, 0, "", 0],
+      ["d", 67, 0, "      %<i class=s>hr</i><i class=f>.spacer</i>/", 0],
+      ["d", 68, 0, "", 0],
+      ["d", 69, 0, "  <i class=f>.actions</i>", 0],
+      [
+        "d",
+        70,
+        0,
+        "    = link_to <i class=f>t(</i><i class=s>'admin.reports.cancel'</i><i class=f>)</i><i class=u>,</i> <i class=f>admin_report_path(@report_id)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button button-secondary'</i> <i class=k>if</i> @report_id<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      ["d", 71, 0, "    = f<i class=u>.</i><i class=f>button</i> <i class=c>:button</i>,", 0],
+      ["d", 72, 0, "               t('admin.account_actions.action'),", 0],
+      ["d", 73, 0, "               type: :submit", 0]
+    ]
+  },
+  {
+    "path": "app/views/admin/accounts/_buttons.html.haml",
+    "status": "m",
+    "area": "f",
+    "add": 5,
+    "del": 5,
+    "fresh": false,
+    "rows": [
+      ["g", 15],
+      ["s", 16, 16, "  <i class=f>.action-buttons</i>", 0],
+      ["s", 17, 17, "    %<i class=s>div</i>", 0],
+      [
+        "s",
+        18,
+        18,
+        "      - <i class=k>if</i> account<i class=u>.</i><i class=f>local?</i> <i class=k>&amp;&amp;</i> account<i class=u>.</i><i class=f>user_approved?</i>",
+        0
+      ],
+      [
+        "d",
+        19,
+        0,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.warn'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'none'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:warn</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        19,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.warn'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'none'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:warn</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      ["s", 20, 20, "        - <i class=k>if</i> account<i class=u>.</i><i class=f>user_disabled?</i>", 0],
+      [
+        "s",
+        21,
+        21,
+        "          = <i class=f>link_to(account</i><i class=u>.</i><i class=f>user_confirmed? </i><i class=k>?</i><i class=f> t(</i><i class=s>'admin.accounts.enable'</i><i class=f>) </i><i class=u>:</i><i class=f> t(</i><i class=s>'admin.accounts.enable_unconfirmed'</i><i class=f>)</i><i class=u>,</i><i class=f> enable_admin_account_path(account</i><i class=u>.</i><i class=f>id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><i class=f>)</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:enable</i><i class=u>,</i><i class=f> account</i><i class=u>.</i><i class=f>user)</i>",
+        0
+      ],
+      [
+        "s",
+        22,
+        22,
+        "        - <i class=k>elsif</i> <i class=f>can?(</i><i class=c>:disable</i><i class=u>,</i><i class=f> account</i><i class=u>.</i><i class=f>user)</i>",
+        0
+      ],
+      [
+        "d",
+        23,
+        0,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.disable'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'disable'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        23,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.disable'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'disable'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 24, 24, "      - <i class=k>if</i> account<i class=u>.</i><i class=f>sensitized?</i>", 0],
+      [
+        "s",
+        25,
+        25,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.undo_sensitized'</i><i class=f>)</i><i class=u>,</i> <i class=f>unsensitive_admin_account_path(account</i><i class=u>.</i><i class=f>id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:unsensitive</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      [
+        "s",
+        26,
+        26,
+        "      - <i class=k>elsif</i> <i class=k>!</i>account<i class=u>.</i><i class=f>local?</i> <i class=k>||</i> account<i class=u>.</i><i class=f>user_approved?</i>",
+        0
+      ],
+      [
+        "d",
+        27,
+        0,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.sensitive'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'sensitive'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:sensitive</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        27,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.sensitive'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'sensitive'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:sensitive</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      ["s", 28, 28, "      - <i class=k>if</i> account<i class=u>.</i><i class=f>silenced?</i>", 0],
+      [
+        "s",
+        29,
+        29,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.undo_silenced'</i><i class=f>)</i><i class=u>,</i> <i class=f>unsilence_admin_account_path(account</i><i class=u>.</i><i class=f>id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:unsilence</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      [
+        "s",
+        30,
+        30,
+        "      - <i class=k>elsif</i> <i class=k>!</i>account<i class=u>.</i><i class=f>local?</i> <i class=k>||</i> account<i class=u>.</i><i class=f>user_approved?</i>",
+        0
+      ],
+      [
+        "d",
+        31,
+        0,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.silence'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'silence'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:silence</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        31,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.silence'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'silence'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:silence</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      ["s", 32, 32, "      - <i class=k>if</i> account<i class=u>.</i><i class=f>local?</i>", 0],
+      ["s", 33, 33, "        - <i class=k>if</i> account<i class=u>.</i><i class=f>user_pending?</i>", 0],
+      [
+        "s",
+        34,
+        34,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.approve'</i><i class=f>)</i><i class=u>,</i> <i class=f>approve_admin_account_path(account</i><i class=u>.</i><i class=f>id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>data:</i> { <i class=c>confirm:</i> <i class=f>t(</i><i class=s>'admin.accounts.are_you_sure'</i><i class=f>)</i> }<i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i> <i class=k>if</i> <i class=f>can?(</i><i class=c>:approve</i><i class=u>,</i><i class=f> account</i><i class=u>.</i><i class=f>user)</i>",
+        0
+      ],
+      ["g", 1],
+      [
+        "s",
+        36,
+        36,
+        "        - <i class=k>if</i> <i class=k>!</i>account<i class=u>.</i><i class=f>user_confirmed?</i> <i class=k>&amp;&amp;</i> <i class=f>can?(</i><i class=c>:confirm</i><i class=u>,</i><i class=f> account</i><i class=u>.</i><i class=f>user)</i>",
+        0
+      ],
+      [
+        "s",
+        37,
+        37,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.confirm'</i><i class=f>)</i><i class=u>,</i> <i class=f>admin_account_confirmation_path(account</i><i class=u>.</i><i class=f>id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      [
+        "s",
+        38,
+        38,
+        "      - <i class=k>if</i> (!account<i class=u>.</i><i class=f>local?</i> <i class=k>||</i> account<i class=u>.</i><i class=f>user_approved?</i>) <i class=k>&amp;&amp;</i> <i class=f>can?(</i><i class=c>:suspend</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      [
+        "d",
+        39,
+        0,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.perform_full_suspension'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'suspend'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        39,
+        "        = link_to <i class=f>t(</i><i class=s>'admin.accounts.perform_full_suspension'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'suspend'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 40, 40, "    %<i class=s>div</i>", 0],
+      ["s", 41, 41, "      - <i class=k>if</i> account<i class=u>.</i><i class=f>local?</i>", 0],
+      [
+        "s",
+        42,
+        42,
+        "        - <i class=k>if</i> <i class=k>!</i>account<i class=u>.</i><i class=f>memorial?</i> <i class=k>&amp;&amp;</i> account<i class=u>.</i><i class=f>user_approved?</i> <i class=k>&amp;&amp;</i> <i class=f>can?(</i><i class=c>:memorialize</i><i class=u>,</i><i class=f> account)</i>",
+        0
+      ],
+      ["g", 3]
+    ]
+  },
+  {
+    "path": "app/views/admin/accounts/moderation_actions/_actions_text_box.html.haml",
+    "status": "r",
+    "area": "f",
+    "add": 1,
+    "del": 1,
+    "fresh": false,
+    "rows": [
+      [
+        "d",
+        1,
+        0,
+        "- <mark>combined_types_collection</mark><i class=u>.</i><i class=f>each</i> <i class=k>do</i> <i class=u>|</i>type<i class=u>|</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        1,
+        "- <mark>account_actions_combined_types_collection</mark><i class=u>.</i><i class=f>each</i> <i class=k>do</i> <i class=u>|</i>type<i class=u>|</i>",
+        0
+      ],
+      [
+        "s",
+        2,
+        2,
+        "  <i class=f>.flash-message.warning.left-align</i>{ <i class=s>'data-type'</i> <i class=k>=&gt;</i> type<i class=u>,</i> <i class=s>'class'</i> <i class=k>=&gt;</i> (<i class=s>'hidden'</i> <i class=k>unless</i> type <i class=k>==</i> params[<i class=c>:type</i>]) }",
+        0
+      ],
+      [
+        "s",
+        3,
+        3,
+        "    %<i class=s>h6</i><i class=f>.lower-padding</i>= <i class=f>safe_join([material_symbol(</i><i class=s>'warning'</i><i class=f>)</i><i class=u>,</i><i class=f> t(</i><i class=s>'admin.account_actions.text_box_title'</i><i class=f>)])</i>",
+        0
+      ],
+      [
+        "s",
+        4,
+        4,
+        "    %<i class=s>p</i><i class=f>.warning-hint.indent</i>= <i class=f>t(</i><i class=s>\"admin.reports.summary.action_preambles.</i><i class=s>#{type}</i><i class=s>_html\"</i><i class=u>,</i> <i class=c>acct:</i><i class=f> account</i><i class=u>.</i><i class=f>pretty_acct)</i>",
+        0
+      ],
+      ["g", 13]
+    ]
+  },
+  {
+    "path": "app/views/admin/accounts/moderation_actions/new.html.haml",
+    "status": "a",
+    "area": "f",
+    "add": 102,
+    "del": 0,
+    "fresh": false,
+    "rows": [
+      ["a", 0, 1, ":ruby", 0],
+      [
+        "a",
+        0,
+        2,
+        "  report_id <i class=k>=</i> params[<i class=c>:report_id</i>] <i class=k>if</i> params[<i class=c>:report_id</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        3,
+        "  type <i class=k>=</i> params[<i class=c>:type</i>] <i class=k>if</i> params[<i class=c>:type</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        4,
+        "  report <i class=k>=</i> <i class=c>Report</i><i class=u>.</i><i class=f>find</i>(params[<i class=c>:report_id</i>]) <i class=k>if</i> params[<i class=c>:report_id</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      ["a", 0, 5, "  account_id <i class=k>=</i> params[<i class=c>:account_id</i>]", 0],
+      ["a", 0, 6, "", 0],
+      ["a", 0, 7, "- <i class=k>if</i> @target_account<i class=u>.</i><i class=f>suspended_locally?</i>", 0],
+      ["m", "app/views/admin/account_actions/new.html.haml", 10, 15, 1],
+      ["a", 0, 8, "  <i class=f>.flash-message.alert</i>", 1],
+      ["a", 0, 9, "    = <i class=f>t(</i><i class=s>'admin.account_actions.already_suspended'</i><i class=f>)</i>", 1],
+      ["a", 0, 10, "- <i class=k>elsif</i> @<mark>target_account</mark><i class=u>.</i><i class=f>silenced?</i>", 1],
+      ["a", 0, 11, "  <i class=f>.flash-message.warn</i>", 1],
+      ["a", 0, 12, "    = <i class=f>t(</i><i class=s>'admin.account_actions.already_silenced'</i><i class=f>)</i>", 1],
+      ["a", 0, 13, "", 1],
+      [
+        "a",
+        0,
+        14,
+        "= simple_form_for @account_action<i class=u>,</i> <i class=c>url:</i> <i class=f>admin_account_moderation_action_path(account_id)</i><i class=u>,</i> <i class=c>html:</i> { <i class=c>id:</i> <i class=s>'action_type'</i> } <i class=k>do</i> <i class=u>|</i>f<i class=u>|</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        15,
+        "  = f<i class=u>.</i><i class=f>input</i> <i class=c>:report_id</i><i class=u>,</i> <i class=c>as:</i> <i class=c>:hidden</i> <i class=k>if</i> report_id",
+        0
+      ],
+      ["a", 0, 16, "", 0],
+      ["a", 0, 17, "  - content_for <i class=c>:page_title</i> <i class=k>do</i>", 0],
+      [
+        "a",
+        0,
+        18,
+        "    = <i class=f>t(</i><i class=s>'admin.account_actions.title'</i><i class=u>,</i> <i class=c>acct:</i><i class=f> @target_account</i><i class=u>.</i><i class=f>pretty_acct)</i>",
+        0
+      ],
+      ["a", 0, 19, "    = f<i class=u>.</i><i class=f>input</i> <i class=c>:type</i>,", 0],
+      ["a", 0, 20, "              as: :select,", 0],
+      ["a", 0, 21, "              collection: account_actions_button_collection,", 0],
+      ["a", 0, 22, "              include_blank: false,", 0],
+      [
+        "a",
+        0,
+        23,
+        "              label_method: -&gt;(type) { I18n.t(\"admin.warning_presets.dropdown.#{type[0]}\") },",
+        0
+      ],
+      ["a", 0, 24, "              required: false,", 0],
+      ["a", 0, 25, "              input_html: { form: 'action_type' }", 0],
+      ["a", 0, 26, "", 0],
+      ["a", 0, 27, "  - <i class=k>if</i> report_id<i class=u>.</i><i class=f>present?</i>", 0],
+      ["a", 0, 28, "    <i class=f>.fields-group</i>", 0],
+      [
+        "a",
+        0,
+        29,
+        "      %<i class=s>p</i>= <i class=f>t(</i><i class=s>'admin.reports.summary.account_action_preamble_html'</i><i class=u>,</i> <i class=c>report:</i><i class=f> report_id</i><i class=u>,</i> <i class=c>count:</i><i class=f> report</i><i class=u>.</i><i class=f>status_ids</i><i class=u>.</i><i class=f>count</i><i class=u>,</i> <i class=c>report_path:</i><i class=f> admin_report_path(report_id))</i>",
+        0
+      ],
+      ["a", 0, 30, "", 0],
+      ["a", 0, 31, "  <i class=f>#data-action-text-box</i>", 0],
+      [
+        "a",
+        0,
+        32,
+        "    = render <i class=c>partial:</i> <i class=s>'actions_text_box'</i><i class=u>,</i> <i class=c>locals:</i> { <i class=c>account:</i> @target_account<i class=u>,</i> <i class=c>report:</i> report }",
+        0
+      ],
+      ["a", 0, 33, "", 0],
+      ["a", 0, 34, "  - <i class=k>if</i> @target_account<i class=u>.</i><i class=f>local?</i>", 0],
+      ["m", "app/views/admin/account_actions/new.html.haml", 34, 41, 0],
+      ["a", 0, 35, "    %<i class=s>hr</i><i class=f>.spacer</i>/", 1],
+      [
+        "a",
+        0,
+        36,
+        "    %<i class=s>h3</i>= <i class=f>t(</i><i class=s>'admin.account_actions.notification_title'</i><i class=f>)</i>",
+        1
+      ],
+      ["a", 0, 37, "", 1],
+      ["a", 0, 38, "    <i class=f>.fields-group</i>", 1],
+      ["a", 0, 39, "      = f<i class=u>.</i><i class=f>input</i> <i class=c>:send_email_notification</i>,", 1],
+      ["a", 0, 40, "                as: :boolean,", 1],
+      ["a", 0, 41, "                wrapper: :with_label", 1],
+      ["a", 0, 42, "", 1],
+      ["a", 0, 43, "    <i class=f>#mail-content</i>", 0],
+      ["a", 0, 44, "      %<i class=s>h2</i><i class=f>.spacer</i>", 0],
+      ["a", 0, 45, "", 0],
+      [
+        "a",
+        0,
+        46,
+        "      %<i class=s>p</i><i class=f>.hint</i>= <i class=f>t(</i><i class=s>'admin.reports.summary.preview_preamble_html'</i><i class=u>,</i> <i class=c>acct:</i><i class=f> @target_account</i><i class=u>.</i><i class=f>pretty_acct)</i>",
+        0
+      ],
+      ["a", 0, 47, "      <i class=f>#data-action-strike-card</i>", 0],
+      [
+        "a",
+        0,
+        48,
+        "        <i class=f>.strike-card.preview</i>{ <i class=c>hidden:</i> (<i class=c>true</i> <i class=k>if</i> type <i class=k>==</i> <i class=s>'none'</i>) }",
+        0
+      ],
+      [
+        "a",
+        0,
+        49,
+        "          %<i class=s>p</i>= t <i class=s>\"user_mailer.warning.explanation.</i><i class=s>#{type}</i><i class=s>\"</i><i class=u>,</i> <i class=c>instance:</i> <i class=c>Rails</i><i class=u>.</i><i class=f>configuration</i><i class=u>.</i><i class=f>x</i><i class=u>.</i><i class=f>local_domain</i>",
+        0
+      ],
+      ["a", 0, 50, "        %<i class=s>hr</i><i class=f>.spacer</i>/", 0],
+      ["a", 0, 51, "", 0],
+      ["a", 0, 52, "      - <i class=k>if</i> @warning_presets<i class=u>.</i><i class=f>empty?</i>", 0],
+      ["a", 0, 53, "        <i class=f>.filters</i>", 0],
+      ["a", 0, 54, "          <i class=f>.input.with_block_label</i>", 0],
+      [
+        "a",
+        0,
+        55,
+        "            %<i class=s>label</i>= <i class=f>t(</i><i class=s>'simple_form.labels.admin_account_action.warning_preset_id'</i><i class=f>)</i>",
+        0
+      ],
+      ["a", 0, 56, "          <i class=f>.back-link</i>", 0],
+      ["a", 0, 57, "            = link_to admin_warning_presets_path <i class=k>do</i>", 0],
+      [
+        "a",
+        0,
+        58,
+        "              = <i class=f>t(</i><i class=s>'simple_form.labels.admin_account_action.canned_response_back_link'</i><i class=f>)</i>",
+        0
+      ],
+      ["a", 0, 59, "            = material_symbol <i class=s>'chevron_right'</i>", 0],
+      [
+        "a",
+        0,
+        60,
+        "        %<i class=s>span</i><i class=f>.hint</i>= <i class=f>t(</i><i class=s>'simple_form.hints.admin_account_action.warning_preset_explanation'</i><i class=f>)</i>",
+        0
+      ],
+      ["a", 0, 61, "        %<i class=s>hr</i><i class=f>.spacer</i>", 0],
+      ["a", 0, 62, "", 0],
+      ["a", 0, 63, "      - <i class=k>else</i>", 0],
+      ["a", 0, 64, "        <i class=f>.filters</i>", 0],
+      ["a", 0, 65, "          <i class=f>.input.with_block_label</i>", 0],
+      [
+        "a",
+        0,
+        66,
+        "            %<i class=s>label</i>= <i class=f>t(</i><i class=s>'simple_form.labels.admin_account_action.warning_preset_id'</i><i class=f>)</i>",
+        0
+      ],
+      ["a", 0, 67, "          <i class=f>.back-link</i>", 0],
+      ["a", 0, 68, "            = link_to admin_warning_presets_path <i class=k>do</i>", 0],
+      [
+        "a",
+        0,
+        69,
+        "              = <i class=f>t(</i><i class=s>'simple_form.labels.admin_account_action.canned_response_back_link'</i><i class=f>)</i>",
+        0
+      ],
+      ["a", 0, 70, "            = material_symbol <i class=s>'chevron_right'</i>", 0],
+      ["a", 0, 71, "        <i class=f>.input.with_block_label</i>", 0],
+      [
+        "a",
+        0,
+        72,
+        "          %<i class=s>span</i><i class=f>.hint</i>= <i class=f>t(</i><i class=s>'simple_form.hints.admin_account_action.warning_preset'</i><i class=f>)</i>",
+        0
+      ],
+      ["a", 0, 73, "", 0],
+      ["a", 0, 74, "        <i class=f>.fields-group</i>", 0],
+      ["a", 0, 75, "          = f<i class=u>.</i><i class=f>input</i> <i class=c>:warning_preset_id</i>,", 0],
+      [
+        "a",
+        0,
+        76,
+        "                    collection: account_action_label_and_categories_collection(@warning_presets),",
+        0
+      ],
+      ["a", 0, 77, "                    input_html: { id: 'presets_dropdown' }", 0],
+      ["a", 0, 78, "", 0],
+      ["a", 0, 79, "      <i class=f>.fields-group</i>", 0],
+      ["a", 0, 80, "        = f<i class=u>.</i><i class=f>input</i> <i class=c>:text</i>,", 0],
+      ["a", 0, 81, "                  as: :text,", 0],
+      ["a", 0, 82, "                  wrapper: :with_block_label,", 0],
+      ["a", 0, 83, "                  hint: t('simple_form.hints.admin_account_action.text')", 0],
+      ["a", 0, 84, "", 0],
+      [
+        "a",
+        0,
+        85,
+        "      - <i class=k>if</i> @target_account<i class=u>.</i><i class=f>local?</i> <i class=k>&amp;&amp;</i> params[<i class=c>:report_id</i>]<i class=u>.</i><i class=f>present?</i>",
+        0
+      ],
+      ["a", 0, 86, "        %<i class=s>hr</i><i class=f>.spacer</i>/", 0],
+      ["a", 0, 87, "", 0],
+      ["a", 0, 88, "        <i class=f>.fields-group</i>", 0],
+      ["a", 0, 89, "          = f<i class=u>.</i><i class=f>input</i> <i class=c>:include_statuses</i>,", 0],
+      ["a", 0, 90, "                    as: :boolean,", 0],
+      ["a", 0, 91, "                    wrapper: :with_label,", 0],
+      ["a", 0, 92, "                    input_html: { id: 'include_statuses' }", 0],
+      ["a", 0, 93, "", 0],
+      ["a", 0, 94, "        %<i class=s>hr</i><i class=f>.spacer</i>/", 0],
+      ["a", 0, 95, "", 0],
+      ["a", 0, 96, "  <i class=f>.actions</i>", 0],
+      ["a", 0, 97, "    - <i class=k>if</i> report_id<i class=u>.</i><i class=f>present?</i>", 0],
+      [
+        "a",
+        0,
+        98,
+        "      = link_to <i class=f>t(</i><i class=s>'admin.reports.cancel'</i><i class=f>)</i><i class=u>,</i> <i class=f>admin_report_path(report_id)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button button-secondary'</i>",
+        0
+      ],
+      ["a", 0, 99, "    - <i class=k>else</i>", 0],
+      [
+        "a",
+        0,
+        100,
+        "      = link_to <i class=f>t(</i><i class=s>'admin.reports.cancel'</i><i class=f>)</i><i class=u>,</i> admin_accounts_path<i class=u>,</i> <i class=c>class:</i> <i class=s>'button button-secondary'</i>",
+        0
+      ],
+      ["a", 0, 101, "", 0],
+      [
+        "a",
+        0,
+        102,
+        "    %<i class=s>button</i><i class=f>.button</i>{ <i class=c>type:</i> <i class=c>:submit</i> }= <i class=f>t(</i><i class=s>\"admin.account_actions.types.</i><i class=s>#{type}</i><i class=s>\"</i><i class=f>)</i>",
+        0
+      ]
+    ]
+  },
+  {
+    "path": "app/views/admin/accounts/moderation_actions/preview.html.haml",
+    "status": "r",
+    "area": "f",
+    "add": 1,
+    "del": 1,
+    "fresh": false,
+    "rows": [
+      ["g", 3],
+      ["s", 4, 4, "- content_for <i class=c>:page_title</i> <i class=k>do</i>", 0],
+      [
+        "s",
+        5,
+        5,
+        "  = <i class=f>t(</i><i class=s>'admin.reports.confirm_action'</i><i class=u>,</i> <i class=c>acct:</i><i class=f> target_acct)</i>",
+        0
+      ],
+      ["s", 6, 6, "", 0],
+      [
+        "d",
+        7,
+        0,
+        "= form_with <i class=c>url:</i> <mark><i class=f>admin_report_actions_path</i></mark><i class=f>(@report)</i><i class=u>,</i> <i class=c>class:</i> <i class=c>:simple_form</i> <i class=k>do</i> <i class=u>|</i>form<i class=u>|</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        7,
+        "= form_with <i class=c>url:</i> <mark><i class=f>admin_account_moderation_action_path</i></mark><i class=f>(@report)</i><i class=u>,</i> <i class=c>class:</i> <i class=c>:simple_form</i> <i class=k>do</i> <i class=u>|</i>form<i class=u>|</i>",
+        0
+      ],
+      [
+        "s",
+        8,
+        8,
+        "  = form<i class=u>.</i><i class=f>hidden_field</i> <i class=c>:moderation_action</i><i class=u>,</i> <i class=c>value:</i> @moderation_action",
+        0
+      ],
+      ["s", 9, 9, "", 0],
+      [
+        "s",
+        10,
+        10,
+        "  %<i class=s>p</i><i class=f>.hint</i>= <i class=f>t(</i><i class=s>\"admin.reports.summary.action_preambles.</i><i class=s>#{@moderation_action}</i><i class=s>_html\"</i><i class=u>,</i> <i class=c>acct:</i><i class=f> target_acct)</i>",
+        0
+      ],
+      ["g", 73]
+    ]
+  },
+  {
+    "path": "app/views/admin/reports/_actions.html.haml",
+    "status": "m",
+    "area": "f",
+    "add": 26,
+    "del": 28,
+    "fresh": false,
+    "rows": [
+      [
+        "d",
+        1,
+        0,
+        "= form_with <i class=c>url:</i> <mark><i class=f>preview_admin_report_actions_path</i></mark><i class=f>(report)</i> <i class=k>do</i> <i class=u>|</i>form<i class=u>|</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        1,
+        "= form_with <i class=c>url:</i> <mark><i class=f>preview_admin_account_moderation_action_path</i></mark><i class=f>(</i><mark><i class=c>account_id:</i></mark><mark> </mark><i class=f>report</i><mark><i class=u>.</i></mark><mark><i class=f>target_account_id</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>report_id:</i></mark><mark><i class=f> report</i></mark><i class=f>)</i> <i class=k>do</i> <i class=u>|</i>form<i class=u>|</i>",
+        0
+      ],
+      ["s", 2, 2, "  <i class=f>.report-actions</i>", 0],
+      ["s", 3, 3, "    <i class=f>.report-actions__item</i>", 0],
+      ["s", 4, 4, "      <i class=f>.report-actions__item__button</i>", 0],
+      ["g", 3],
+      [
+        "s",
+        8,
+        8,
+        "    - <i class=k>if</i> report<i class=u>.</i><i class=f>collections</i><i class=u>.</i><i class=f>any?</i> <i class=k>||</i> statuses<i class=u>.</i><i class=f>any?</i> { <i class=u>|</i>status<i class=u>|</i> (status<i class=u>.</i><i class=f>with_media?</i> <i class=k>||</i> status<i class=u>.</i><i class=f>with_preview_card?</i>) <i class=k>&amp;&amp;</i> <i class=k>!</i>status<i class=u>.</i><i class=f>discarded?</i> }",
+        0
+      ],
+      ["s", 9, 9, "      <i class=f>.report-actions__item</i>", 0],
+      ["s", 10, 10, "        <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        11,
+        0,
+        "          = <mark>form</mark><mark><i class=u>.</i></mark><mark><i class=f>button</i></mark> <i class=f>t(</i><i class=s>'admin.reports.mark_as_sensitive'</i><i class=f>)</i>,",
+        0
+      ],
+      ["d", 12, 0, "                        name: :mark_as_sensitive,", 0],
+      ["d", 13, 0, "                        class: 'button'", 0],
+      [
+        "a",
+        0,
+        11,
+        "          = <mark>link_to</mark> <i class=f>t(</i><i class=s>'admin.reports.mark_as_sensitive'</i><i class=f>)</i><i class=u>,</i><mark> </mark><mark><i class=f>new_admin_account_moderation_action_path(report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account_id</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>report_id:</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>id</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>type:</i></mark><mark> </mark><mark><i class=s>'mark_as_sensitive'</i></mark><mark><i class=f>)</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>name:</i></mark><mark> </mark><mark><i class=c>:mark_as_sensitive</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>class:</i></mark><mark> </mark><mark><i class=s>'button'</i></mark>",
+        0
+      ],
+      ["s", 14, 12, "        <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        15,
+        13,
+        "          = <i class=f>t(</i><i class=s>'admin.reports.actions.mark_as_sensitive_description_html'</i><i class=f>)</i>",
+        0
+      ],
+      ["s", 16, 14, "    <i class=f>.report-actions__item</i>", 0],
+      ["s", 17, 15, "      <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        18,
+        0,
+        "        = <mark>form</mark><mark><i class=u>.</i></mark><mark><i class=f>button</i></mark> <i class=f>t(</i><i class=s>'admin.reports.delete_and_resolve'</i><i class=f>)</i>,",
+        0
+      ],
+      [
+        "a",
+        0,
+        16,
+        "        = <mark>link_to</mark> <i class=f>t(</i><i class=s>'admin.reports.delete_and_resolve'</i><i class=f>)</i><i class=u>,</i><mark> </mark><mark><i class=f>new_admin_account_moderation_action_path(report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account_id</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>report_id:</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>id</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>type:</i></mark><mark> </mark><mark><i class=s>'delete'</i></mark><mark><i class=f>)</i></mark><mark>,</mark>",
+        0
+      ],
+      ["s", 19, 17, "                  name: :delete,", 0],
+      ["s", 20, 18, "                  class: 'button button--destructive',", 0],
+      ["s", 21, 19, "                  disabled: (report.collections + statuses).empty?,", 0],
+      ["g", 1],
+      ["s", 23, 21, "      <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        24,
+        22,
+        "        = <i class=f>t(</i><i class=s>'admin.reports.actions.delete_description_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "s",
+        25,
+        23,
+        "    - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>local?</i> <i class=k>&amp;&amp;</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_approved?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        24,
+        "      - <i class=k>if</i> <i class=f>can?(</i><i class=c>:warn</i><i class=u>,</i><i class=f> report</i><i class=u>.</i><i class=f>target_account)</i>",
+        0
+      ],
+      ["s", 26, 25, "        <i class=f>.report-actions__item</i>", 0],
+      ["s", 27, 26, "          <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        28,
+        0,
+        "<mark>          </mark>= link_to <i class=f>t(</i><i class=s>'admin.accounts.warn'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'none'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><mark> </mark><mark><i class=k>if</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:warn</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      [
+        "a",
+        0,
+        27,
+        "<mark>            </mark>= link_to <i class=f>t(</i><i class=s>'admin.accounts.warn'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'none'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 29, 28, "          <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        30,
+        29,
+        "            = <i class=f>t(</i><i class=s>'admin.reports.actions.warn_description_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "d",
+        31,
+        0,
+        "      - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_disabled?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        30,
+        "      - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_disabled?</i><mark> </mark><mark><i class=k>&amp;&amp;</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:enable</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account</i></mark><mark><i class=u>.</i></mark><mark><i class=f>user)</i></mark>",
+        0
+      ],
+      ["s", 32, 31, "        <i class=f>.report-actions__item</i>", 0],
+      ["s", 33, 32, "          <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        34,
+        0,
+        "            - <i class=k>if</i> <i class=f>can?(</i><i class=c>:enable</i><i class=u>,</i><i class=f> report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user)</i>",
+        0
+      ],
+      [
+        "s",
+        35,
+        33,
+        "            = <i class=f>link_to(report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_confirmed? </i><i class=k>?</i><i class=f> t(</i><i class=s>'admin.accounts.enable'</i><i class=f>) </i><i class=u>:</i><i class=f> t(</i><i class=s>'admin.accounts.enable_unconfirmed'</i><i class=f>)</i><i class=u>,</i><i class=f> enable_admin_account_path(report</i><i class=u>.</i><i class=f>target_account_id)</i><i class=u>,</i>",
+        0
+      ],
+      [
+        "s",
+        36,
+        34,
+        "                      <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><i class=f>)</i>",
+        0
+      ],
+      ["s", 37, 35, "          <i class=f>.report-actions__item__description</i>", 0],
+      ["g", 1],
+      [
+        "s",
+        39,
+        37,
+        "      - <i class=k>elsif</i> <i class=f>can?(</i><i class=c>:disable</i><i class=u>,</i><i class=f> report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user)</i>",
+        0
+      ],
+      ["s", 40, 38, "        <i class=f>.report-actions__item</i>", 0],
+      ["s", 41, 39, "          <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        42,
+        0,
+        "            = link_to <i class=f>t(</i><i class=s>'admin.accounts.disable'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'disable'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        40,
+        "            = link_to <i class=f>t(</i><i class=s>'admin.accounts.disable'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'disable'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 43, 41, "          <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        44,
+        42,
+        "            = <i class=f>t(</i><i class=s>'admin.reports.actions.disable_description_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "d",
+        45,
+        0,
+        "    - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>sensitized?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        43,
+        "    - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>sensitized?</i><mark> </mark><mark><i class=k>&amp;&amp;</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:unsensitive</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      ["s", 46, 44, "      <i class=f>.report-actions__item</i>", 0],
+      ["s", 47, 45, "        <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        48,
+        0,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.undo_sensitized'</i><i class=f>)</i><i class=u>,</i> <i class=f>unsensitive_admin_account_path(report</i><i class=u>.</i><i class=f>target_account_id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><mark> </mark><mark><i class=k>if</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:unsensitive</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      [
+        "a",
+        0,
+        46,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.undo_sensitized'</i><i class=f>)</i><i class=u>,</i> <i class=f>unsensitive_admin_account_path(report</i><i class=u>.</i><i class=f>target_account_id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 49, 47, "        <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        50,
+        48,
+        "          = <i class=f>t(</i><i class=s>'admin.reports.actions.force_sensitive_descption_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "d",
+        51,
+        0,
+        "    - <i class=k>elsif</i> <i class=k>!</i>report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>local?</i> <i class=k>||</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_approved?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        49,
+        "    - <i class=k>elsif</i> <mark>(</mark>!report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>local?</i> <i class=k>||</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_approved?</i><mark>) </mark><mark><i class=k>&amp;&amp;</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:sensitive</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      ["s", 52, 50, "      <i class=f>.report-actions__item</i>", 0],
+      ["s", 53, 51, "        <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        54,
+        0,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.sensitive'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'sensitive'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><mark> </mark><mark><i class=k>if</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:sensitive</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      [
+        "a",
+        0,
+        52,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.sensitive'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'sensitive'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 55, 53, "        <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        56,
+        54,
+        "          = <i class=f>t(</i><i class=s>'admin.reports.actions.force_sensitive_descption_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "d",
+        57,
+        0,
+        "    - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>silenced?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        55,
+        "    - <i class=k>if</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>silenced?</i><mark> </mark><mark><i class=k>&amp;&amp;</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:unsilence</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      ["s", 58, 56, "      <i class=f>.report-actions__item</i>", 0],
+      ["s", 59, 57, "        <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        60,
+        0,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.undo_silenced'</i><i class=f>)</i><i class=u>,</i> <i class=f>unsilence_admin_account_path(report</i><i class=u>.</i><i class=f>target_account_id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><mark> </mark><mark><i class=k>if</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:unsilence</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      [
+        "a",
+        0,
+        58,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.undo_silenced'</i><i class=f>)</i><i class=u>,</i> <i class=f>unsilence_admin_account_path(report</i><i class=u>.</i><i class=f>target_account_id)</i><i class=u>,</i> <i class=c>method:</i> <i class=c>:post</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 61, 59, "        <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        62,
+        60,
+        "          = <i class=f>t(</i><i class=s>'admin.reports.actions.silence_description_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "d",
+        63,
+        0,
+        "    - <i class=k>elsif</i> <i class=k>!</i>report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>local?</i> <i class=k>||</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_approved?</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        61,
+        "    - <i class=k>elsif</i> <mark>(</mark>!report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>local?</i> <i class=k>||</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_approved?</i><mark>) </mark><mark><i class=k>&amp;&amp;</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:silence</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      ["s", 64, 62, "      <i class=f>.report-actions__item</i>", 0],
+      ["s", 65, 63, "        <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "d",
+        66,
+        0,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.silence'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'silence'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i><mark> </mark><mark><i class=k>if</i></mark><mark> </mark><mark><i class=f>can?(</i></mark><mark><i class=c>:silence</i></mark><mark><i class=u>,</i></mark><mark><i class=f> report</i></mark><mark><i class=u>.</i></mark><mark><i class=f>target_account)</i></mark>",
+        0
+      ],
+      [
+        "a",
+        0,
+        64,
+        "          = link_to <i class=f>t(</i><i class=s>'admin.accounts.silence'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'silence'</i><i class=f>)</i><i class=u>,</i> <i class=c>class:</i> <i class=s>'button'</i>",
+        0
+      ],
+      ["s", 67, 65, "        <i class=f>.report-actions__item__description</i>", 0],
+      [
+        "s",
+        68,
+        66,
+        "          = <i class=f>t(</i><i class=s>'admin.reports.actions.silence_description_html'</i><i class=f>)</i>",
+        0
+      ],
+      [
+        "s",
+        69,
+        67,
+        "    - <i class=k>if</i> (!report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>local?</i> <i class=k>||</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>user_approved?</i>) <i class=k>&amp;&amp;</i> <i class=f>can?(</i><i class=c>:suspend</i><i class=u>,</i><i class=f> report</i><i class=u>.</i><i class=f>target_account)</i>",
+        0
+      ],
+      ["s", 70, 68, "      <i class=f>.report-actions__item</i>", 0],
+      ["s", 71, 69, "        <i class=f>.report-actions__item__button</i>", 0],
+      [
+        "s",
+        72,
+        70,
+        "          - <i class=k>if</i> <i class=k>!</i>report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>suspended_locally?</i>",
+        0
+      ],
+      [
+        "d",
+        73,
+        0,
+        "            = link_to <i class=f>t(</i><i class=s>'admin.accounts.perform_full_suspension'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'suspend'</i><i class=f>)</i>,",
+        0
+      ],
+      [
+        "a",
+        0,
+        71,
+        "            = link_to <i class=f>t(</i><i class=s>'admin.accounts.perform_full_suspension'</i><i class=f>)</i><i class=u>,</i> <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(report</i><i class=u>.</i><i class=f>target_account_id</i><i class=u>,</i> <i class=c>report_id:</i><i class=f> report</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>type:</i> <i class=s>'suspend'</i><i class=f>)</i>,",
+        0
+      ],
+      ["s", 74, 72, "                      class: 'button button--destructive',", 0],
+      ["s", 75, 73, "                      disabled: report.target_account.suspended_locally?", 0],
+      [
+        "s",
+        76,
+        74,
+        "          - <i class=k>elsif</i> report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>suspended_locally?</i>",
+        0
+      ],
+      ["g", 6]
+    ]
+  },
+  {
+    "path": "config/locales/en-GB.yml",
+    "status": "m",
+    "area": "l",
+    "add": 7,
+    "del": 0,
+    "fresh": false,
+    "rows": [
+      ["g", 741],
+      ["s", 742, 742, "      <i class=k>statuses</i><i class=k>:</i> <i class=s>Posts (%{count})</i>", 0],
+      [
+        "s",
+        743,
+        743,
+        "      <i class=k>statuses_description_html</i><i class=k>:</i> <i class=s>Offending content will be cited in communication with the reported account</i>",
+        0
+      ],
+      ["s", 744, 744, "      <i class=k>summary</i><i class=k>:</i>", 0],
+      ["a", 0, 745, "        <i class=k>account_action_preamble_html</i><i class=k>:</i>", 0],
+      [
+        "a",
+        0,
+        746,
+        "          <i class=k>one</i><i class=k>:</i> <i class=s>From report &lt;a href=\"%{report_path}\"&gt;#%{report}&lt;/a&gt; with %{count} selected post</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        747,
+        "          <i class=k>other</i><i class=k>:</i> <i class=s>From report &lt;a href=\"%{report_path}\"&gt;#%{report}&lt;/a&gt; with %{count} selected posts</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        748,
+        "          <i class=k>zero</i><i class=k>:</i> <i class=s>From report &lt;a href=\"%{report_path}\"&gt;#%{report}&lt;/a&gt; with no selected posts</i>",
+        0
+      ],
+      ["s", 745, 749, "        <i class=k>action_preambles</i><i class=k>:</i>", 0],
+      [
+        "s",
+        746,
+        750,
+        "          <i class=k>delete_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;remove&lt;/strong&gt; some of &lt;strong&gt;@%{acct}&lt;/strong&gt;''s posts. This will:'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        751,
+        "          <i class=k>disable_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;freeze&lt;/strong&gt; &lt;strong&gt;@%{acct}&lt;/strong&gt;''s account. This will:'</i>",
+        0
+      ],
+      [
+        "s",
+        747,
+        752,
+        "          <i class=k>mark_as_sensitive_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;mark&lt;/strong&gt; some of &lt;strong&gt;@%{acct}&lt;/strong&gt;''s posts as &lt;strong&gt;sensitive&lt;/strong&gt;. This will:'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        753,
+        "          <i class=k>none_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;warn&lt;/strong&gt; &lt;strong&gt;@%{acct}&lt;/strong&gt;. This will:'</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        754,
+        "          <i class=k>sensitive_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;mark&lt;/strong&gt; &lt;strong&gt;@%{acct}&lt;/strong&gt;''s account as &lt;strong&gt;sensitive&lt;/strong&gt;. This will:'</i>",
+        0
+      ],
+      [
+        "s",
+        748,
+        755,
+        "          <i class=k>silence_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;limit&lt;/strong&gt; &lt;strong&gt;@%{acct}&lt;/strong&gt;''s account. This will:'</i>",
+        0
+      ],
+      [
+        "s",
+        749,
+        756,
+        "          <i class=k>suspend_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;suspend&lt;/strong&gt; &lt;strong&gt;@%{acct}&lt;/strong&gt;''s account. This will:'</i>",
+        0
+      ],
+      ["s", 750, 757, "        <i class=k>actions</i><i class=k>:</i>", 0],
+      ["g", 1502]
+    ]
+  },
+  {
+    "path": "config/locales/en.yml",
+    "status": "m",
+    "area": "l",
+    "add": 13,
+    "del": 2,
+    "fresh": false,
+    "rows": [
+      ["g", 36],
+      [
+        "s",
+        37,
+        37,
+        "    <i class=k>self_follow_error</i><i class=k>:</i> <i class=s>Following your own account is not allowed</i>",
+        0
+      ],
+      ["s", 38, 38, "  <i class=k>admin</i><i class=k>:</i>", 0],
+      ["s", 39, 39, "    <i class=k>account_actions</i><i class=k>:</i>", 0],
+      ["d", 40, 0, "      <i class=k>action</i><i class=k>:</i> <i class=s>Perform action</i>", 0],
+      [
+        "s",
+        41,
+        40,
+        "      <i class=k>already_silenced</i><i class=k>:</i> <i class=s>This account has already been limited.</i>",
+        0
+      ],
+      [
+        "s",
+        42,
+        41,
+        "      <i class=k>already_suspended</i><i class=k>:</i> <i class=s>This account has already been suspended.</i>",
+        0
+      ],
+      [
+        "s",
+        43,
+        42,
+        "      <i class=k>notification_title</i><i class=k>:</i> <i class=s>User Notification &amp; Message</i>",
+        0
+      ],
+      [
+        "s",
+        44,
+        43,
+        "      <i class=k>text_box_title</i><i class=k>:</i> <i class=s>Consequences of this action</i>",
+        0
+      ],
+      [
+        "s",
+        45,
+        44,
+        "      <i class=k>title</i><i class=k>:</i> <i class=s>'Perform moderation action on @%{acct}:'</i>",
+        0
+      ],
+      ["a", 0, 45, "      <i class=k>types</i><i class=k>:</i>", 0],
+      ["a", 0, 46, "        <i class=k>delete</i><i class=k>:</i> <i class=s>Delete posts</i>", 0],
+      ["a", 0, 47, "        <i class=k>disable</i><i class=k>:</i> <i class=s>Freeze account</i>", 0],
+      [
+        "a",
+        0,
+        48,
+        "        <i class=k>mark_as_sensitive</i><i class=k>:</i> <i class=s>Mark posts as sensitive</i>",
+        0
+      ],
+      ["a", 0, 49, "        <i class=k>none</i><i class=k>:</i> <i class=s>Send a warning</i>", 0],
+      ["a", 0, 50, "        <i class=k>sensitive</i><i class=k>:</i> <i class=s>Mark account as sensitive</i>", 0],
+      ["a", 0, 51, "        <i class=k>silence</i><i class=k>:</i> <i class=s>Limit account</i>", 0],
+      ["a", 0, 52, "        <i class=k>suspend</i><i class=k>:</i> <i class=s>Suspend account</i>", 0],
+      ["s", 46, 53, "    <i class=k>account_moderation_notes</i><i class=k>:</i>", 0],
+      ["s", 47, 54, "      <i class=k>create</i><i class=k>:</i> <i class=s>Leave note</i>", 0],
+      [
+        "s",
+        48,
+        55,
+        "      <i class=k>created_msg</i><i class=k>:</i> <i class=s>Moderation note successfully created!</i>",
+        0
+      ],
+      ["g", 874],
+      [
+        "s",
+        923,
+        930,
+        "        <i class=k>silence_description_html</i><i class=k>:</i> <i class=s>The account will be visible only to those who already follow it or manually look it up, severely limiting its reach. This can always be reverted. This closes all reports against this account.</i>",
+        0
+      ],
+      [
+        "s",
+        924,
+        931,
+        "        <i class=k>suspend_description_html</i><i class=k>:</i> <i class=s>The account and all its contents will be inaccessible and eventually deleted, and interacting with it will be impossible. This is reversible within 30 days. This closes all reports against this account.</i>",
+        0
+      ],
+      [
+        "s",
+        925,
+        932,
+        "        <i class=k>warn_description_html</i><i class=k>:</i> <i class=s>Use this to send a warning to the user, without triggering any other action.</i>",
+        0
+      ],
+      [
+        "d",
+        926,
+        0,
+        "      <i class=k>actions_description_html</i><i class=k>:</i> <i class=s>Decide which action to take to resolve this report. If you take a punitive action against the reported account, </i><mark><i class=s>an</i></mark><i class=s> email notification will be sent to them, except when the &lt;strong&gt;Spam&lt;/strong&gt; category is selected.</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        933,
+        "      <i class=k>actions_description_html</i><i class=k>:</i> <i class=s>Decide which action to take to resolve this report. If you take a punitive action against the reported account, </i><mark><i class=s>you</i></mark> <mark><i class=s>will be able to select what will appear in the </i></mark><i class=s>email notification </i><mark><i class=s>that </i></mark><i class=s>will be sent to them, except when the &lt;strong&gt;Spam&lt;/strong&gt; category is selected.</i>",
+        0
+      ],
+      [
+        "s",
+        927,
+        934,
+        "      <i class=k>actions_description_remote_html</i><i class=k>:</i> <i class=s>Decide which action to take to resolve this report. This will only affect how &lt;strong&gt;your&lt;/strong&gt; server communicates with this remote account and handle its content.</i>",
+        0
+      ],
+      [
+        "s",
+        928,
+        935,
+        "      <i class=k>actions_no_posts</i><i class=k>:</i> <i class=s>This report doesn't have any associated posts to delete</i>",
+        0
+      ],
+      ["s", 929, 936, "      <i class=k>add_to_report</i><i class=k>:</i> <i class=s>Add more to report</i>", 0],
+      ["g", 46],
+      ["s", 976, 983, "      <i class=k>statuses</i><i class=k>:</i> <i class=s>Posts (%{count})</i>", 0],
+      [
+        "s",
+        977,
+        984,
+        "      <i class=k>statuses_description_html</i><i class=k>:</i> <i class=s>Offending content will be cited in communication with the reported account</i>",
+        0
+      ],
+      ["s", 978, 985, "      <i class=k>summary</i><i class=k>:</i>", 0],
+      ["a", 0, 986, "        <i class=k>account_action_preamble_html</i><i class=k>:</i>", 0],
+      [
+        "a",
+        0,
+        987,
+        "          <i class=k>one</i><i class=k>:</i> <i class=s>From report &lt;a href=\"%{report_path}\"&gt;#%{report}&lt;/a&gt; with %{count} selected post</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        988,
+        "          <i class=k>other</i><i class=k>:</i> <i class=s>From report &lt;a href=\"%{report_path}\"&gt;#%{report}&lt;/a&gt; with %{count} selected posts</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        989,
+        "          <i class=k>zero</i><i class=k>:</i> <i class=s>From report &lt;a href=\"%{report_path}\"&gt;#%{report}&lt;/a&gt; with no selected posts</i>",
+        0
+      ],
+      ["s", 979, 990, "        <i class=k>action_preambles</i><i class=k>:</i>", 0],
+      [
+        "s",
+        980,
+        991,
+        "          <i class=k>delete_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;remove&lt;/strong&gt; some of &lt;strong&gt;@%{acct}&lt;/strong&gt;''s posts. This will:'</i>",
+        0
+      ],
+      [
+        "s",
+        981,
+        992,
+        "          <i class=k>disable_html</i><i class=k>:</i> <i class=s>'You are about to &lt;strong&gt;freeze&lt;/strong&gt; &lt;strong&gt;@%{acct}&lt;/strong&gt;''s account. This will:'</i>",
+        0
+      ],
+      ["g", 1737]
+    ]
+  },
+  {
+    "path": "config/locales/simple_form.en.yml",
+    "status": "m",
+    "area": "l",
+    "add": 4,
+    "del": 1,
+    "fresh": false,
+    "rows": [
+      ["g", 29],
+      [
+        "s",
+        30,
+        30,
+        "          <i class=k>sensitive</i><i class=k>:</i> <i class=s>Force all this user's media attachments to be flagged as sensitive.</i>",
+        0
+      ],
+      [
+        "s",
+        31,
+        31,
+        "          <i class=k>silence</i><i class=k>:</i> <i class=s>Prevent the user from being able to post with public visibility, hide their posts and notifications from people not following them. Closes all reports against this account.</i>",
+        0
+      ],
+      [
+        "s",
+        32,
+        32,
+        "          <i class=k>suspend</i><i class=k>:</i> <i class=s>Prevent any interaction from or to this account and delete its contents. Revertible within 30 days. Closes all reports against this account.</i>",
+        0
+      ],
+      [
+        "d",
+        33,
+        0,
+        "        <i class=k>warning_preset_html</i><i class=k>:</i> <i class=s>Optional. You can &lt;a href=\"%{path}\"&gt;manage them here&lt;/a&gt;</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        33,
+        "        <i class=k>warning_preset</i><i class=k>:</i> <i class=s>Optional. You can still add custom text to end of the preset</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        34,
+        "        <i class=k>warning_preset_explanation</i><i class=k>:</i> <i class=s>You have no saved canned responses yet. Canned responses are messages that you can save and reuse on your reports.</i>",
+        0
+      ],
+      ["s", 34, 35, "      <i class=k>announcement</i><i class=k>:</i>", 0],
+      [
+        "s",
+        35,
+        36,
+        "        <i class=k>all_day</i><i class=k>:</i> <i class=s>When checked, only the dates of the time range will be displayed</i>",
+        0
+      ],
+      [
+        "s",
+        36,
+        37,
+        "        <i class=k>ends_at</i><i class=k>:</i> <i class=s>Optional. Announcement will be automatically unpublished at this time</i>",
+        0
+      ],
+      ["g", 162],
+      ["s", 199, 200, "        <i class=k>text</i><i class=k>:</i> <i class=s>Response text</i>", 0],
+      ["s", 200, 201, "        <i class=k>title</i><i class=k>:</i> <i class=s>Title</i>", 0],
+      ["s", 201, 202, "      <i class=k>admin_account_action</i><i class=k>:</i>", 0],
+      [
+        "a",
+        0,
+        203,
+        "        <i class=k>canned_response_back_link</i><i class=k>:</i> <i class=s>manage canned responses</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        204,
+        "        <i class=k>include_rule_violatins</i><i class=k>:</i> <i class=s>Include reported rule violations</i>",
+        0
+      ],
+      [
+        "s",
+        202,
+        205,
+        "        <i class=k>include_statuses</i><i class=k>:</i> <i class=s>Include reported posts in the e-mail</i>",
+        0
+      ],
+      [
+        "s",
+        203,
+        206,
+        "        <i class=k>send_email_notification</i><i class=k>:</i> <i class=s>Notify the user per e-mail</i>",
+        0
+      ],
+      ["s", 204, 207, "        <i class=k>text</i><i class=k>:</i> <i class=s>Custom response</i>", 0],
+      ["g", 233]
+    ]
+  },
+  {
+    "path": "spec/controllers/admin/accounts/moderation_actions_controller_spec.rb",
+    "status": "r",
+    "area": "t",
+    "add": 25,
+    "del": 21,
+    "fresh": true,
+    "rows": [
+      ["g", 1],
+      ["s", 2, 2, "", 0],
+      ["s", 3, 3, "<i class=k>require</i> <i class=s>'rails_helper'</i>", 0],
+      ["s", 4, 4, "", 0],
+      [
+        "d",
+        5,
+        0,
+        "<i class=c>RSpec</i><i class=u>.</i><i class=f>describe</i> <i class=c>Admin</i><i class=u>::</i><mark><i class=c>Reports</i></mark><i class=u>::</i><mark><i class=c>ActionsController</i></mark> <i class=k>do</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        5,
+        "<i class=c>RSpec</i><i class=u>.</i><i class=f>describe</i> <i class=c>Admin</i><i class=u>::</i><mark><i class=c>Accounts</i></mark><i class=u>::</i><mark><i class=c>ModerationActionsController</i></mark> <i class=k>do</i>",
+        0
+      ],
+      ["s", 6, 6, "  render_views", 0],
+      ["s", 7, 7, "", 0],
+      [
+        "s",
+        8,
+        8,
+        "  <i class=f>let(</i><i class=c>:user</i><i class=f>)</i> { <i class=c>Fabricate</i>(<i class=c>:admin_user</i>) }",
+        0
+      ],
+      ["g", 4],
+      ["s", 13, 13, "", 0],
+      ["s", 14, 14, "  describe <i class=s>'POST #preview'</i> <i class=k>do</i>", 0],
+      [
+        "s",
+        15,
+        15,
+        "    <i class=f>let(</i><i class=c>:report</i><i class=f>)</i> { <i class=c>Fabricate</i>(<i class=c>:report</i>) }",
+        0
+      ],
+      [
+        "a",
+        0,
+        16,
+        "    <i class=f>let(</i><i class=c>:account_id</i><i class=f>)</i> { report<i class=u>.</i><i class=f>account</i><i class=u>.</i><i class=f>id</i> }",
+        0
+      ],
+      ["a", 0, 17, "    <i class=f>let(</i><i class=c>:action</i><i class=f>)</i> { <i class=s>''</i> }", 0],
+      ["s", 16, 18, "", 0],
+      ["s", 17, 19, "    before <i class=k>do</i>", 0],
+      [
+        "d",
+        18,
+        0,
+        "      post <i class=c>:preview</i><i class=u>,</i> <i class=c>params:</i> { <i class=c>:</i><mark><i class=c>report_id</i></mark> <mark><i class=k>=&gt;</i></mark> report<i class=u>.</i><i class=f>id</i><i class=u>,</i> action <mark><i class=k>=&gt;</i></mark> <mark><i class=s>''</i></mark> }",
+        0
+      ],
+      [
+        "a",
+        0,
+        20,
+        "      post <i class=c>:preview</i><i class=u>,</i> <i class=c>params:</i> { <mark><i class=c>admin_account_action</i></mark><i class=c>:</i> <mark>{</mark> <mark><i class=c>report_id:</i></mark><mark> </mark>report<i class=u>.</i><i class=f>id</i><i class=u>,</i> <mark><i class=c>type:</i></mark><mark> </mark>action <mark>}</mark><mark><i class=u>,</i></mark> <mark><i class=c>account_id:</i></mark> <mark>account_id </mark>}",
+        0
+      ],
+      ["s", 19, 21, "    <i class=k>end</i>", 0],
+      ["s", 20, 22, "", 0],
+      ["s", 21, 23, "    context <i class=s>'when the action is \"suspend\"'</i> <i class=k>do</i>", 0],
+      ["g", 33],
+      [
+        "s",
+        55,
+        57,
+        "    <i class=f>let(</i><i class=c>:target_account</i><i class=f>)</i> { <i class=c>Fabricate</i>(<i class=c>:account</i>) }",
+        0
+      ],
+      [
+        "s",
+        56,
+        58,
+        "    <i class=f>let(</i><i class=c>:statuses</i><i class=f>)</i>       { [<i class=c>Fabricate</i>(<i class=c>:status</i><i class=u>,</i> <i class=c>account:</i> target_account)<i class=u>,</i> <i class=c>Fabricate</i>(<i class=c>:status</i><i class=u>,</i> <i class=c>account:</i> target_account)] }",
+        0
+      ],
+      [
+        "s",
+        57,
+        59,
+        "    <i class=f>let(</i><i class=c>:report</i><i class=f>)</i>         { <i class=c>Fabricate</i>(<i class=c>:report</i><i class=u>,</i> <i class=c>target_account:</i> target_account<i class=u>,</i> <i class=c>status_ids:</i> statuses<i class=u>.</i><i class=f>map</i>(<i class=k>&amp;</i><i class=c>:id</i>)) }",
+        0
+      ],
+      [
+        "a",
+        0,
+        60,
+        "    <i class=f>let(</i><i class=c>:account_id</i><i class=f>)</i>     { target_account<i class=u>.</i><i class=f>id</i> }",
+        0
+      ],
+      [
+        "s",
+        58,
+        61,
+        "    <i class=f>let(</i><i class=c>:text</i><i class=f>)</i>           { <i class=s>'hello'</i> }",
+        0
+      ],
+      [
+        "d",
+        59,
+        0,
+        "    <i class=f>let(</i><i class=c>:</i><mark><i class=c>common_params</i></mark><i class=f>)</i> <mark><i class=k>do</i></mark>",
+        0
+      ],
+      [
+        "d",
+        60,
+        0,
+        "<mark>      </mark>{ <i class=c>report_id:</i> report<i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>text:</i> text }",
+        0
+      ],
+      ["d", 61, 0, "    <i class=k>end</i>", 0],
+      [
+        "a",
+        0,
+        62,
+        "    <i class=f>let(</i><i class=c>:</i><mark><i class=c>action</i></mark><i class=f>)</i><mark>         {</mark> <mark><i class=s>'none'</i></mark><mark> }</mark>",
+        0
+      ],
+      [
+        "a",
+        0,
+        63,
+        "<mark>    </mark><mark><i class=f>let(</i></mark><mark><i class=c>:common_params</i></mark><mark><i class=f>)</i></mark><mark>  </mark>{ <mark>{ </mark><mark><i class=c>admin_account_action:</i></mark><mark> { </mark><i class=c>report_id:</i> report<i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>text:</i> text<mark><i class=u>,</i></mark> <mark><i class=c>type:</i></mark><mark> action</mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>include_statuses:</i></mark><mark> </mark><mark><i class=c>true</i></mark><mark> </mark>}<mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>account_id:</i></mark><mark> account_id } }</mark>",
+        0
+      ],
+      ["s", 62, 64, "", 0],
+      ["s", 63, 65, "    before <i class=k>do</i>", 0],
+      [
+        "s",
+        64,
+        66,
+        "      _media <i class=k>=</i> <i class=c>Fabricate</i>(<i class=c>:media_attachment</i><i class=u>,</i> <i class=c>account:</i> target_account<i class=u>,</i> <i class=c>status:</i> statuses[<i class=c>0</i>])",
+        0
+      ],
+      ["a", 0, 67, "      post <i class=c>:create</i><i class=u>,</i> <i class=c>params:</i> common_params", 2],
+      ["s", 65, 68, "    <i class=k>end</i>", 0],
+      ["s", 66, 69, "", 0],
+      ["s", 67, 70, "    shared_examples <i class=s>'common behavior'</i> <i class=k>do</i>", 0],
+      ["s", 68, 71, "      it <i class=s>'closes the report and redirects'</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        69,
+        0,
+        "        expect { subject }<i class=u>.</i><i class=f>to</i> <mark>mark_report_action_taken</mark><mark><i class=u>.</i></mark><mark><i class=f>and</i></mark><mark> </mark>create_target_account_strike",
+        2
+      ],
+      ["a", 0, 72, "        expect { subject }<i class=u>.</i><i class=f>to</i> create_target_account_strike", 2],
+      ["a", 0, 73, "        mark_report_action_taken", 2],
+      ["s", 70, 74, "", 0],
+      [
+        "s",
+        71,
+        75,
+        "        <i class=f>expect(report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>strikes</i><i class=u>.</i><i class=f>last</i><i class=u>.</i><i class=f>text)</i><i class=u>.</i><i class=f>to</i> eq text",
+        0
+      ],
+      [
+        "s",
+        72,
+        76,
+        "        <i class=f>expect(response)</i><i class=u>.</i><i class=f>to</i> <i class=f>redirect_to(admin_reports_path)</i>",
+        0
+      ],
+      ["s", 73, 77, "      <i class=k>end</i>", 0],
+      ["s", 74, 78, "", 0],
+      ["s", 75, 79, "      context <i class=s>'when text is unset'</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        76,
+        0,
+        "        <i class=f>let(</i><i class=c>:common_params</i><i class=f>)</i> <mark><i class=k>do</i></mark>",
+        0
+      ],
+      ["d", 77, 0, "          { <i class=c>report_id:</i> report<i class=u>.</i><i class=f>id</i> }", 0],
+      ["d", 78, 0, "        <i class=k>end</i>", 0],
+      [
+        "a",
+        0,
+        80,
+        "        <i class=f>let(</i><i class=c>:common_params</i><i class=f>)</i> <mark>{ { </mark><mark><i class=c>admin_account_action:</i></mark><mark> { </mark><mark><i class=c>report_id:</i></mark><mark> report</mark><mark><i class=u>.</i></mark><mark><i class=f>id</i></mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>type:</i></mark><mark> action</mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>include_statuses:</i></mark><mark> </mark><mark><i class=c>true</i></mark><mark> }</mark><mark><i class=u>,</i></mark><mark> </mark><mark><i class=c>account_id:</i></mark><mark> account_id } }</mark>",
+        0
+      ],
+      ["s", 79, 81, "", 0],
+      ["s", 80, 82, "        it <i class=s>'closes the report and redirects'</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        81,
+        0,
+        "          expect { subject }<i class=u>.</i><i class=f>to</i> <mark>mark_report_action_taken</mark><mark><i class=u>.</i></mark><mark><i class=f>and</i></mark><mark> </mark>create_target_account_strike",
+        2
+      ],
+      ["a", 0, 83, "          expect { subject }<i class=u>.</i><i class=f>to</i> create_target_account_strike", 2],
+      ["a", 0, 84, "          mark_report_action_taken", 2],
+      ["s", 82, 85, "", 0],
+      [
+        "s",
+        83,
+        86,
+        "          <i class=f>expect(report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>strikes</i><i class=u>.</i><i class=f>last</i><i class=u>.</i><i class=f>text)</i><i class=u>.</i><i class=f>to</i> eq <i class=s>''</i>",
+        0
+      ],
+      [
+        "s",
+        84,
+        87,
+        "          <i class=f>expect(response)</i><i class=u>.</i><i class=f>to</i> <i class=f>redirect_to(admin_reports_path)</i>",
+        0
+      ],
+      ["g", 1],
+      ["s", 86, 89, "      <i class=k>end</i>", 0],
+      ["s", 87, 90, "", 0],
+      ["s", 88, 91, "      <i class=k>def</i> <i class=f>mark_report_action_taken</i>", 0],
+      [
+        "d",
+        89,
+        0,
+        "        <mark>change { </mark>report<i class=u>.</i><mark><i class=f>reload</i></mark><mark><i class=u>.</i></mark><i class=f>action_taken?</i><mark> }</mark><mark><i class=u>.</i></mark><mark><i class=f>from</i></mark><mark>(</mark><mark><i class=c>false</i></mark>)<i class=u>.</i><i class=f>to</i><mark>(</mark><mark><i class=c>true</i></mark><mark>)</mark>",
+        2
+      ],
+      [
+        "a",
+        0,
+        92,
+        "        <mark><i class=f>expect(</i></mark><i class=f>report</i><i class=u>.</i><i class=f>action_taken?)</i><i class=u>.</i><i class=f>to</i><mark> be </mark><mark><i class=c>false</i></mark>",
+        2
+      ],
+      [
+        "a",
+        0,
+        93,
+        "        <i class=f>expect(report</i><i class=u>.</i><i class=f>reload</i><i class=u>.</i><i class=f>action_taken?)</i><i class=u>.</i><i class=f>to</i> be <i class=c>true</i>",
+        2
+      ],
+      ["s", 90, 94, "      <i class=k>end</i>", 0],
+      ["s", 91, 95, "", 0],
+      ["s", 92, 96, "      <i class=k>def</i> <i class=f>create_target_account_strike</i>", 0],
+      ["g", 8],
+      ["s", 101, 105, "        it_behaves_like <i class=s>'common behavior'</i>", 0],
+      ["s", 102, 106, "", 0],
+      ["s", 103, 107, "        it <i class=s>'suspends the target account'</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        104,
+        0,
+        "          expect<mark> { subject }</mark><mark><i class=u>.</i></mark><mark><i class=f>to</i></mark><mark> change { </mark>report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><mark><i class=f>reload</i></mark><mark><i class=u>.</i></mark><i class=f>suspended?</i><mark> }</mark><mark><i class=u>.</i></mark><mark><i class=f>from</i></mark><mark>(</mark><mark><i class=c>false</i></mark>)<i class=u>.</i><i class=f>to</i><mark>(</mark><mark><i class=c>true</i></mark><mark>)</mark>",
+        2
+      ],
+      [
+        "a",
+        0,
+        108,
+        "          <i class=f>expect</i><mark><i class=f>(</i></mark><i class=f>report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>suspended?)</i><i class=u>.</i><i class=f>to</i><mark> be </mark><mark><i class=c>false</i></mark>",
+        2
+      ],
+      ["a", 0, 109, "          subject", 2],
+      [
+        "a",
+        0,
+        110,
+        "          <i class=f>expect(report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>reload</i><i class=u>.</i><i class=f>suspended?)</i><i class=u>.</i><i class=f>to</i> be <i class=c>true</i>",
+        2
+      ],
+      ["s", 105, 111, "        <i class=k>end</i>", 0],
+      ["s", 106, 112, "      <i class=k>end</i>", 0],
+      ["s", 107, 113, "", 0],
+      ["g", 2],
+      ["s", 110, 116, "", 0],
+      ["s", 111, 117, "        it_behaves_like <i class=s>'common behavior'</i>", 0],
+      ["s", 112, 118, "", 0],
+      [
+        "d",
+        113,
+        0,
+        "        it <i class=s>'</i><mark><i class=s>suspends</i></mark><i class=s> the target account'</i> <i class=k>do</i>",
+        2
+      ],
+      [
+        "d",
+        114,
+        0,
+        "          expect<mark> { subject }</mark><mark><i class=u>.</i></mark><mark><i class=f>to</i></mark><mark> change { </mark>report<i class=u>.</i><i class=f>target_account</i><i class=u>.</i><mark><i class=f>reload</i></mark><mark><i class=u>.</i></mark><i class=f>silenced?</i><mark> }</mark><mark><i class=u>.</i></mark><mark><i class=f>from</i></mark><mark>(</mark><mark><i class=c>false</i></mark>)<i class=u>.</i><i class=f>to</i><mark>(</mark><mark><i class=c>true</i></mark><mark>)</mark>",
+        2
+      ],
+      [
+        "a",
+        0,
+        119,
+        "        it <i class=s>'</i><mark><i class=s>silences</i></mark><i class=s> the target account'</i> <i class=k>do</i>",
+        2
+      ],
+      [
+        "a",
+        0,
+        120,
+        "          <i class=f>expect</i><mark><i class=f>(</i></mark><i class=f>report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>silenced?)</i><i class=u>.</i><i class=f>to</i><mark> be </mark><mark><i class=c>false</i></mark>",
+        2
+      ],
+      ["a", 0, 121, "          subject", 2],
+      [
+        "a",
+        0,
+        122,
+        "          <i class=f>expect(report</i><i class=u>.</i><i class=f>target_account</i><i class=u>.</i><i class=f>reload</i><i class=u>.</i><i class=f>silenced?)</i><i class=u>.</i><i class=f>to</i> be <i class=c>true</i>",
+        2
+      ],
+      ["s", 115, 123, "        <i class=k>end</i>", 0],
+      ["s", 116, 124, "      <i class=k>end</i>", 0],
+      ["s", 117, 125, "", 0],
+      ["g", 30],
+      ["s", 148, 156, "      context <i class=s>'when the action is \"invalid_action\"'</i> <i class=k>do</i>", 0],
+      [
+        "s",
+        149,
+        157,
+        "        <i class=f>let(</i><i class=c>:action</i><i class=f>)</i> { <i class=s>'invalid_action'</i> }",
+        0
+      ],
+      ["s", 150, 158, "", 0],
+      [
+        "d",
+        151,
+        0,
+        "        it <mark>{ is_expected</mark><mark><i class=u>.</i></mark><mark><i class=f>to</i></mark><mark> </mark><mark><i class=f>redirect_to(admin_report_path(report))</i></mark><mark> }</mark>",
+        0
+      ],
+      ["a", 0, 159, "        it <mark><i class=k>do</i></mark>", 0],
+      [
+        "a",
+        0,
+        160,
+        "          <i class=f>expect(response)</i><i class=u>.</i><i class=f>to_not</i> <i class=f>have_http_status(</i><i class=c>302</i><i class=f>)</i>",
+        2
+      ],
+      ["s", 152, 161, "        <i class=k>end</i>", 0],
+      ["s", 153, 162, "      <i class=k>end</i>", 0],
+      ["a", 0, 163, "    <i class=k>end</i>", 0],
+      ["s", 154, 164, "", 0],
+      ["s", 155, 165, "    context <i class=s>'with action as submit button'</i> <i class=k>do</i>", 0],
+      [
+        "s",
+        156,
+        166,
+        "      subject { post <i class=c>:create</i><i class=u>,</i> <i class=c>params:</i> common_params<i class=u>.</i><i class=f>merge</i>({ action <i class=k>=&gt;</i> <i class=s>''</i> }) }",
+        0
+      ],
+      ["d", 157, 0, "", 0],
+      ["d", 158, 0, "      it_behaves_like <i class=s>'all action types'</i>", 0],
+      ["d", 159, 0, "    <i class=k>end</i>", 0],
+      ["d", 160, 0, "", 0],
+      ["d", 161, 0, "    context <i class=s>'with moderation action as an extra field'</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        162,
+        0,
+        "      subject { post <i class=c>:create</i><i class=u>,</i> <i class=c>params:</i> common_params<i class=u>.</i><i class=f>merge</i>({ <i class=c>moderation_action:</i> action }) }",
+        0
+      ],
+      ["s", 163, 167, "", 0],
+      ["s", 164, 168, "      it_behaves_like <i class=s>'all action types'</i>", 0],
+      ["s", 165, 169, "    <i class=k>end</i>", 0],
+      ["g", 2]
+    ]
+  },
+  {
+    "path": "spec/requests/admin/account_actions_spec.rb",
+    "status": "d",
+    "area": "t",
+    "add": 0,
+    "del": 18,
+    "fresh": false,
+    "rows": [
+      ["d", 1, 0, "<i class=m># frozen_string_literal: true</i>", 0],
+      ["d", 2, 0, "", 0],
+      ["d", 3, 0, "<i class=k>require</i> <i class=s>'rails_helper'</i>", 0],
+      ["d", 4, 0, "", 0],
+      [
+        "d",
+        5,
+        0,
+        "<i class=c>RSpec</i><i class=u>.</i><i class=f>describe</i> <i class=s>'Admin Account Actions'</i> <i class=k>do</i>",
+        0
+      ],
+      ["d", 6, 0, "  describe <i class=s>'POST /admin/accounts/:account_id/action'</i> <i class=k>do</i>", 0],
+      ["d", 7, 0, "    before { sign_in <i class=c>Fabricate</i>(<i class=c>:admin_user</i>) }", 0],
+      ["d", 8, 0, "", 0],
+      [
+        "d",
+        9,
+        0,
+        "    <i class=f>let(</i><i class=c>:account</i><i class=f>)</i> { <i class=c>Fabricate</i> <i class=c>:account</i> }",
+        0
+      ],
+      ["d", 10, 0, "", 0],
+      ["d", 11, 0, "    it <i class=s>'gracefully handles invalid nested params'</i> <i class=k>do</i>", 0],
+      [
+        "d",
+        12,
+        0,
+        "      post <i class=f>admin_account_action_path(account</i><i class=u>.</i><i class=f>id</i><i class=u>,</i> <i class=c>admin_account_action:</i> <i class=s>'invalid'</i><i class=f>)</i>",
+        0
+      ],
+      ["d", 13, 0, "", 0],
+      ["d", 14, 0, "      <i class=f>expect(response)</i>", 0],
+      [
+        "d",
+        15,
+        0,
+        "        <i class=u>.</i><i class=f>to</i> <i class=f>have_http_status(</i><i class=c>400</i><i class=f>)</i>",
+        0
+      ],
+      ["d", 16, 0, "    <i class=k>end</i>", 0],
+      ["d", 17, 0, "  <i class=k>end</i>", 0],
+      ["d", 18, 0, "<i class=k>end</i>", 0]
+    ]
+  },
+  {
+    "path": "spec/system/admin/account_actions_spec.rb",
+    "status": "m",
+    "area": "t",
+    "add": 6,
+    "del": 4,
+    "fresh": false,
+    "rows": [
+      ["g", 10],
+      [
+        "s",
+        11,
+        11,
+        "    <i class=f>let(</i><i class=c>:account</i><i class=f>)</i> { <i class=c>Fabricate</i>(<i class=c>:account</i>) }",
+        0
+      ],
+      ["s", 12, 12, "", 0],
+      [
+        "s",
+        13,
+        13,
+        "    it <i class=s>'creates the action and redirects to the account page with preselected warning'</i> <i class=k>do</i>",
+        0
+      ],
+      [
+        "d",
+        14,
+        0,
+        "      visit <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(</i><i class=c>account_id:</i><i class=f> account</i><i class=u>.</i><i class=f>id)</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        14,
+        "      visit <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(</i><i class=c>account_id:</i><i class=f> account</i><i class=u>.</i><i class=f>id)</i>",
+        0
+      ],
+      ["s", 15, 15, "", 0],
+      ["s", 16, 16, "      <i class=f>expect(page)</i>", 0],
+      [
+        "s",
+        17,
+        17,
+        "        <i class=u>.</i><i class=f>to</i> <i class=f>have_title(</i><i class=c>I18n</i><i class=u>.</i><i class=f>t(</i><i class=s>'admin.account_actions.title'</i><i class=u>,</i> <i class=c>acct:</i><i class=f> account</i><i class=u>.</i><i class=f>pretty_acct)</i>)",
+        0
+      ],
+      ["g", 1],
+      ["s", 19, 19, "    <i class=k>end</i>", 0],
+      ["s", 20, 20, "", 0],
+      [
+        "s",
+        21,
+        21,
+        "    it <i class=s>'creates the action and redirects to the account page'</i> <i class=k>do</i>",
+        0
+      ],
+      [
+        "d",
+        22,
+        0,
+        "      visit <mark><i class=f>new_admin_account_action_path</i></mark><i class=f>(</i><i class=c>account_id:</i><i class=f> account</i><i class=u>.</i><i class=f>id)</i>",
+        0
+      ],
+      [
+        "a",
+        0,
+        22,
+        "      visit <mark><i class=f>new_admin_account_moderation_action_path</i></mark><i class=f>(</i><i class=c>account_id:</i><i class=f> account</i><i class=u>.</i><i class=f>id)</i>",
+        0
+      ],
+      ["s", 23, 23, "", 0],
+      [
+        "s",
+        24,
+        24,
+        "      <i class=f>select</i> <i class=s>'Limit'</i><i class=u>,</i> <i class=c>from:</i> <i class=s>'admin_account_action[type]'</i>",
+        0
+      ],
+      ["s", 25, 25, "      expect { submit_form }", 0],
+      ["g", 1],
+      ["s", 27, 27, "      <i class=f>expect(page)</i>", 0],
+      [
+        "s",
+        28,
+        28,
+        "        <i class=u>.</i><i class=f>to</i> <i class=f>have_title(account</i><i class=u>.</i><i class=f>pretty_acct)</i>",
+        0
+      ],
+      ["s", 29, 29, "    <i class=k>end</i>", 0],
+      ["a", 0, 30, "  <i class=k>end</i>", 0],
+      ["s", 30, 31, "", 0],
+      ["s", 31, 32, "  <i class=k>def</i> <i class=f>submit_form</i>", 0],
+      [
+        "d",
+        32,
+        0,
+        "      click_on <i class=c>I18n</i><i class=u>.</i><i class=f>t</i>(<i class=s>'admin.account_actions.action'</i>)",
+        0
+      ],
+      ["a", 0, 33, "    within <i class=s>'.actions'</i> <i class=k>do</i>", 0],
+      ["a", 0, 34, "      click_button", 0],
+      ["s", 33, 35, "    <i class=k>end</i>", 0],
+      ["s", 34, 36, "  <i class=k>end</i>", 0],
+      ["s", 35, 37, "<i class=k>end</i>", 0]
+    ]
+  }
+]

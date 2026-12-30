@@ -3,13 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#141415" media="(prefers-color-scheme: dark)" />
-    <title>Zimam · Every issue and pull request across your GitHub, in one list</title>
+    <meta name="theme-color" content="#2b52cf" />
+    <title>Zimam · Every GitHub issue and pull request in one list</title>
     <meta
       name="description"
-      content="Zimam gathers the issues and pull requests of every repository you look after into one list you can filter in a click, and reads pull requests too. It runs in your browser. Free and open source."
+      content="Zimam puts every issue and pull request of all your GitHub repositories in one list, and lets you read them there. It runs in your browser. Free and open source."
     />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -18,23 +16,29 @@
     <link rel="alternate" hreflang="ar" href="https://zimam.codes/ar/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Zimam" />
-    <meta property="og:title" content="Zimam · زمام" />
-    <meta property="og:description" content="Every issue and pull request across your GitHub, in one list." />
+    <meta property="og:title" content="So many loose ends." />
+    <meta
+      property="og:description"
+      content="Every issue and pull request of all your GitHub repositories, in one list."
+    />
     <meta property="og:url" content="https://zimam.codes/" />
-    <meta property="og:image" content="https://zimam.codes/og.png" />
+    <meta property="og:image" content="https://zimam.codes/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Zimam: every issue and pull request across your GitHub, in one list, beside the name زمام in Ruqaa calligraphy."
+      content="Cords of dyed wool hanging loose against a blue wall, over the words: So many loose ends."
     />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href="./assets/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-    <header class="bar">
-      <div class="in">
+    <a class="skip" href="#questions">Skip to the questions</a>
+    <div data-living>
+      <div data-cords aria-hidden="true"></div>
+
+      <header class="bar on-dark">
         <a class="brand" href="/" aria-label="Zimam">
           <svg viewBox="3 -687 1467 687" aria-hidden="true">
             <path
@@ -44,363 +48,215 @@
           </svg>
           <span>Zimam</span>
         </a>
-        <nav class="nav" aria-label="Site">
-          <a href="#review" class="wide">Pull requests</a>
-          <a href="#how" class="wide">How it works</a>
-          <a href="https://github.com/ieasybooks/zimam" class="wide">GitHub</a>
+        <nav aria-label="Site">
+          <a class="wide" href="#questions">Questions</a>
+          <a class="wide" href="https://github.com/ieasybooks/zimam">GitHub</a>
           <a href="/ar/" hreflang="ar" lang="ar">العربية</a>
-          <a class="btn" href="https://app.zimam.codes">Open Zimam</a>
+          <a class="btn small" href="https://app.zimam.codes">Open Zimam</a>
         </nav>
-      </div>
-    </header>
+      </header>
 
-    <main id="main">
-      <section class="stage" aria-labelledby="title">
-        <div class="pin">
-          <div class="lede">
-            <h1 id="title">Every issue and pull request across your GitHub, in&nbsp;one&nbsp;list</h1>
-            <p>
-              Pick the organizations, accounts and repositories you look after, and filter them all in one place. Zimam
-              runs in your browser, and your token goes nowhere but GitHub.
-            </p>
-            <div class="ctas">
-              <a class="btn btn-lg" href="https://app.zimam.codes">Open Zimam</a>
-              <a class="link" href="https://github.com/ieasybooks/zimam">Source on GitHub</a>
-            </div>
-          </div>
-          <svg class="word" viewBox="3 -687 1467 1045" role="img" aria-label="زمام">
-            <circle class="still-ring" cx="1384.5" cy="-445.5" r="58" />
-            <path
-              d="M475 -468Q477 -478 474.5 -489Q472 -500 458 -501Q431 -504 401 -506.5Q371 -509 354 -494Q347 -488 342 -482Q337 -476 330 -464Q323 -452 312 -428Q301 -404 281 -361L211 -343Q156 -328 113 -309.5Q70 -291 44 -252Q25 -210 14 -158.5Q3 -107 3 -52Q4 21 15.5 88Q27 155 42 221.5Q57 288 66 358Q78 316 82 262Q86 208 80 159L38 -102Q33 -134 51 -150.5Q69 -167 88 -177Q121 -195 159.5 -205.5Q198 -216 237.5 -227Q277 -238 309 -254Q357 -279 389.5 -305.5Q422 -332 442.5 -370.5Q463 -409 475 -468ZM578 -570 617 0 679 -118 641 -687ZM813 -165Q731 -140 639 -129L617 0Q684 -16 742.5 -31Q801 -46 856 -74Q918 -105 947 -140Q966 -163 976 -178Q986 -193 992.5 -213Q999 -233 1006 -270Q1014 -308 967 -309Q919 -311 902 -305Q876 -305 851 -250Q838 -222 829 -200.5Q820 -179 813 -165ZM1470 -272Q1469 -277 1464 -277.5Q1459 -278 1457 -272Q1433 -219 1388 -189Q1340 -157 1282.5 -135Q1225 -113 1164 -94Q1093 -72 1059.5 -56.5Q1026 -41 1022.5 -30.5Q1019 -20 1039 -14Q1059 -8 1096 -4.5Q1133 -1 1180 0Q1256 2 1307.5 -21Q1359 -44 1393 -84Q1409 -103 1424 -134.5Q1439 -166 1451.5 -202.5Q1464 -239 1470 -272Z"
-            />
-          </svg>
-          <p class="gloss">
-            <span lang="ar">زِمام</span>
-            <span
-              ><i>zimām</i>: reins. Also the Abbasid office that, from 162&nbsp;AH (778&nbsp;CE), kept watch over all
-              the others.</span
-            >
-          </p>
-
-          <div class="scene" id="list">
-            <div class="scene-head">
-              <h2>Counts before you click</h2>
-              <p>Real data: <b>nuxt</b>, <b>vuejs/core</b> and <b>vitejs/vite</b> on 6 December 2026</p>
-            </div>
-            <div class="glosses">
-              <p class="g" data-g="fresh">
-                <b>Just changed.</b> Zimam checks GitHub every minute and marks the rows that moved.
+      <main>
+        <section class="hero" data-wall="#2b52cf" data-ink="light">
+          <i class="drop" data-place="hang"></i>
+          <div class="foot-of">
+            <h1>
+              <span><span>So many</span></span> <span><span>loose&nbsp;ends.</span></span>
+            </h1>
+            <div class="lead">
+              <p>
+                Zimam puts every issue and pull request of all your GitHub repositories in one list, and lets you read
+                them there.
               </p>
-              <p class="g" data-g="glance"><b>At a glance:</b> checks, review, conflicts and size, on the row itself</p>
-            </div>
-            <div class="app fit" data-demo>
-              <div class="app-head">
-                <h3>Everything open <span class="num" data-count>3,758</span></h3>
-                <label class="search"
-                  ><span class="sr-only">Search</span
-                  ><input type="search" placeholder="Search" data-search autocomplete="off" spellcheck="false" /><kbd
-                    >/</kbd
-                  ></label
-                >
-              </div>
-              <div class="chips" data-chips></div>
-              <div class="rows" data-rows role="list"></div>
-              <p class="more" data-more></p>
+              <a class="btn" href="https://app.zimam.codes">Open Zimam</a>
+              <small>Free and open source.</small>
             </div>
           </div>
-          <svg class="ring" aria-hidden="true"><circle /></svg>
-        </div>
-      </section>
+        </section>
 
-      <section class="review" id="review" aria-labelledby="review-title">
-        <div class="wrap">
-          <h2 id="review-title">Read any pull request by changing its address</h2>
-          <form class="swap" data-swap>
+        <section
+          class="story"
+          data-track
+          data-wall="#2b52cf #0e1742 #d43a27 #fbd3c0"
+          data-ink="light"
+          style="--screens: 6.5"
+        >
+          <div data-pin>
+            <div class="one">
+              <h2 data-rise="one">One repository is&nbsp;easy.</h2>
+              <i class="single" data-place="one"></i>
+              <p class="name" dir="ltr" data-under>
+                <span data-show="one"><b>nuxt/nuxt</b> 500 open</span>
+              </p>
+            </div>
+            <div class="many">
+              <div class="crowd" data-place="crowd">
+                <p class="tally" data-show="many">
+                  <b data-tally>4,491</b> <span data-tally-name dir="ltr">open, in 68 repositories</span>
+                </p>
+                <h2 data-rise="many">Which repository was that&nbsp;in?</h2>
+              </div>
+            </div>
+            <div class="pull">
+              <h2 data-stretch>Pull.</h2>
+              <i class="eye" data-place="eye"></i>
+            </div>
+            <div class="named" data-ink="dark">
+              <i class="word" data-place="word" role="img" aria-label="زمام"></i>
+              <div class="say">
+                <h2 data-rise="name">Zimam.</h2>
+                <p data-show="name">Arabic for reins. One hold on all of them.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="list" data-track data-wall="#dce8ef" data-ink="dark" style="--screens: 3.7">
+          <div data-pin>
+            <ol class="steps">
+              <li data-step>
+                <h2>What moved?</h2>
+                <p>Zimam asks GitHub every minute. Whatever changed goes to the top, with a mark on it.</p>
+              </li>
+              <li data-step data-tap="[data-menu=checks]">
+                <h2>What can I merge?</h2>
+                <p>Approved, checks passing. Every filter tells you what it leaves before you pick it.</p>
+              </li>
+              <li data-step>
+                <h2>Which repository was that in?</h2>
+                <p>It doesn’t matter. Type the half of the title you remember.</p>
+              </li>
+            </ol>
+            <div class="hung" data-sway>
+              <i class="cordage" data-place="sign"></i>
+              <div class="panel" data-demo data-size="1040 640" data-list>
+                <div data-ui class="ui"></div>
+              </div>
+              <p class="hint">
+                <span>It works. Try it.</span> Real data: nuxt, vuejs/core and vitejs/vite on 6&nbsp;December&nbsp;2026.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="reason" data-wall="#f6b42c" data-ink="dark" aria-label="Where the name comes from">
+          <i class="tidy" data-place="combed"></i>
+          <p data-act="light" data-dim=".26">
+            Baghdad, around 778. One man is given all the caliph’s offices to run. He thinks it over, al&#8209;Tabari
+            writes, and finds he can’t control them without a zimam on each. So he adds a new kind of office, whose
+            whole job is to keep hold of the others. You have the same problem. You also have GitHub.
+          </p>
+        </section>
+
+        <section class="read" data-track data-wall="#f0844a" data-ink="dark" style="--screens: 4.6">
+          <div data-pin>
+            <ol class="steps">
+              <li data-step data-look=".at-side" data-zoom="1.12">
+                <h2>What is this, mostly?</h2>
+                <p>
+                  Twenty files, sorted into backend, frontend, translations and tests, in the order you’d read them.
+                </p>
+              </li>
+              <li data-step data-look=".at-both" data-zoom="1.4">
+                <h2>Did they delete this?</h2>
+                <p>No, it moved. Moved lines have a color of their own, and a label that takes you to the other end.</p>
+              </li>
+              <li data-step data-look=".at-main" data-zoom="1.4">
+                <h2>Where was&nbsp;I?</h2>
+                <p>
+                  What you read last time is faded, and new lines have a blue bar. Tick files as you go, even one commit
+                  at a time.
+                </p>
+              </li>
+              <li data-step data-look=".at-side" data-zoom="1.12">
+                <h2>What is it waiting&nbsp;for?</h2>
+                <p>
+                  The one under it. Zimam lays out the whole stack, with each one’s checks, reviews and how much you’ve
+                  read.
+                </p>
+              </li>
+            </ol>
+            <div class="frame" data-place="hooks">
+              <div class="panel" data-demo data-size="1200 800" data-review>
+                <div data-ui class="ui"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="link" data-wall="#7b2a55" data-ink="light" id="link">
+          <h2>Got a link? Change the start of&nbsp;it.</h2>
+          <form data-swap>
             <label for="swap-url" class="sr-only">A pull request link</label>
-            <div class="addr">
+            <div class="addr" dir="ltr" data-place="line">
               <span class="host" data-host>github.com</span
               ><input id="swap-url" value="/mastodon/mastodon/pull/41558" spellcheck="false" autocomplete="off" />
             </div>
-            <button class="btn" type="submit">Open</button>
+            <button class="btn" type="submit">Open it in Zimam</button>
           </form>
-          <p class="aside">
-            Paste a pull request or compare link from GitHub, and it opens on the same path in Zimam. Commenting and
-            approving stay on GitHub.
-          </p>
-        </div>
-        <div class="tour" data-tour>
-          <div class="tour-pin">
-            <div class="wrap tour-grid">
-              <div class="tour-text">
-                <ol class="steps">
-                  <li class="step">
-                    <h3>Moved, not deleted</h3>
-                    <p class="st-p">Moved lines get their own color, and a label says where they went</p>
-                    <div class="gh">
-                      <p class="gh-tag"><b>On GitHub</b> a deletion and an addition</p>
-                      <span class="gh-rows" dir="ltr"
-                        ><span class="gh-file">reports/actions_controller.rb</span
-                        ><code class="del">− def account_action_params</code
-                        ><span class="gh-file">accounts/moderation_actions_controller.rb</span
-                        ><code class="add">+ def account_action_params</code></span
-                      >
-                    </div>
-                    <figure class="shot">
-                      <div class="film">
-                        <picture>
-                          <source media="(prefers-color-scheme: dark)" srcset="./assets/tour-f3-dark.webp" />
-                          <img
-                            src="./assets/tour-f3-light.webp"
-                            width="1440"
-                            height="900"
-                            loading="lazy"
-                            decoding="async"
-                            alt="A file the pull request changed: ten removed lines in their own color, under the label “Moved with changes to moderation_actions_controller.rb:48–57”."
-                          />
-                        </picture>
-                      </div>
-                      <span class="shot-spot" aria-hidden="true"></span>
-                      <span class="shot-ring" aria-hidden="true"></span>
-                    </figure>
-                  </li>
-                  <li class="step">
-                    <h3>Split by area</h3>
-                    <p class="st-p">One bar splits the change into backend, frontend, translations and tests</p>
-                    <div class="gh">
-                      <p class="gh-tag"><b>On GitHub</b> one total</p>
-                      <span class="gh-stat" dir="ltr"
-                        ><span class="add">+405</span> <span class="del">−254</span> <i class="add"></i
-                        ><i class="add"></i><i class="add"></i><i class="del"></i><i class="del"></i
-                      ></span>
-                    </div>
-                    <figure class="shot">
-                      <div class="film">
-                        <picture>
-                          <source media="(prefers-color-scheme: dark)" srcset="./assets/tour-f1-dark.webp" />
-                          <img
-                            src="./assets/tour-f1-light.webp"
-                            width="1440"
-                            height="900"
-                            loading="lazy"
-                            decoding="async"
-                            alt="Zimam’s Areas column for pull request 41558 of mastodon/mastodon: 659 changed lines in 20 files, split into Frontend, Backend, Tests and Translations, each with its lines, its files and how many of them were viewed."
-                          />
-                        </picture>
-                      </div>
-                      <span class="shot-spot" aria-hidden="true"></span>
-                      <span class="shot-ring" aria-hidden="true"></span>
-                    </figure>
-                  </li>
-                  <li class="step">
-                    <h3>In the order you’d read it</h3>
-                    <p class="st-p">Files come area by area, with generated ones folded at the end</p>
-                    <div class="gh">
-                      <p class="gh-tag"><b>On GitHub</b> path order, areas mixed</p>
-                      <span class="gh-strip" dir="ltr"
-                        ><i class="a-b"></i><i class="a-b"></i><i class="a-b"></i><i class="a-f"></i><i class="a-f"></i
-                        ><i class="a-f"></i><i class="a-b"></i><i class="a-f"></i><i class="a-f"></i><i class="a-f"></i
-                        ><i class="a-f"></i><i class="a-f"></i><i class="a-f"></i><i class="a-l"></i><i class="a-l"></i
-                        ><i class="a-l"></i><i class="a-b"></i><i class="a-t"></i><i class="a-t"></i><i class="a-t"></i
-                      ></span>
-                    </div>
-                    <figure class="shot">
-                      <div class="film">
-                        <picture>
-                          <source media="(prefers-color-scheme: dark)" srcset="./assets/tour-f2-dark.webp" />
-                          <img
-                            src="./assets/tour-f2-light.webp"
-                            width="1440"
-                            height="900"
-                            loading="lazy"
-                            decoding="async"
-                            alt="The files column of the same pull request: files grouped by area, the backend’s five first, then the frontend’s nine."
-                          />
-                        </picture>
-                      </div>
-                      <span class="shot-spot" aria-hidden="true"></span>
-                      <span class="shot-ring" aria-hidden="true"></span>
-                    </figure>
-                  </li>
-                  <li class="step">
-                    <h3>One commit at a time</h3>
-                    <p class="st-p">Tick files commit by commit, and the ticks add up to the whole</p>
-                    <div class="gh">
-                      <p class="gh-tag"><b>On GitHub</b> a tick per file, nothing per commit</p>
-                      <span class="gh-rows" dir="ltr"
-                        ><span class="gh-head"
-                          ><span class="gh-file"><b>9e22875</b> make button dynamic</span></span
-                        ><span class="gh-head"
-                          ><span class="gh-file"><b>05b0fc7</b> add dynamical filled text field</span></span
-                        ><span class="gh-head"
-                          ><span class="gh-file"><b>a7bb94a</b> map special text resource names</span></span
-                        ></span
-                      >
-                    </div>
-                    <figure class="shot">
-                      <div class="film">
-                        <picture>
-                          <source media="(prefers-color-scheme: dark)" srcset="./assets/tour-f5-dark.webp" />
-                          <img
-                            src="./assets/tour-f5-light.webp"
-                            width="1440"
-                            height="900"
-                            loading="lazy"
-                            decoding="async"
-                            alt="The commits column: ten commits marked Viewed, and the eleventh open beside them."
-                          />
-                        </picture>
-                      </div>
-                      <span class="shot-spot" aria-hidden="true"></span>
-                      <span class="shot-ring" aria-hidden="true"></span>
-                    </figure>
-                  </li>
-                  <li class="step">
-                    <h3>Where it sits in its stack</h3>
-                    <p class="st-p">Each layer shows its checks, its review and how much you’ve read</p>
-                    <div class="gh">
-                      <p class="gh-tag"><b>On GitHub</b> status only</p>
-                      <span class="gh-rows" dir="ltr"
-                        ><span class="gh-head"
-                          ><span class="gh-file">#7544</span><span class="gh-st ok" lang="en">Approved</span></span
-                        ><span class="gh-head"
-                          ><span class="gh-file">#7543</span
-                          ><span class="gh-st bad" lang="en">Changes requested</span></span
-                        ></span
-                      >
-                    </div>
-                    <figure class="shot">
-                      <div class="film">
-                        <picture>
-                          <source media="(prefers-color-scheme: dark)" srcset="./assets/tour-f6-dark.webp" />
-                          <img
-                            src="./assets/tour-f6-light.webp"
-                            width="1440"
-                            height="900"
-                            loading="lazy"
-                            decoding="async"
-                            alt="The Stack column of pull request 7544 of nuxt/ui: its two layers, with 6 of 9 and 79 of 123 files viewed, and what merging it would merge with it."
-                          />
-                        </picture>
-                      </div>
-                      <span class="shot-spot" aria-hidden="true"></span>
-                      <span class="shot-ring" aria-hidden="true"></span>
-                    </figure>
-                  </li>
-                  <li class="step">
-                    <h3>New since your last visit</h3>
-                    <p class="st-p">What you’ve read fades, and new lines get a blue bar</p>
-                    <div class="gh">
-                      <p class="gh-tag"><b>On GitHub</b> the whole file again</p>
-                      <span class="gh-rows" dir="ltr"
-                        ><span class="gh-head"
-                          ><span class="gh-file">moderation_actions_controller.rb</span
-                          ><span class="gh-box" lang="en">Viewed</span></span
-                        ><code class="add">+ class Admin::Accounts::ModerationActionsController</code
-                        ><code class="add">+ before_action :set_report</code
-                        ><code class="add">+ before_action :set_account</code></span
-                      >
-                    </div>
-                    <figure class="shot">
-                      <div class="film">
-                        <picture>
-                          <source media="(prefers-color-scheme: dark)" srcset="./assets/tour-f4-dark.webp" />
-                          <img
-                            src="./assets/tour-f4-light.webp"
-                            width="1440"
-                            height="900"
-                            loading="lazy"
-                            decoding="async"
-                            alt="The top of the pull request on a later visit: “Since your last visit last week: 4 commits, 4 files changed, 2 new comments”, over a diff whose new lines have a blue bar."
-                          />
-                        </picture>
-                      </div>
-                      <span class="shot-spot" aria-hidden="true"></span>
-                      <span class="shot-ring" aria-hidden="true"></span>
-                    </figure>
-                  </li>
-                </ol>
-              </div>
+          <p>Put zimam.codes in place of github.com, in any pull request, issue or compare link.</p>
+        </section>
 
-              <div class="cam" aria-hidden="true"><span class="tour-spot"></span><span class="tour-ring"></span></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="how" id="how" aria-labelledby="how-title">
-        <div class="wrap">
-          <div class="pair-head">
-            <h2 id="how-title">No server of ours in between</h2>
-            <p class="big">
-              Zimam is a static page. Your browser keeps your token, calls GitHub’s API with it, and keeps what it reads
-              in its own storage. There’s no account to make and nothing to install.
-            </p>
-          </div>
-          <figure class="csp">
-            <pre><code>connect-src 'self' <span class="ringed"><b>https://api.github.com</b></span> https://cloudflareinsights.com</code></pre>
-            <figcaption>
-              The line in Zimam’s security policy that says where it may connect, and the browser refuses every other
-              address. Cloudflare’s analytics count visits and never see your token.
-            </figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="tongues" aria-labelledby="tongues-title">
-        <div class="wrap">
-          <h2 id="tongues-title">Arabic from the first line</h2>
-          <div class="split">
-            <div>
-              <p class="big">
-                Right to left from the layout down to the diff, with Arabic plural forms. Search finds a word however it
-                was typed: here, <span lang="ar">«اضافة»</span>, typed without its hamza, finds every
-                <span lang="ar">«إضافة»</span>.
+        <section class="doubts" id="questions" data-wall="#eef0ea" data-ink="dark" tabindex="-1">
+          <h2>Before you hand over a&nbsp;token</h2>
+          <div class="qs">
+            <details open>
+              <summary>Where does my token go?</summary>
+              <p>
+                To GitHub, straight from your browser. There’s no server of ours in between. Zimam may only connect to
+                the addresses in this line, and your browser holds it to that:
               </p>
-              <p class="big">
-                Shortcuts follow where the keys are, so <kbd>j</kbd> and <kbd>k</kbd> move through the list on an Arabic
-                keyboard too, <kbd>/</kbd> searches, and <kbd>?</kbd> lists the rest.
+              <pre
+                dir="ltr"
+              ><code>connect-src 'self' <b>https://api.github.com</b> https://cloudflareinsights.com</code></pre>
+              <p>The last one counts visits. It never sees your token.</p>
+            </details>
+            <details>
+              <summary>What can it do to my repositories?</summary>
+              <p>Read them. A read-only token is enough. Commenting, approving and merging stay on GitHub.</p>
+            </details>
+            <details>
+              <summary>Will it use up my GitHub limit?</summary>
+              <p>
+                No. It stops while there’s still some left for your other tools, and asking GitHub when nothing changed
+                costs nothing.
               </p>
-            </div>
-            <div class="app app-ar" lang="ar" dir="rtl" data-pair>
-              <div class="app-head">
-                <h3>الكتب المُيسّرة <span class="num" data-count>11</span></h3>
-                <label class="search"
-                  ><span class="sr-only">ابحث</span
-                  ><input type="search" value="اضافة" autocomplete="off" spellcheck="false"
-                /></label>
-              </div>
-              <div class="rows" data-rows role="list"></div>
-            </div>
+            </details>
+            <details>
+              <summary>What does it cost?</summary>
+              <p>Nothing. The <a href="https://github.com/ieasybooks/zimam">source is on GitHub</a>.</p>
+            </details>
+            <details>
+              <summary>What if I stop?</summary>
+              <p>Delete the token and close the tab. What Zimam saved is in your browser, and nowhere else.</p>
+            </details>
+            <details>
+              <summary>Does it speak Arabic?</summary>
+              <p>
+                From the first line. It reads right to left, counts in Arabic plurals, and finds
+                <span lang="ar">«إضافة»</span> when you type <span lang="ar">«اضافة»</span>.
+              </p>
+            </details>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="close" aria-labelledby="close-title">
-        <div class="wrap">
-          <div>
-            <h2 id="close-title">Take the reins</h2>
-            <div class="ctas">
-              <a class="btn btn-lg" href="https://app.zimam.codes">Open Zimam</a>
-              <span class="note">Free and open source. A read-only GitHub token is all it needs.</span>
+        <section class="end" data-track data-wall="#2b52cf" data-ink="light" style="--screens: 1.25">
+          <div data-pin>
+            <i class="knot" data-place="held"></i>
+            <button class="grip" type="button" data-grip aria-label="Pull the rope"></button>
+            <div class="last">
+              <h2>All in&nbsp;hand.</h2>
+              <a class="btn" href="https://app.zimam.codes">Open Zimam</a>
+              <small>A read-only GitHub token is all it needs.</small>
             </div>
+            <footer>
+              <span>Made by <a href="https://ieasybooks.com">EasyBooks</a></span>
+              <a href="https://github.com/ieasybooks/zimam">GitHub</a>
+              <a href="/ar/" hreflang="ar" lang="ar">العربية</a>
+            </footer>
           </div>
-          <svg class="word-sm" viewBox="3 -687 1467 1045" aria-hidden="true">
-            <path
-              d="M475 -468Q477 -478 474.5 -489Q472 -500 458 -501Q431 -504 401 -506.5Q371 -509 354 -494Q347 -488 342 -482Q337 -476 330 -464Q323 -452 312 -428Q301 -404 281 -361L211 -343Q156 -328 113 -309.5Q70 -291 44 -252Q25 -210 14 -158.5Q3 -107 3 -52Q4 21 15.5 88Q27 155 42 221.5Q57 288 66 358Q78 316 82 262Q86 208 80 159L38 -102Q33 -134 51 -150.5Q69 -167 88 -177Q121 -195 159.5 -205.5Q198 -216 237.5 -227Q277 -238 309 -254Q357 -279 389.5 -305.5Q422 -332 442.5 -370.5Q463 -409 475 -468ZM578 -570 617 0 679 -118 641 -687ZM813 -165Q731 -140 639 -129L617 0Q684 -16 742.5 -31Q801 -46 856 -74Q918 -105 947 -140Q966 -163 976 -178Q986 -193 992.5 -213Q999 -233 1006 -270Q1014 -308 967 -309Q919 -311 902 -305Q876 -305 851 -250Q838 -222 829 -200.5Q820 -179 813 -165ZM1470 -272Q1469 -277 1464 -277.5Q1459 -278 1457 -272Q1433 -219 1388 -189Q1340 -157 1282.5 -135Q1225 -113 1164 -94Q1093 -72 1059.5 -56.5Q1026 -41 1022.5 -30.5Q1019 -20 1039 -14Q1059 -8 1096 -4.5Q1133 -1 1180 0Q1256 2 1307.5 -21Q1359 -44 1393 -84Q1409 -103 1424 -134.5Q1439 -166 1451.5 -202.5Q1464 -239 1470 -272Z"
-            />
-            <circle cx="1384.5" cy="-445.5" r="58" pathLength="1" />
-          </svg>
-        </div>
-      </section>
-    </main>
-
-    <footer class="foot">
-      <div class="wrap">
-        <span>Zimam · <span lang="ar">زمام</span></span>
-        <span>Made by <a href="https://ieasybooks.com">EasyBooks</a></span>
-        <a href="https://github.com/ieasybooks/zimam">GitHub</a>
-        <a href="/ar/" hreflang="ar" lang="ar">العربية</a>
-      </div>
-    </footer>
+        </section>
+      </main>
+    </div>
   </body>
 </html>
