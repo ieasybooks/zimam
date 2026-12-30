@@ -124,8 +124,6 @@ async function undoReplace() {
 
 <template>
   <section ref="list" class="space-y-2" :aria-label="t('rules.settings.title')">
-    <h4 class="text-sm font-medium text-default">{{ t('rules.settings.title') }}</h4>
-    <p class="text-sm text-muted">{{ t('rules.settings.help') }}</p>
     <ul
       v-if="settings.rules.length"
       class="divide-y divide-default overflow-hidden rounded-md ring-1 ring-default ring-inset"

@@ -33,34 +33,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-2">
-    <p class="text-sm text-toned" aria-hidden="true">{{ t('settings.pull.codeTheme.title') }}</p>
-    <div role="group" :aria-label="t('settings.pull.codeTheme.title')" class="grid gap-2">
-      <button
-        v-for="theme in CODE_THEMES"
-        :key="theme"
-        type="button"
-        class="rounded-md px-3 py-2 text-start ring-1 focus-ring transition-colors ring-inset"
-        :class="
-          settings.codeTheme === theme
-            ? 'bg-elevated ring-2 ring-primary'
-            : 'ring-default hover:bg-elevated/60 hover:ring-accented'
-        "
-        :aria-pressed="settings.codeTheme === theme"
-        @click="settings.codeTheme = theme"
+  <div role="group" :aria-label="t('settings.tabs.code')" class="grid gap-2 sm:grid-cols-2">
+    <button
+      v-for="theme in CODE_THEMES"
+      :key="theme"
+      type="button"
+      class="rounded-md px-3 py-2 text-start ring-1 focus-ring transition-colors ring-inset"
+      :class="
+        settings.codeTheme === theme
+          ? 'bg-elevated ring-2 ring-primary'
+          : 'ring-default hover:bg-elevated/60 hover:ring-accented'
+      "
+      :aria-pressed="settings.codeTheme === theme"
+      @click="settings.codeTheme = theme"
+    >
+      <span class="flex items-center gap-2 text-[13px]">
+        <span class="font-medium text-highlighted">{{ nameOf(theme) }}</span>
+        <span v-if="theme === 'zimam'" class="text-muted">{{ t('settings.pull.codeTheme.default') }}</span>
+        <UIcon v-if="settings.codeTheme === theme" name="i-octicon-check-16" class="ms-auto size-4 text-primary" />
+      </span>
+      <span
+        class="diff-code diff-text mt-1 block overflow-hidden mask-[linear-gradient(to_right,black_85%,transparent)] whitespace-pre"
+        dir="ltr"
+        aria-hidden="true"
+        ><template v-for="(line, at) in sampleIn(theme)" :key="at"
+          ><span v-for="(piece, index) in line" :key="index" v-bind="pieceLook(piece)">{{ piece.text }}</span
+          >{{ '\n' }}</template
+        ></span
       >
-        <span class="flex items-center gap-2 text-[13px]">
-          <span class="font-medium text-highlighted">{{ nameOf(theme) }}</span>
-          <span v-if="theme === 'zimam'" class="text-muted">{{ t('settings.pull.codeTheme.default') }}</span>
-          <UIcon v-if="settings.codeTheme === theme" name="i-octicon-check-16" class="ms-auto size-4 text-primary" />
-        </span>
-        <span class="diff-code diff-text mt-1 block overflow-hidden whitespace-pre" dir="ltr" aria-hidden="true"
-          ><template v-for="(line, at) in sampleIn(theme)" :key="at"
-            ><span v-for="(piece, index) in line" :key="index" v-bind="pieceLook(piece)">{{ piece.text }}</span
-            >{{ '\n' }}</template
-          ></span
-        >
-      </button>
-    </div>
+    </button>
   </div>
 </template>

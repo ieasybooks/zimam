@@ -36,11 +36,15 @@ export function easeOut(): (time: number) => number {
   }
 }
 
+/** The settings that change how the whole page looks. */
+export const LOOKS = ['locale', 'theme', 'density'] as const
+export type Look = (typeof LOOKS)[number]
+
 /**
  * Changes how the whole page looks, its language, theme or density, and crossfades to it where the browser can,
  * rather than flashing. The browser takes its picture of the page before the change is made.
  */
-export function setLook<K extends 'locale' | 'theme' | 'density'>(key: K, value: (typeof settings)[K]) {
+export function setLook<K extends Look>(key: K, value: (typeof settings)[K]) {
   const change = () => {
     settings[key] = value
   }

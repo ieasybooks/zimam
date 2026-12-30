@@ -54,3 +54,15 @@ it('keeps the layout as another layer of the stack shown opens, and starts afres
   expect(await open(3, false)).toEqual([false, false])
   page.unmount()
 })
+
+it('opens Settings on its tab for pull requests from its gear', async () => {
+  const { settingsTab, ui } = await import('@/stores/ui')
+  settingsTab.value = 'general'
+  openPull.value = { repo: 'acme/web', number: 1 }
+  const page = mount(PullPage, { global: { plugins: [i18n] } })
+  await page.get('button[aria-label="Settings"]').trigger('click')
+  expect(settingsTab.value).toBe('pull')
+  expect(ui.settingsOpen).toBe(true)
+  ui.settingsOpen = false
+  page.unmount()
+})
