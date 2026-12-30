@@ -7,6 +7,7 @@ vi.mock('@/stores/data', async (original) => ({ ...(await original<object>()), p
 
 const { default: IssueText } = await import('@/components/IssueText.vue')
 const { i18n } = await import('@/locale')
+const { settings } = await import('@/stores/settings')
 
 const LINK = 'https://github.com/acme/web/issues/12'
 const SHOT = 'https://private-user-images.githubusercontent.com/1/2-abc.png'
@@ -21,9 +22,9 @@ const section = (jwt: string) => `<p>Seen in Safari</p><details><summary>Safari<
 const two = (jwt: string) => screenshot(jwt) + screenshot(jwt).replaceAll('2-abc', '3-def')
 
 let wrapper: VueWrapper | null = null
-const show = (html: string) => {
+const show = (html: string, id = 'IC_1', link = LINK) => {
   wrapper = mount(IssueText, {
-    props: { html, link: LINK, id: 'IC_1' },
+    props: { html, link, id },
     global: { plugins: [i18n] },
     attachTo: document.body,
   })
@@ -373,6 +374,21 @@ describe('a video', () => {
     }
   })
 
+  it('that failed after it loaded keeps its place while its post is read, though its text is placed anew', async () => {
+    const answer = hold()
+    const text = show(`<p>before</p>${clip('expired')}`)
+    const video = playing(text, { at: 42, ready: 1 })
+    await fail(video)
+    await text.setProps({ html: `<p>after</p>${clip('fresh')}` })
+    expect(text.find('p').text()).toBe('after')
+    expect(text.find('video').element).toBe(video)
+    answer(clip('fresher'))
+    await flushPromises()
+    expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresher`)
+    expect(video.currentTime).toBe(42)
+    expect(play).toHaveBeenCalledOnce()
+  })
+
   it('that gave way to a link takes no fresh link when its post is read again', async () => {
     postHtml.mockResolvedValue('<p>The clip was taken out</p>')
     const text = show(clip('expired'))
@@ -380,13 +396,6 @@ describe('a video', () => {
     await fail(video)
     await text.setProps({ html: clip('fresh') })
     expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=expired`)
-  })
-
-  it('is the only thing a failure reads the post again for', async () => {
-    const text = show(screenshot('expired'))
-    await fail(text.find('img').element)
-    expect(postHtml).not.toHaveBeenCalled()
-    expect(text.find('img').exists()).toBe(true)
   })
 
   it('that loaded keeps its link and its place when its post is read again', async () => {
@@ -405,6 +414,217 @@ describe('a video', () => {
     await text.setProps({ html: clip('fresh') })
     expect(text.find('video').element).toBe(video)
     expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresh`)
+  })
+})
+
+describe('an image', () => {
+  let clock = 0
+  beforeEach(() => {
+    postHtml.mockReset()
+    loads = false
+    clock = Date.parse('2026-12-30T12:00:00Z')
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+  })
+
+  it('that fails is given a fresh link from its post read again, and so is the link to it in full', async () => {
+    postHtml.mockResolvedValue(`<p>Edited since</p>${screenshot('fresh')}`)
+    const text = show(screenshot('expired'))
+    const image = text.find('img').element
+    await fail(image)
+    expect(postHtml).toHaveBeenCalledWith('IC_1')
+    expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=fresh`)
+    expect(text.find('a').attributes('href')).toBe(`${SHOT}?jwt=fresh`)
+    expect(text.find('img').element).toBe(image)
+  })
+
+  it('shows nothing while its post is read, and stays as the browser shows it when that read finds no fresh link', async () => {
+    for (const late of [null, '<p>The screenshot was taken out</p>']) {
+      const answer = hold()
+      const text = show(screenshot('expired'))
+      const image = text.find('img').element
+      await fail(image)
+      expect(image.hasAttribute('data-renewing')).toBe(true)
+      answer(late)
+      await flushPromises()
+      expect(image.hasAttribute('data-renewing')).toBe(false)
+      expect(text.find('img').element).toBe(image)
+      expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=expired`)
+      wrapper?.unmount()
+    }
+  })
+
+  it('that fails again with a newer link while its post is read shows nothing till that link is read for', async () => {
+    const first = hold()
+    const second = hold()
+    const text = show(screenshot('expired'))
+    const image = text.find('img').element
+    await fail(image)
+    await text.setProps({ html: screenshot('fresh') })
+    await fail(image)
+    expect(postHtml).toHaveBeenCalledTimes(2)
+    first(screenshot('stale'))
+    await flushPromises()
+    expect(image.hasAttribute('data-renewing')).toBe(true)
+    second(screenshot('fresher'))
+    await flushPromises()
+    expect(image.hasAttribute('data-renewing')).toBe(false)
+    expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=fresher`)
+  })
+
+  it('of a post that fail together read it once, each taking its own fresh link', async () => {
+    postHtml.mockResolvedValue(two('fresh'))
+    const text = show(two('expired'))
+    const [first, second] = text.findAll('img').map((each) => each.element)
+    first.dispatchEvent(new Event('error'))
+    second.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(postHtml).toHaveBeenCalledOnce()
+    expect(first.getAttribute('src')).toBe(`${SHOT}?jwt=fresh`)
+    expect(second.getAttribute('src')).toBe(`${SHOT.replace('2-abc', '3-def')}?jwt=fresh`)
+  })
+
+  it('stays as it is when GitHub doesn’t sign its link, or its fresh link fails within a minute', async () => {
+    const text = show('<p><img src="https://user-images.githubusercontent.com/1/old.png" alt="Old"></p>')
+    await fail(text.find('img').element)
+    expect(postHtml).not.toHaveBeenCalled()
+    expect(text.find('img').exists()).toBe(true)
+    wrapper?.unmount()
+
+    postHtml.mockResolvedValue(screenshot('fresh'))
+    const again = show(screenshot('expired'))
+    const image = again.find('img').element
+    await fail(image)
+    clock += 30_000
+    await fail(image)
+    expect(postHtml).toHaveBeenCalledOnce()
+    expect(again.find('img').element).toBe(image)
+    expect(image.hasAttribute('data-renewing')).toBe(false)
+    clock += 60_000
+    await fail(image)
+    expect(postHtml).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('an image placed again', () => {
+  let clock = 0
+  beforeEach(() => {
+    postHtml.mockReset()
+    loads = false
+    settings.locale = 'en'
+    clock = Date.parse('2026-12-30T12:00:00Z')
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+  })
+  afterEach(() => {
+    settings.locale = 'en'
+  })
+  // A video GitHub doesn't host shows as a link, in the reader's language.
+  const OUTSIDE = '<p><video src="https://example.com/clip.mp4"></video></p>'
+
+  it('keeps the fresh link renew gave it, and the link around it, from the same answer in another language', async () => {
+    for (const [before, loading] of [
+      ['', true],
+      ['', false],
+      [OUTSIDE, false],
+    ] as const) {
+      settings.locale = 'en'
+      await flushPromises()
+      postHtml.mockResolvedValueOnce(before + screenshot('fresh'))
+      const text = show(before + screenshot('expired'))
+      await fail(text.find('img').element)
+      loads = !loading
+      settings.locale = 'ar'
+      await flushPromises()
+      const image = text.find('img').element
+      await fail(image)
+      expect([
+        before,
+        loading,
+        image.getAttribute('src'),
+        text.find('img').element.closest('a')?.getAttribute('href'),
+      ]).toEqual([before, loading, `${SHOT}?jwt=fresh`, `${SHOT}?jwt=fresh`])
+      wrapper?.unmount()
+    }
+    expect(postHtml).toHaveBeenCalledTimes(3)
+  })
+
+  it('of a post read for is read for once, though the language changed meanwhile', async () => {
+    const answer = hold()
+    const text = show(two('expired'))
+    const [first, second] = text.findAll('img').map((each) => each.element)
+    await fail(first)
+    settings.locale = 'ar'
+    await flushPromises()
+    await fail(second)
+    expect(postHtml).toHaveBeenCalledOnce()
+    answer(two('fresh'))
+    await flushPromises()
+    expect(second.getAttribute('src')).toBe(`${SHOT.replace('2-abc', '3-def')}?jwt=fresh`)
+  })
+
+  it('given its fresh link with the rest of its post while its own read runs, shows at once and stays when the post is edited', async () => {
+    const answer = hold()
+    const text = show(`<p>before</p>${screenshot('expired')}`)
+    const image = text.find('img').element
+    await fail(image)
+    await text.setProps({ html: `<p>before</p>${screenshot('fresh')}` })
+    expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=fresh`)
+    expect(image.hasAttribute('data-renewing')).toBe(false)
+    loads = true
+    await text.setProps({ html: `<p>after</p>${screenshot('fresher')}` })
+    expect(text.find('p').text()).toBe('after')
+    expect(text.find('img').element).toBe(image)
+    answer(screenshot('stale'))
+    await flushPromises()
+    expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=fresh`)
+  })
+
+  it('and a video of a post that fail within a minute of each other take their links from one read', async () => {
+    postHtml.mockResolvedValue(screenshot('fresh') + clip('fresh'))
+    const text = show(screenshot('expired') + clip('expired'))
+    await fail(text.find('img').element)
+    clock += 100
+    const video = playing(text, { paused: true })
+    await fail(video)
+    expect(video.getAttribute('src')).toBe(`${CLIP}?jwt=fresh`)
+    expect(postHtml).toHaveBeenCalledOnce()
+    // A read that failed is asked again.
+    postHtml.mockReset()
+    postHtml.mockResolvedValueOnce(null).mockResolvedValueOnce(two('fresh'))
+    const again = show(two('expired'))
+    const [first, second] = again.findAll('img').map((each) => each.element)
+    await fail(first)
+    await fail(second)
+    expect(postHtml).toHaveBeenCalledTimes(2)
+    expect(second.getAttribute('src')).toBe(`${SHOT.replace('2-abc', '3-def')}?jwt=fresh`)
+  })
+})
+
+describe('another post placed in the same text', () => {
+  beforeEach(() => {
+    postHtml.mockReset()
+    loads = false
+  })
+
+  it('reads its own post, and keeps nothing of the last one', async () => {
+    const answer = hold()
+    postHtml.mockResolvedValueOnce(screenshot('fresh-2'))
+    const text = show(two('expired'), 'IC_1')
+    await fail(text.findAll('img')[0].element)
+    await text.setProps({ id: 'IC_2', html: screenshot('expired-2'), link: `${LINK}#issuecomment-2` })
+    const image = text.find('img').element
+    await fail(image)
+    expect(postHtml.mock.calls).toEqual([['IC_1'], ['IC_2']])
+    expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=fresh-2`)
+    answer(two('from-1'))
+    await flushPromises()
+    expect(image.getAttribute('src')).toBe(`${SHOT}?jwt=fresh-2`)
+
+    postHtml.mockResolvedValueOnce('<p>The clip was taken out</p>')
+    const videos = show(clip('expired'), 'IC_1')
+    await fail(playing(videos))
+    expect(videos.find('video').exists()).toBe(false)
+    await videos.setProps({ id: 'IC_2', html: clip('expired-2'), link: `${LINK}#issuecomment-2` })
+    expect(videos.find('video').exists()).toBe(true)
   })
 })
 

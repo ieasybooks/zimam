@@ -12,7 +12,7 @@ import { ISSUE_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import PostBlock from '@/components/PostBlock.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
-import { expiring, IssueMissing, nextPage, type Thread } from '@/lib/issue'
+import { IssueMissing, nextPage, type Thread } from '@/lib/issue'
 import type { Post } from '@/lib/posts'
 import { stateOf } from '@/lib/queries'
 import { issueUrl, refKey, sameRef, type IssueRef } from '@/lib/refs'
@@ -172,12 +172,6 @@ function showMore() {
 }
 
 const more = computed(() => (thread.value ? nextPage(thread.value) : 0))
-
-// A hidden comment's images are placed only when it's shown. Should its links be about to expire, the issue is read
-// again for fresh ones.
-function readAgainIfExpiring() {
-  if (thread.value && expiring(thread.value)) void load(true)
-}
 
 // Escape closes the panel beside the list, unless a menu, popover, dialog or tooltip is open to take it.
 function onKey(event: KeyboardEvent) {
@@ -366,11 +360,7 @@ const url = computed(() => thread.value?.url ?? issueUrl(props.issue))
           :key="post.id"
           class="border-t border-default px-4 py-4 has-[[data-folded]]:py-2 sm:px-6"
         >
-          <PostBlock
-            :post="post"
-            :place="post === thread.post ? 'description' : 'conversation'"
-            @unfold="readAgainIfExpiring"
-          />
+          <PostBlock :post="post" :place="post === thread.post ? 'description' : 'conversation'" />
         </article>
 
         <div v-if="thread.after" class="flex flex-col items-center gap-2 border-t border-default px-4 py-4 sm:px-6">

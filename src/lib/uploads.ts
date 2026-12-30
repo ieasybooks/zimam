@@ -4,7 +4,6 @@
 
 // GitHub signs the links to uploads on this host anew in every answer. Each lasts five minutes.
 const SIGNED_HOST = 'private-user-images.githubusercontent.com'
-export const SIGNED_FOR = 5 * 60_000
 
 /** Whether an image or a video is on GitHub's hosts for uploads. */
 export function fromGitHub(src: string | null): boolean {

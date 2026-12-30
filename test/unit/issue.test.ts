@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { GitHub, QueryError } from '@/lib/github'
-import { expiring, IssueMissing, nextPage, readIssue, readMoreComments } from '@/lib/issue'
+import { IssueMissing, nextPage, readIssue, readMoreComments } from '@/lib/issue'
 
 const person = (login: string, kind = 'User') => ({
   kind,
@@ -141,22 +141,6 @@ describe('readIssue', () => {
       vi.advanceTimersByTime(60_001)
       await readIssue(gh, WEB, 'v2')
       expect(request).toHaveBeenCalledTimes(3)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('counts the life of its signed links from when GitHub was asked, also for an answer reused', async () => {
-    vi.useFakeTimers()
-    try {
-      const { gh } = github(found(issue()))
-      const thread = await readIssue(gh, { repo: 'acme/links', number: 1 })
-      vi.advanceTimersByTime(59_000)
-      expect(await readIssue(gh, { repo: 'acme/links', number: 1 })).toBe(thread)
-      vi.advanceTimersByTime(4 * 60_000 - 59_000)
-      expect(expiring(thread)).toBe(false)
-      vi.advanceTimersByTime(1)
-      expect(expiring(thread)).toBe(true)
     } finally {
       vi.useRealTimers()
     }

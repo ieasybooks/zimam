@@ -4,10 +4,6 @@ import type { GitHub } from './github'
 import { DESCRIPTION_FIELDS, POST_FIELDS, toPost, type Post, type RawAuthor, type RawComment } from './posts'
 import { ASSIGNEES, closedAs, LABELS } from './queries'
 import { refKey, type IssueRef } from './refs'
-import { SIGNED_FOR } from './uploads'
-
-/** Whether the signed links in this thread stop working within a minute. */
-export const expiring = (thread: Thread) => Date.now() - thread.readAt > SIGNED_FOR - 60_000
 
 export interface Thread {
   id: string
@@ -23,8 +19,6 @@ export interface Thread {
   total: number
   /** Where the next comments start, while there are more. */
   after: string | null
-  /** When GitHub was asked for it, which its signed links count from. */
-  readAt: number
 }
 
 /** Thrown when GitHub finds no such issue: deleted, moved, a pull request's number, or out of the token's reach. */
@@ -80,7 +74,7 @@ interface RawIssue {
 
 const present = <T>(nodes: (T | null)[] | undefined): T[] => (nodes ?? []).filter((node): node is T => node !== null)
 
-function toThread(ref: IssueRef, raw: RawIssue, readAt: number): Thread {
+function toThread(ref: IssueRef, raw: RawIssue): Thread {
   return {
     id: raw.id,
     ref,
@@ -93,7 +87,6 @@ function toThread(ref: IssueRef, raw: RawIssue, readAt: number): Thread {
     comments: present(raw.comments.nodes).map(toPost),
     total: raw.comments.totalCount,
     after: raw.comments.pageInfo.hasNextPage ? raw.comments.pageInfo.endCursor : null,
-    readAt,
   }
 }
 
@@ -121,7 +114,7 @@ export function readIssue(gh: GitHub, ref: IssueRef, version = ''): Promise<Thre
     .request<{ repository: { issue: RawIssue | null } | null }>(ISSUE, { owner, name, number: ref.number })
     .then(({ data, errors }) => {
       const issue = data.repository?.issue
-      if (issue) return toThread(ref, issue, at)
+      if (issue) return toThread(ref, issue)
       if (errors.some((error) => error.type === 'NOT_FOUND')) throw new IssueMissing(errors[0].message)
       throw new Error(errors[0]?.message ?? 'No issue in the answer')
     })
