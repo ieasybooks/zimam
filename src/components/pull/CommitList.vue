@@ -5,7 +5,7 @@
 // first.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useToast } from '@nuxt/ui/composables'
-import { useId, useTemplateRef } from 'vue'
+import { onBeforeUnmount, useId, useTemplateRef, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CopyText from '@/components/CopyText.vue'
@@ -22,8 +22,10 @@ import type { Commit } from '@/lib/commits'
 import { formatNumber } from '@/locale'
 import {
   commitBusy,
+  commitsInSight,
   commitTickable,
   commitTicked,
+  earlierCommits,
   freshCommit,
   scope,
   showAllChanges,
@@ -75,6 +77,28 @@ useKeys(
   { level: 'focus', root: list },
 )
 const picked = (index: number) => !!scope.value && index >= scope.value.from && index <= scope.value.to
+
+// Its rows on screen tell the page which commits to read what they changed of, for their ticks: a long list's others
+// wait till they're scrolled to. Hidden with its part, it has none on screen.
+const sight = new Set<string>()
+const looking =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const oid = (entry.target as HTMLElement).dataset.commit
+          if (oid && entry.isIntersecting) sight.add(oid)
+          else if (oid) sight.delete(oid)
+        }
+        commitsInSight.value = new Set(sight)
+      })
+    : null
+const lookAt = (row: Element | ComponentPublicInstance | null) => {
+  if (row instanceof Element) looking?.observe(row)
+}
+onBeforeUnmount(() => {
+  looking?.disconnect()
+  if (looking) commitsInSight.value = new Set()
+})
 </script>
 
 <template>
@@ -94,12 +118,17 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         </span>
       </button>
     </li>
+    <!-- A very long pull request's oldest commits, left out, would come first. -->
+    <li v-if="earlierCommits" class="border-b border-default px-4 py-3 text-[12px] text-muted">
+      {{ t('pull.earlierCommits', { n: formatNumber(earlierCommits) }, earlierCommits) }}
+    </li>
     <!-- A commit's message keeps to one line, cut short with its whole on hover. The line under it reaches under the
          commit's checks and ID, and keeps to one line too: a long name of who made the commit is cut, never the date. -->
     <li
       v-for="(commit, index) in subject.commits"
       :key="commit.oid"
       class="group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-x-3 border-b border-default px-4 py-3 transition-colors"
+      :ref="lookAt"
       :class="picked(index) ? 'picked' : 'hover:bg-elevated/60'"
       :data-commit="commit.oid"
     >
@@ -168,9 +197,6 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
           <span v-if="freshCommit(commit)" class="ms-1 font-medium text-primary">{{ t('pull.new') }}</span>
         </span>
       </span>
-    </li>
-    <li v-if="subject.commitCount > subject.commits.length" class="px-4 py-3 text-[12px] text-muted">
-      {{ t('pull.moreCommits', { n: formatNumber(subject.commitCount - subject.commits.length) }) }}
     </li>
     <li v-if="subject.commits.length > 1" class="px-4 py-3 text-[12px] text-muted pointer-coarse:hidden">
       {{ t('pull.scope.shift') }}

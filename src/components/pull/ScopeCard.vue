@@ -13,19 +13,30 @@ import LineCounts from '@/components/LineCounts.vue'
 import PersonLink from '@/components/PersonLink.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { formatNumber } from '@/locale'
-import { commitLink, filesCapped, filesState, scope, showAllChanges, shownTotals, subject } from '@/stores/pull'
+import {
+  commitLink,
+  earlierCommits,
+  filesCapped,
+  filesState,
+  scope,
+  showAllChanges,
+  shownTotals,
+  subject,
+} from '@/stores/pull'
 
 const { t } = useI18n()
 
 const shown = computed(() => scope.value?.commits ?? [])
 const single = computed(() => (shown.value.length === 1 ? shown.value[0] : null))
+// Where the commits are among all of them: a very long pull request's first listed comes after those left out.
 const place = computed(() => {
   const at = scope.value
-  const of = formatNumber(subject.value?.commits.length ?? 0)
   if (!at) return ''
+  const before = earlierCommits.value
+  const of = formatNumber(before + (subject.value?.commits.length ?? 0))
   return at.from === at.to
-    ? t('pull.scope.position', { n: formatNumber(at.from + 1), of })
-    : t('pull.scope.range', { from: formatNumber(at.from + 1), to: formatNumber(at.to + 1), of })
+    ? t('pull.scope.position', { n: formatNumber(before + at.from + 1), of })
+    : t('pull.scope.range', { from: formatNumber(before + at.from + 1), to: formatNumber(before + at.to + 1), of })
 })
 
 // A long message shows its first lines until asked for the rest: long once it takes more lines than those as it's laid

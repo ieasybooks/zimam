@@ -9,13 +9,16 @@ import { subjectKey } from '@/lib/refs'
 import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import {
+  commitsInSight,
   commitsOnScreen,
   commitBusy,
   commitTick,
   commitTicked,
   commitTickable,
   contentOf,
+  earlierCommits,
   filesState,
+  freshCounts,
   generatedByText,
   generatedWhy,
   listedFiles,
@@ -24,6 +27,7 @@ import {
   refreshPull,
   runs,
   setViewed,
+  showCommits,
   shownFiles,
   ticksIn,
   viewedOfAll,
@@ -46,6 +50,8 @@ const github = vi.hoisted(() => ({
   // The checks of each head, held the same way.
   runHolds: new Map<string, Promise<void>>(),
   pullReads: 0,
+  // What each read of the pull request was given of the read before it.
+  known: [] as (Pull | undefined)[],
   // How many reads of the pull request fail, from the next one, and a read of it held until let go.
   pullFails: 0,
   pullHold: null as Promise<void> | null,
@@ -67,7 +73,8 @@ const github = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
-  readPull: async (_gh: unknown, _ref: unknown, onHeads?: (heads: Pull) => void) => {
+  readPull: async (_gh: unknown, _ref: unknown, onHeads?: (heads: Pull) => void, known?: Pull) => {
+    github.known.push(known)
     if (github.pullFails > 0) {
       github.pullFails--
       github.pullReads++
@@ -208,6 +215,7 @@ function listItem(updatedAt: string, extra: Partial<Item> = {}): Item {
 async function opened(...pulls: Pull[]) {
   github.pulls = pulls
   github.pullReads = 0
+  github.known = []
   github.changeReads = []
   openPull.value = { ...REF }
   await flushPromises()
@@ -307,6 +315,13 @@ describe('reading the open pull request again', () => {
     await refreshPull()
     expect(pull.value?.title).toBe('Add a better thing')
     expect(github.changeReads).toEqual(['h1'])
+  })
+
+  it('gives each read again the read before, which keeps what can’t have changed, and a first read nothing', async () => {
+    const first = pullAt('h1')
+    await opened(first, pullAt('h1', { title: 'Add a better thing' }))
+    await refreshPull()
+    expect(github.known).toEqual([undefined, first])
   })
 
   it('reads what a new head changed before showing it, so files never mix two heads', async () => {
@@ -1115,6 +1130,29 @@ describe('ticking commits in the commits list', () => {
     expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
   })
 
+  it('shows all the commits picked as all the changes, but where the oldest are left out: those listed are a run', async () => {
+    await twoCommits()
+    expect(earlierCommits.value).toBe(0)
+    showCommits(0)
+    expect(pullScope.value).not.toBeNull()
+    showCommits(0, 1)
+    expect(pullScope.value).toBeNull()
+    await twoCommits({ commitCount: 1002 })
+    expect(earlierCommits.value).toBe(1000)
+    showCommits(0, 1)
+    expect(pullScope.value).toEqual({ before: 'base', last: 'c2' })
+  })
+
+  it('counts all the commits listed new when the last visit’s head is among the oldest, left out', async () => {
+    // A visit after the two were made, at a head a thousand commits before them, as a tab left it.
+    const all = JSON.parse(localStorage.getItem('zimam:seen:') ?? '{}')
+    all[`acme/web#${number}`] = { at: Date.now(), head: 'c0', ticked: {}, unticked: {} }
+    localStorage.setItem('zimam:seen:', JSON.stringify(all))
+    dispatchEvent(new StorageEvent('storage', { key: 'zimam:seen:', newValue: JSON.stringify(all) }))
+    await twoCommits({ commitCount: 1002 })
+    expect(freshCounts.value?.commits).toBe(2)
+  })
+
   it('reads the versions a commit changes its files from, to tick them', async () => {
     await twoCommits()
     github.ranges.set('c1..c2', [{ ...file('one.ts'), status: 'modified', blob: 'one.ts 2' }])
@@ -1221,6 +1259,20 @@ describe('ticking commits in the commits list', () => {
     await flushPromises()
     expect(commitReads()).toEqual(['base..c1', 'c1..c2'])
     expect([...viewedWhole.value.commits]).toEqual(['c1', 'c2'])
+  })
+
+  it('reads what the commits on screen changed, and the others once they come on screen', async () => {
+    commitsInSight.value = new Set(['c2'])
+    try {
+      commitsOnScreen.value = true
+      await twoCommits({ files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED', renamed: false }] })
+      expect(commitReads()).toEqual(['c1..c2'])
+      commitsInSight.value = new Set(['c1', 'c2'])
+      await flushPromises()
+      expect(commitReads()).toEqual(['c1..c2', 'base..c1'])
+    } finally {
+      commitsInSight.value = null
+    }
   })
 
   it("reads them after the page's own list of changes", async () => {

@@ -650,6 +650,7 @@
       "rebased": "{who} changed the base branch from {from} to {to}",
       "merged": "{who} merged this into {into} as {commit}"
     },
+    "earlierCommits": "1 earlier commit isn't listed | {n} earlier commits aren't listed",
     "moreCommits": "and {n} more",
     "reviewOnGitHub": "Review on GitHub",
     "awaiting": "Awaiting",
