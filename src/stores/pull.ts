@@ -15,6 +15,9 @@ import { seenKey } from '@/lib/cache'
 import {
   blobAt,
   blobPlace,
+  cachedChanges,
+  cachedListings,
+  cachedTexts,
   readChanges,
   readListings,
   readAllTexts,
@@ -30,12 +33,12 @@ import {
   type FileChange,
   type Listing,
 } from '@/lib/changes'
-import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
+import { peekCheckRuns, peekCommitRuns, readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
 import type { Commit } from '@/lib/commits'
 import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/lib/compare'
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedText, type GeneratedBy } from '@/lib/generated'
-import type { GitHub } from '@/lib/github'
+import { isDefinitiveRefusal, type GitHub } from '@/lib/github'
 import { mediaOf, readBlob, readFileAt, type Picture } from '@/lib/media'
 import { headLabel, isPost, readPull, type Pull, type PullHeads, type ReviewThread } from '@/lib/pull'
 import {
@@ -52,7 +55,7 @@ import {
   type IssueRef,
   type PullPart,
 } from '@/lib/refs'
-import { drawMarkdown, type Drawn, type Version } from '@/lib/rendered'
+import { drawMarkdown, hasSignedUpload, type Drawn, type Version } from '@/lib/rendered'
 import { inSight } from '@/lib/sight'
 import type { Stack } from '@/lib/stack'
 import { subjectsOf } from '@/lib/subjects'
@@ -68,7 +71,8 @@ import {
   type FileTicks,
   type Reading,
 } from '@/lib/ticks'
-import { AREAS, type Area, type FileMode, type FileOrder, type Item } from '@/types'
+import { clientCache, monotonicNow, warmOf } from '@/lib/warm'
+import { AREAS, type Area, type Checks, type FileMode, type FileOrder, type Item } from '@/types'
 
 import { branchOpened } from './branches'
 import { client, itemRef, items, status, withStack } from './data'
@@ -133,6 +137,8 @@ interface Session {
   subject: Read<Subject>
   problem: string | null
   missing: string | null
+  /** Whether the latest background refresh failed transiently while keeping warm content on screen. */
+  refreshFailed: boolean
   /** The visit before this one, which the marks count from. Null on a first visit. */
   lastVisit: Visit | null
   /**
@@ -141,6 +147,10 @@ interface Session {
    */
   visitPatches: Read<Map<string, string | null>> | undefined
   runs: Read<CheckRuns>
+  /** The head commit OID `runs` belongs to, so stale runs from an earlier head are never shown. */
+  runsHead: string | null
+  /** The aggregate check state `runs` belongs to, so runs from an earlier status (e.g. success before a rerun failure) are never kept. */
+  runsChecks: Checks | null
   /** What each run of commits changed, by its key: ALL for the whole pull request. */
   changes: Map<string, Read<Changes>>
   /** Those reads, by the same key, on their way or done. One that failed is asked again by whoever asks next. */
@@ -156,6 +166,8 @@ interface Session {
   bytes: Map<string, Promise<Blob>>
   /** Markdown files drawn as GitHub draws them, by their blobs, here or on their way. */
   drawn: Map<string, Promise<Drawn>>
+  /** Keys in `drawn` whose HTML contained expiring signed upload URLs, and when they were drawn. */
+  signedDrawn: Map<string, number>
   /**
    * The head whose commits the commits list read, or is reading, with those on screen: null till then, and after
    * GitHub couldn't answer.
@@ -193,6 +205,8 @@ interface Session {
   /** Its read again on its way, which says whether the page took GitHub's answer, and whether to read once more after. */
   refreshing: Promise<boolean> | null
   refreshAgain: boolean
+  /** Whether the queued refresh was explicitly asked for by the reader (bypassing short-lived check-run caches). */
+  refreshForce: boolean
   /**
    * The list's copy it was last read again for, the sync that brought it, and how many reads it had, until the page
    * and the list agree. The page can still be behind it after a read, as when GitHub's search runs ahead of the pull
@@ -207,11 +221,19 @@ interface Session {
    */
   listed: Listed
   readAt: number
+  /** When a live read from GitHub last succeeded for this session (0 while only hydrated from IndexedDB). */
+  liveReadAt: number
+  /** Monotonic request-start order of the latest live read for this session, used to order cross-tab snapshot writes. */
+  liveOrder: number
+  /** Set when this session was definitively purged (locally or by a peer tab) so in-flight reads cannot resurrect it. */
+  purged: boolean
   /**
    * Whether the reader went to GitHub's form for the compared branches' pull request: until they have one, their tab
    * coming back reads them at once.
    */
   pullForm: boolean
+  /** Last sync timestamp when a failed background refresh was automatically retried. */
+  retrySyncedAt: number | null
   /** How many times its checks were asked for: only the last answer counts. */
   runsAsked: number
   /** Until its own read says, the stack the page before showed, when this pull request is one of its layers. */
@@ -228,9 +250,12 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     subject: null,
     problem: null,
     missing: null,
+    refreshFailed: false,
     lastVisit: null,
     visitPatches: undefined,
     runs: null,
+    runsHead: null,
+    runsChecks: null,
     changes: shallowReactive(new Map()),
     reads: new Map(),
     attributes: null,
@@ -239,6 +264,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     versions: shallowReactive(new Map()),
     bytes: new Map(),
     drawn: new Map(),
+    signedDrawn: new Map(),
     commitsReadAt: null,
     ticking: shallowReactive(new Map()),
     textsDone: 0,
@@ -256,9 +282,14 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     diffs: new Map(),
     refreshing: null,
     refreshAgain: false,
+    refreshForce: false,
     readFor: null,
     listed: {},
     readAt: 0,
+    liveReadAt: 0,
+    liveOrder: 0,
+    purged: false,
+    retrySyncedAt: null,
     pullForm: false,
     runsAsked: 0,
     stack: null,
@@ -286,19 +317,356 @@ const sessionVisits = new Map<string, Visit | null>()
  * request's first answer, before a long one's other pages. Two branches compared where the head has nothing the base
  * hasn't have no diff. Read again, it keeps from the session's last read what can't have changed since.
  */
-async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise<Subject> {
+async function readSubject(s: Session, onHeads: (heads: Heads) => void, force = false): Promise<Subject> {
   const known = s.subject === 'failed' ? null : s.subject
   if (isPullRef(s.ref))
-    return readPull(s.gh, s.ref, (pulled) => onHeads(headsOf(pulled)), known && isPull(known) ? known : undefined)
-  const comparison = await readComparison(s.gh, s.ref, known && !isPull(known) ? known : undefined)
+    return readPull(
+      s.gh,
+      s.ref,
+      (pulled) => onHeads(headsOf(pulled)),
+      known && isPull(known) ? known : undefined,
+      force,
+    )
+  const comparison = await readComparison(s.gh, s.ref, known && !isPull(known) ? known : undefined, force)
   if (hasDiff(comparison)) onHeads(headsOf(comparison))
   return comparison
 }
 
+// Warm sessions kept in memory per client so stepping between PRs, comparisons, and stack layers renders in 0ms while
+// revalidating in the background. Bounded by LRU and automatically dropped on workspace/token switch or cross-tab clear.
+const MAX_WARM_SESSIONS = 25
+// Rapid same-tab stepping (e.g. `{`/`}` across stack layers or `Shift+J`/`Shift+K`) skips a redundant `readPull` when
+// this session had a healthy live read moments ago, the tab hasn't left sight since, and the list reports no news.
+const RAPID_STEP_FRESH = 15_000
+const sessionsFor = new WeakMap<GitHub, Map<string, Session>>()
+const hookedPullRemoves = new WeakSet<GitHub>()
+
+function checkCacheKeyOf(sub: Subject): string {
+  return isPull(sub) ? `checks:${sub.id}` : `commitChecks:${sub.ref.repo.toLowerCase()}@${sub.headOid}`
+}
+
+function hookPullRemove(gh: GitHub) {
+  if (hookedPullRemoves.has(gh)) return
+  hookedPullRemoves.add(gh)
+  warmOf(gh)?.onRemove((kind, name, fromPeer) => {
+    if (kind !== 'view') return
+    if (name.startsWith('pull:')) {
+      const key = name.slice(5)
+      const pooled = sessionsFor.get(gh)?.get(key)
+      if (pooled) {
+        pooled.purged = true
+        pooled.runsAsked++
+        pooled.subject = 'failed'
+        sessionsFor.get(gh)?.delete(key)
+      }
+      const active = session.value
+      if (fromPeer && active && active.gh === gh && active.key === key) {
+        active.purged = true
+        active.runsAsked++
+        active.subject = 'failed'
+        active.problem ??= 'Not found'
+        active.refreshFailed = false
+        active.retrySyncedAt = null
+      }
+    } else if (name.startsWith('checks:') || name.startsWith('commitChecks:')) {
+      const active = session.value
+      const pool = sessionsFor.get(gh)
+      if (pool) {
+        for (const pooled of pool.values()) {
+          if (pooled === active) continue
+          const sub = pooled.subject
+          if (!sub || sub === 'failed' || checkCacheKeyOf(sub) !== name) continue
+          pooled.runsAsked++
+          pooled.runs = 'failed'
+          pooled.runsHead = null
+          pooled.runsChecks = null
+        }
+      }
+      const sub = active?.subject
+      if (active && active.gh === gh && sub && sub !== 'failed' && checkCacheKeyOf(sub) === name) {
+        if (fromPeer || (active.runs && active.runs !== 'failed')) {
+          active.runsAsked++
+          active.runs = 'failed'
+          active.runsHead = null
+          active.runsChecks = null
+        }
+      }
+    }
+  })
+}
+watch(
+  client,
+  (gh) => {
+    if (gh) hookPullRemove(gh)
+  },
+  { immediate: true },
+)
+let tabChangedAt = 0
+const markTabChanged = () => {
+  tabChangedAt = Date.now()
+}
+globalThis.document?.addEventListener('visibilitychange', markTabChanged)
+globalThis.addEventListener?.('focus', markTabChanged)
+globalThis.addEventListener?.('blur', markTabChanged)
+
+function getWarmSession(gh: GitHub, key: string): Session | undefined {
+  const pool = sessionsFor.get(gh)
+  const hit = pool?.get(key)
+  if (!hit) return undefined
+  pool!.delete(key)
+  pool!.set(key, hit)
+  return hit
+}
+
+function rememberSession(s: Session) {
+  if (!s.subject || s.subject === 'failed') return
+  hookPullRemove(s.gh)
+  const pool = clientCache(sessionsFor, s.gh)
+  if (pool.has(s.key)) pool.delete(s.key)
+  pool.set(s.key, s)
+  while (pool.size > MAX_WARM_SESSIONS) {
+    const oldest = pool.keys().next().value
+    if (oldest === undefined) break
+    pool.delete(oldest)
+  }
+}
+
+/** Builds a `commit:path -> blobOid` map from folder listings so unchanged manifests hit content-addressed cache. */
+function manifestBlobsOf(
+  expressions: readonly string[],
+  listingOf: (expression: string) => Listing | null | undefined,
+): Map<string, string> {
+  const blobs = new Map<string, string>()
+  for (const expression of expressions) {
+    const listing = listingOf(expression)
+    const oids = listing?.oids
+    if (!oids) continue
+    for (const name of manifestsIn(listing)) {
+      const oid = oids[name]
+      if (oid) blobs.set(expression + name, oid)
+    }
+  }
+  return blobs
+}
+
+interface PullSnapshot {
+  subject: Subject
+  savedAt: number
+  order?: number
+}
+
+function isNewerSnapshot(next: PullSnapshot, current: unknown): boolean {
+  const prev = current as PullSnapshot | undefined
+  if (!prev) return true
+  if (isPull(next.subject) && isPull(prev.subject) && next.subject.updatedAt !== prev.subject.updatedAt)
+    return next.subject.updatedAt > prev.subject.updatedAt
+  if (prev.order !== undefined && next.order !== undefined && next.order !== prev.order) return next.order > prev.order
+  return next.savedAt >= prev.savedAt
+}
+
+function persistSnapshot(s: Session, expectedGen?: number) {
+  const warm = warmOf(s.gh)
+  if (!warm || s.purged || !s.subject || s.subject === 'failed') return
+  const snap: PullSnapshot = {
+    subject: s.subject,
+    savedAt: Date.now(),
+    ...(s.liveOrder && { order: s.liveOrder }),
+  }
+  void warm.set('view', `pull:${s.key}`, snap, undefined, expectedGen, (cur) => isNewerSnapshot(snap, cur))
+}
+
+function purgePullOnDefinitive(s: Session, error: unknown) {
+  // Cancel any in-flight check-runs read and mark the session failed before purging so a late read
+  // cannot persist this PR snapshot back into L1 or IndexedDB after navigation or across tabs.
+  s.purged = true
+  s.runsAsked++
+  s.subject = 'failed'
+  sessionsFor.get(s.gh)?.delete(s.key)
+  void warmOf(s.gh)?.remove('view', `pull:${s.key}`)
+  if (session.value === s) {
+    s.problem = error instanceof Error ? error.message : 'failed'
+    s.missing = error instanceof MissingBranch ? error.branch : null
+    s.refreshFailed = false
+    s.retrySyncedAt = null
+  }
+}
+
+/**
+ * Hydrates a fresh session from a persisted snapshot and the workspace's immutable Git cache (changes, .gitattributes,
+ * file texts/versions, folder listings/manifests, and dedicated check-run cache) before setting `s.subject`, so a
+ * reload paints the full page in one flicker-free frame while `readAgain` revalidates against GitHub.
+ */
+async function hydrateFromWarm(s: Session, snap: PullSnapshot, expectedGen: number): Promise<boolean> {
+  const warm = warmOf(s.gh)
+  if (!warm || s.purged || warm.generation() !== expectedGen) return false
+  const read = snap.subject
+  const checksRead = read.checks
+    ? isPull(read)
+      ? peekCheckRuns(s.gh, read)
+      : peekCommitRuns(s.gh, read.ref.repo, read.headOid, `${read.headOid} ${read.checks}`)
+    : null
+  const before = isPull(read) ? adoptComparison(read) : seenAll[s.key]
+  if (!sessionVisits.has(s.key))
+    sessionVisits.set(s.key, before ? { at: before.at, head: before.head, base: visitBase(before) } : null)
+  const lastVisit = sessionVisits.get(s.key) ?? null
+  s.lastVisit = lastVisit
+
+  if (hasDiff(read)) {
+    const cached = await cachedChanges(warm, headsOf(read))
+    if (session.value !== s || s.purged || warm.generation() !== expectedGen) return false
+    if (cached) {
+      s.attributes = cached.attributes
+      s.changes.set(ALL, cached.changes)
+      s.reads.set(ALL, Promise.resolve(cached.changes))
+      const byPath = generatedIn(s.ref.repo, cached.attributes)
+      const blobs = new Map<string, string>()
+      const textExprs: string[] = []
+      const folderCommits = new Map<string, string>()
+      const present = new Set<string>()
+      for (const file of cached.changes.files) {
+        const { old, new: next } = sides(file, cached.changes.mergeBase, read.headOid)
+        if (old) {
+          textExprs.push(old)
+          if (file.status === 'removed') blobs.set(old, file.blob)
+        }
+        if (next) {
+          textExprs.push(next)
+          blobs.set(next, file.blob)
+          s.newSides.set(next, { path: file.path, mark: markOf(file) })
+        }
+        const visitAt = lastVisit?.head && lastVisit.head !== read.headOid ? blobAt(lastVisit.head, file.path) : null
+        if (visitAt) textExprs.push(visitAt)
+        if (!byPath(file.path)?.generated && needsFolders(file.path)) {
+          for (const folder of foldersAround(file.path)) {
+            if (present.has(folder)) continue
+            if (next) present.add(folder)
+            if (next || !folderCommits.has(folder))
+              folderCommits.set(folder, next ? read.headOid : cached.changes.mergeBase)
+          }
+        }
+      }
+      const foldersMap = new Map([...folderCommits].map(([folder, commit]) => [folder, `${commit}:${folder}`]))
+      const wantedFolderExprs = [...foldersMap.values()]
+      const [{ texts, versions }, listings] = await Promise.all([
+        cachedTexts(warm, s.ref.repo, textExprs, blobs),
+        cachedListings(warm, s.ref.repo, wantedFolderExprs),
+      ])
+      if (session.value !== s || s.purged || warm.generation() !== expectedGen) return false
+      for (const [at, content] of texts) {
+        s.texts.set(at, content)
+        s.asked.add(at)
+        markGenerated(s, at)
+      }
+      for (const [at, version] of versions) s.versions.set(at, version)
+      s.textsTotal += texts.size
+      s.textsDone += texts.size
+      for (const [expression, listing] of listings) s.listings.set(expression, listing)
+      const manifestExprs = wantedFolderExprs.flatMap((expression) =>
+        manifestsIn(s.listings.get(expression)).map((name) => expression + name),
+      )
+      if (manifestExprs.length) {
+        const manifestBlobs = manifestBlobsOf(wantedFolderExprs, (expression) => s.listings.get(expression))
+        const { texts: mTexts } = await cachedTexts(
+          warm,
+          s.ref.repo,
+          manifestExprs,
+          manifestBlobs.size ? manifestBlobs : undefined,
+        )
+        if (session.value !== s || s.purged || warm.generation() !== expectedGen) return false
+        for (const [expr, content] of mTexts) s.manifests.set(expr, 'text' in content ? content.text : null)
+      }
+      const allFoldersHit =
+        wantedFolderExprs.every((expression) => s.listings.has(expression)) &&
+        manifestExprs.every((expression) => s.manifests.has(expression))
+      if (allFoldersHit) {
+        const resolved = new Map<string, Folder>()
+        for (const [folder, expression] of foldersMap) {
+          const listing = s.listings.get(expression)
+          if (!listing) continue
+          const manifests: Record<string, string> = {}
+          for (const name of manifestsIn(listing)) {
+            const text = s.manifests.get(expression + name)
+            if (text) manifests[name] = text
+          }
+          resolved.set(folder, { ...listing, manifests })
+        }
+        const key = readKey(foldersMap)
+        s.folders = resolved
+        s.foldersFailed = false
+        s.foldersFor = key
+        s.foldersRead = key
+      }
+    }
+  }
+  const cachedRuns = checksRead ? await checksRead : null
+  if (session.value !== s || s.purged || warm.generation() !== expectedGen) return false
+  if (cachedRuns) {
+    s.runs = cachedRuns.runs
+    s.runsHead = read.headOid
+    s.runsChecks = read.checks
+  } else {
+    s.runs = null
+    s.runsHead = null
+    s.runsChecks = null
+  }
+  s.subject = read
+  rememberSession(s)
+  // If the immutable diff entry was evicted from the `git` store, start fetching it now in parallel with `readPull`.
+  if (hasDiff(read) && !s.changes.has(ALL)) void readWhole(s, read)
+  return true
+}
+
+/** Whether a warm L1 session was just read live in this tab with no intervening tab leave, list news, or partial error. */
+function isRapidStepFresh(s: Session): boolean {
+  if (!s.liveReadAt || Date.now() - s.liveReadAt >= RAPID_STEP_FRESH) return false
+  if (tabChangedAt >= s.liveReadAt || behindBy.value !== null) return false
+  return !s.refreshFailed && !s.foldersFailed && s.runs !== 'failed' && s.changes.get(ALL) !== 'failed'
+}
+
+/** Starts a background revalidation for a warm/hydrated session, counting it against any list news already present. */
+function revalidateWarm(s: Session) {
+  const behind = behindBy.value
+  const reading = behind ? { copy: behind, syncedAt: status.value.syncedAt, reads: 1 } : null
+  if (reading) s.readFor = reading
+  void refreshPull(false).then((done) => {
+    if (!done && reading && s.readFor === reading) s.readFor = { ...reading, reads: 0 }
+  })
+}
+
+/** Releases in-memory image Blob handles held by a session when navigating away; <=2 MiB images stay in IndexedDB. */
+function releaseSessionMedia(s: Session | null) {
+  if (s) s.bytes.clear()
+}
+
 // Every step writes into the session it started in: once another pull request opens, nothing reads that one again.
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
-  const s = newSession(ref, gh)
+  hookPullRemove(gh)
+  const key = subjectKey(ref)
   const was = session.value
+  const warmSession = getWarmSession(gh, key)
+  if (warmSession && warmSession.subject && warmSession.subject !== 'failed') {
+    if (was && was !== warmSession) releaseSessionMedia(was)
+    warmSession.only = null
+    warmSession.byFolder.clear()
+    if (warmSession.foldersFor !== warmSession.foldersRead) warmSession.foldersFor = null
+    // Drop cached Markdown drawings with expiring signed upload URLs so they re-render with fresh links.
+    for (const drawnKey of warmSession.signedDrawn.keys()) warmSession.drawn.delete(drawnKey)
+    warmSession.signedDrawn.clear()
+    if (isPull(warmSession.subject)) adoptComparison(warmSession.subject)
+    warmSession.lastVisit = sessionVisits.get(key) ?? warmSession.lastVisit
+    session.value = warmSession
+    if (hasDiff(warmSession.subject)) {
+      if (!warmSession.changes.has(ALL) || warmSession.changes.get(ALL) === 'failed')
+        void readWhole(warmSession, warmSession.subject)
+      const run = scope.value
+      if (run && (!warmSession.changes.has(run.key) || warmSession.changes.get(run.key) === 'failed'))
+        void runChanges(warmSession, run)
+    }
+    if (!isRapidStepFresh(warmSession)) revalidateWarm(warmSession)
+    return
+  }
+  if (was) releaseSessionMedia(was)
+  let s = newSession(ref, gh)
   const shown =
     was?.gh === gh
       ? was.subject && was.subject !== 'failed' && isPull(was.subject)
@@ -310,26 +678,65 @@ async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   const own = isPullRef(ref) ? listCopy(ref) : undefined
   if (own) s.listed = listedOf(withStack(own))
   s.readAt = Date.now()
+  const warm = warmOf(gh)
+  const gen = warm?.generation()
+  if (warm && gen !== undefined) {
+    const snap = await warm.get<PullSnapshot>('view', `pull:${key}`)
+    if (session.value !== s || s.purged) return
+    if (snap && warm.generation() === gen) {
+      if (await hydrateFromWarm(s, snap, gen)) {
+        if (scope.value && hasDiff(snap.subject)) void runChanges(s, scope.value)
+        revalidateWarm(s)
+        return
+      }
+      // Navigating away or receiving a peer purge while `hydrateFromWarm` awaited IDB must not fall through.
+      if (session.value !== s || s.purged) return
+      // Hydration aborted mid-flight (e.g. workspace reset): start from a clean session so partial cached diffs/texts
+      // cannot mix with the fresh cold GitHub read below.
+      const clean = newSession(ref, gh)
+      clean.stack = s.stack
+      clean.listed = s.listed
+      clean.readAt = s.readAt
+      s = clean
+      session.value = s
+    }
+  }
+  const readGen = warm?.generation()
+  const readOrder = monotonicNow()
   let subject: Subject
   try {
     // What it changed is read as soon as its first answer says where it starts and ends.
     subject = await readSubject(s, (heads) => void allChanges(s, heads))
   } catch (error) {
+    if (s.purged) return
+    if (error instanceof MissingBranch || isDefinitiveRefusal(error)) {
+      purgePullOnDefinitive(s, error)
+      return
+    }
+    if (session.value !== s) return
     s.problem = error instanceof Error ? error.message : 'failed'
-    s.missing = error instanceof MissingBranch ? error.branch : null
+    s.missing = null
     s.subject = 'failed'
     return
   }
-  if (session.value !== s) return
+  if (session.value !== s || s.purged) return
   const before = isPull(subject) ? adoptComparison(subject) : seenAll[s.key]
   if (!sessionVisits.has(s.key))
     sessionVisits.set(s.key, before ? { at: before.at, head: before.head, base: visitBase(before) } : null)
   s.lastVisit = sessionVisits.get(s.key) ?? null
   recordVisit(s, subject)
+  s.liveReadAt = Date.now()
+  s.liveOrder = readOrder
+  s.refreshFailed = false
   s.subject = subject
+  const freshGen = !warm || warm.generation() === readGen
+  if (freshGen) {
+    rememberSession(s)
+    persistSnapshot(s, readGen)
+  }
   pullFound(subject)
   if (!hasDiff(subject)) return
-  readRuns(s, subject)
+  if (freshGen) readRuns(s, subject, false, readGen)
   // What the address shows first, then all the changes, which the marks since the last visit count in.
   if (scope.value) void runChanges(s, scope.value)
   void readWhole(s, subject)
@@ -438,19 +845,40 @@ function readVisitPatches(s: Session, all: Changes, head: string) {
 }
 
 // The checks of the head read last.
-function readRuns(s: Session, subject: Subject) {
+function readRuns(s: Session, subject: Subject, force = false, expectedGen?: number) {
   const asked = ++s.runsAsked
   if (!subject.checks) {
     s.runs = null
+    s.runsHead = null
+    s.runsChecks = null
     return
   }
-  const read = isPull(subject) ? readCheckRuns(s.gh, subject) : readCommitRuns(s.gh, subject.ref.repo, subject.headOid)
+  const warm = warmOf(s.gh)
+  const gen = expectedGen ?? warm?.generation()
+  if (warm && gen !== undefined && warm.generation() !== gen) return
+  const read = isPull(subject)
+    ? readCheckRuns(s.gh, subject, force)
+    : readCommitRuns(s.gh, subject.ref.repo, subject.headOid, `${subject.headOid} ${subject.checks}`, force)
   read.then(
     (found) => {
-      if (asked === s.runsAsked) s.runs = found
+      if (asked === s.runsAsked && !s.purged && (!warm || warm.generation() === gen)) {
+        s.runs = found
+        s.runsHead = subject.headOid
+        s.runsChecks = subject.checks
+      }
     },
-    () => {
-      if (asked === s.runsAsked) s.runs = 'failed'
+    (error) => {
+      if (asked !== s.runsAsked || s.purged) return
+      const definitive = isDefinitiveRefusal(error)
+      if (definitive || !s.runs || s.runsHead !== subject.headOid || s.runsChecks !== subject.checks) {
+        s.runs = 'failed'
+        s.runsHead = null
+        s.runsChecks = null
+      } else {
+        // Retain compatible warm runs on transient check-endpoint failure, but flag that refresh failed so the user
+        // sees the warning bar and Retry / next-sync auto-retry recovers automatically.
+        s.refreshFailed = true
+      }
     },
   )
 }
@@ -490,16 +918,20 @@ watch(
 
 export function reloadPull() {
   const ref = openSubject.value
-  return ref && client.value ? open(ref, client.value) : Promise.resolve()
+  const gh = client.value
+  if (!ref || !gh) return Promise.resolve()
+  sessionsFor.get(gh)?.delete(subjectKey(ref))
+  return open(ref, gh)
 }
 
 /**
  * Reads the open pull request or comparison again, as GitHub has it now, without starting over: what's on screen stays
  * until the new answer is in. When its head or base moved, what it changed is read again before the page takes the new
  * answer, so the diff never shows one head's files at another's. So is what it changed when that couldn't be read last
- * time, and the commits shown. Asked again while it reads, it reads once more after.
+ * time, and the commits shown. Asked again while it reads, it reads once more after. Pass `force` on an explicit
+ * reader refresh to bypass short-lived check-run caches too.
  */
-export async function refreshPull(): Promise<boolean> {
+export async function refreshPull(force = false): Promise<boolean> {
   const s = session.value
   if (!s || s.subject === null) return false
   if (s.subject === 'failed') {
@@ -507,27 +939,38 @@ export async function refreshPull(): Promise<boolean> {
     return true
   }
   s.refreshAgain = true
+  s.refreshForce ||= force
   s.refreshing ??= readAgain(s)
   return s.refreshing
 }
 
 async function readAgain(s: Session): Promise<boolean> {
   try {
-    while (s.refreshAgain && session.value === s) {
+    while (s.refreshAgain && session.value === s && !s.purged) {
       s.refreshAgain = false
+      const force = s.refreshForce
+      s.refreshForce = false
       if (s.subject === null || s.subject === 'failed') return false
       const before: Subject = s.subject
+      const warm = warmOf(s.gh)
+      const gen = warm?.generation()
       const listed = listedOf(copies.value.map(({ item }) => item))
       const readAt = Date.now()
+      const readOrder = monotonicNow()
       const heads: { moved: boolean; read?: Promise<{ changes: Changes; attributes: string | null } | null> } = {
         moved: false,
       }
-      const next = await readSubject(s, (found) => {
-        heads.moved = found.headOid !== before.headOid || found.baseOid !== before.baseOid
-        if (heads.moved || s.changes.get(ALL) === 'failed') heads.read = readChanges(s.gh, found).catch(() => null)
-      })
+      const next = await readSubject(
+        s,
+        (found) => {
+          heads.moved = found.headOid !== before.headOid || found.baseOid !== before.baseOid
+          if (heads.moved || !s.changes.has(ALL) || s.changes.get(ALL) === 'failed')
+            heads.read = readChanges(s.gh, found).catch(() => null)
+        },
+        force,
+      )
       const found = heads.read && (await heads.read)
-      if (session.value !== s) return false
+      if (session.value !== s || s.purged) return false
       if (heads.read) {
         s.reads.delete(ALL)
         if (found) {
@@ -536,6 +979,7 @@ async function readAgain(s: Session): Promise<boolean> {
           s.attributes = found.attributes
         } else s.changes.set(ALL, 'failed')
       }
+      if (isPull(next)) adoptComparison(next)
       // A tab out of sight reads it again for when it's back, which isn't a visit.
       if (inSight()) recordVisit(s, next)
       // Branches that drew apart have a diff now, read whole.
@@ -544,20 +988,43 @@ async function readAgain(s: Session): Promise<boolean> {
       for (const [at, content] of s.texts) if ('failed' in content) s.asked.delete(at)
       // So are the patches the last visit saw, as the page takes the new answer.
       if (s.visitPatches === 'failed') s.visitPatches = undefined
+      // Clear incompatible check runs before publishing or persisting the updated subject.
+      if (next.headOid !== s.runsHead || next.checks !== s.runsChecks) {
+        s.runs = null
+        s.runsHead = null
+        s.runsChecks = null
+      }
+      s.refreshFailed = false
+      s.retrySyncedAt = null
+      s.liveOrder = readOrder
       s.subject = next
+      const freshGen = !warm || warm.generation() === gen
+      if (freshGen) {
+        rememberSession(s)
+        persistSnapshot(s, gen)
+      }
       pullFound(next)
       if (isPull(next)) s.listed = listedAfter(listed, s.listed, next)
       s.readAt = readAt
+      s.liveReadAt = readAt
       if (!hasDiff(next)) continue
-      readRuns(s, next)
+      if (freshGen) readRuns(s, next, force, gen)
       if (diffNow) void readWhole(s, next)
       if (s.foldersFailed && wantedFolders.value) void readFolders(s, wantedFolders.value, true)
       const run = scope.value
       if (run && s.changes.get(run.key) === 'failed') void runChanges(s, run)
     }
     return session.value === s
-  } catch {
-    // What's on screen stays as it was: the next refresh tries again.
+  } catch (error) {
+    // Definitive refusals (deleted branch, 404/NOT_FOUND, 401/403/FORBIDDEN) purge warm data even if the reader
+    // navigated away mid-refresh. Transient errors (network, 5xx, rate limits, or GraphQL `{ data: null }` hiccups)
+    // keep warm content visible and flag `refreshFailed` for the warning bar.
+    const definitive = error instanceof MissingBranch || isDefinitiveRefusal(error)
+    if (definitive) {
+      purgePullOnDefinitive(s, error)
+    } else if (session.value === s) {
+      s.refreshFailed = true
+    }
     return false
   } finally {
     s.refreshing = null
@@ -633,8 +1100,12 @@ function readTextsOf(s: Session, files: PullFile[], run: Scope | null) {
   return readTextsInto(
     s,
     files.flatMap((file) => [
-      { at: file.oldAt },
-      { at: file.newAt, side: { path: file.path, mark: markOf(file) } },
+      { at: file.oldAt, blob: file.status === 'removed' ? file.blob : undefined },
+      {
+        at: file.newAt,
+        blob: file.status !== 'removed' ? file.blob : undefined,
+        side: { path: file.path, mark: markOf(file) },
+      },
       { at: run ? null : visitedAt(s, file) },
     ]),
   )
@@ -644,14 +1115,16 @@ function readTextsOf(s: Session, files: PullFile[], run: Scope | null) {
  * Reads the texts not asked for yet: a small first read, so the top of the page fills first, then the rest side by
  * side. A read that fails leaves its own files unreadable, not the whole diff. A file's new side may mark it generated.
  */
-async function readTextsInto(s: Session, wanted: { at: string | null; side?: NewSide }[]) {
+async function readTextsInto(s: Session, wanted: { at: string | null; blob?: string; side?: NewSide }[]) {
   // A file's new side may have been read already, as another diff's old side.
   for (const { at, side } of wanted)
     if (at && side && !s.newSides.has(at)) {
       s.newSides.set(at, side)
       markGenerated(s, at)
     }
-  const fresh = wanted.filter((each): each is { at: string; side?: NewSide } => !!each.at && !s.asked.has(each.at))
+  const fresh = wanted.filter(
+    (each): each is { at: string; blob?: string; side?: NewSide } => !!each.at && !s.asked.has(each.at),
+  )
   for (const { at } of fresh) s.asked.add(at)
   s.textsTotal += fresh.length
   const reads: (typeof fresh)[] = []
@@ -659,10 +1132,13 @@ async function readTextsInto(s: Session, wanted: { at: string | null; side?: New
     reads.push(fresh.slice(start, start + size))
   await Promise.all(
     reads.map(async (read) => {
+      const blobs = new Map<string, string>()
+      for (const each of read) if (each.blob) blobs.set(each.at, each.blob)
       const answers = await readTexts(
         s.gh,
         s.ref.repo,
         read.map((each) => each.at),
+        blobs.size ? blobs : undefined,
       )
       read.forEach(({ at }, index) => {
         const { content, version } = answers[index]
@@ -762,11 +1238,20 @@ async function readFolders(s: Session, folders: Map<string, string>, again = fal
   s.foldersFor = key
   for (const [expression, listing] of await readListings(s.gh, s.ref.repo, unread(s.listings, wanted)))
     s.listings.set(expression, listing)
-  if (session.value !== s) return
+  if (session.value !== s) {
+    if (s.foldersFor === key) s.foldersFor = null
+    return
+  }
   const manifests = wanted.flatMap((expression) =>
     manifestsIn(s.listings.get(expression)).map((name) => expression + name),
   )
-  for (const [expression, text] of await readAllTexts(s.gh, s.ref.repo, unread(s.manifests, manifests)))
+  const manifestBlobs = manifestBlobsOf(wanted, (expression) => s.listings.get(expression))
+  for (const [expression, text] of await readAllTexts(
+    s.gh,
+    s.ref.repo,
+    unread(s.manifests, manifests),
+    manifestBlobs.size ? manifestBlobs : undefined,
+  ))
     s.manifests.set(expression, text)
   if (s.foldersFor !== key) return
   const read = new Map<string, Folder>()
@@ -816,6 +1301,8 @@ export const pageParts = computed<readonly PullPart[]>(() => {
 export const problem = current((s) => s.problem, null)
 /** The branch a comparison can't find, when that's why it can't be read. */
 export const missingBranch = current((s) => s.missing, null)
+/** Whether the last background refresh failed transiently while keeping warm content visible. */
+export const refreshFailed = current((s) => s.refreshFailed, false)
 
 /** A commit on GitHub: in its pull request, or on its own. */
 export function commitLink(oid: string) {
@@ -1232,19 +1719,33 @@ export const bytesAt = (commit: string, path: string, type: string) =>
     (s) => readFileAt(s.gh, s.ref.repo, commit, path, type),
   )
 
+// Signed upload URLs in rendered Markdown expire in 5 minutes; never reuse them in memory past 60s.
+const SIGNED_DRAWN_TTL = 60_000
+
 /**
  * A Markdown file's text at a `commit:path`, as GitHub draws it, with where it was read, once its text is in. Drawn
- * once a page by its blob: the same text renamed, or at another commit, isn't drawn again.
+ * once a page by its blob: the same text renamed, or at another commit, isn't drawn again unless it held an expiring
+ * signed upload link.
  */
 export async function drawnOf(at: string): Promise<Version> {
   const s = session.value
   const content = s?.texts.get(at)
   if (!s || !content || !('text' in content)) throw new Error('No text to draw')
   const { text } = content
+  const key = s.versions.get(at) ?? at
+  const signedAt = s.signedDrawn.get(key)
+  if (signedAt !== undefined && Date.now() - signedAt >= SIGNED_DRAWN_TTL) {
+    s.drawn.delete(key)
+    s.signedDrawn.delete(key)
+  }
   const drawn = await readOnPage(
     (each) => each.drawn,
-    s.versions.get(at) ?? at,
-    (each) => drawMarkdown(each.gh, each.ref.repo, text),
+    key,
+    async (each) => {
+      const out = await drawMarkdown(each.gh, each.ref.repo, text, each.versions.get(at))
+      if (hasSignedUpload(out.html)) each.signedDrawn.set(key, Date.now())
+      return out
+    },
   )
   return { ...drawn, repo: s.ref.repo, ...blobPlace(at) }
 }
@@ -1812,8 +2313,16 @@ function catchUp() {
   if (!s) return
   const behind = behindBy.value
   // A copy that only stops counting as news, as one read since the last sync without a copy to count from, keeps the
-  // reads it had, until the page and the list agree.
-  if (!behind) return
+  // reads it had, until the page and the list agree. When a previous background refresh failed (e.g. offline), retry
+  // once after the next successful sync so the warning bar clears on its own.
+  if (!behind) {
+    const syncedAt = status.value.syncedAt
+    if (s.refreshFailed && inSight() && syncedAt && s.retrySyncedAt !== syncedAt) {
+      s.retrySyncedAt = syncedAt
+      void refreshPull()
+    }
+    return
+  }
   const last = s.readFor?.copy === behind ? s.readFor : null
   const syncedAt = status.value.syncedAt
   if ((last && (last.syncedAt === syncedAt || last.reads >= READS)) || !inSight()) return
@@ -1861,7 +2370,10 @@ watch(
   () => {
     const ref = openSubject.value
     if (ref && client.value) void open(ref, client.value)
-    else session.value = null
+    else {
+      releaseSessionMedia(session.value)
+      session.value = null
+    }
   },
   { immediate: true },
 )

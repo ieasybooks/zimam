@@ -3,6 +3,7 @@
 import { diffArrays } from 'diff'
 
 import type { GitHub } from './github'
+import { isImmutableOid, tokenFingerprint, warmOf } from './warm'
 
 const MARKDOWN = /\.(?:md|markdown|mdown|mkdn?|mdwn)$/i
 
@@ -32,14 +33,35 @@ export interface Drawn {
 /** A version of a Markdown file drawn, and where it was read. */
 export type Version = Drawn & Place
 
+// Signed GitHub upload URLs expire in five minutes, and RenderedFile doesn't renew them: never persist HTML with one.
+const HAS_SIGNED = /private-user-images\.githubusercontent\.com[^"'\s>]*[?&]jwt=/i
+
+/** Whether rendered HTML holds an expiring signed GitHub upload link that must not be reused past its short lifetime. */
+export const hasSignedUpload = (html: string) => HAS_SIGNED.test(html)
+
 /**
  * Draws a Markdown file's text as GitHub does, its references to issues and pull requests linked in `repo`. GitHub has
- * nothing to draw of an empty one, and isn't asked.
+ * nothing to draw of an empty one, and isn't asked. Immutable drawings without signed upload links are kept warm
+ * across reloads.
  */
-export async function drawMarkdown(gh: GitHub, repo: string, text: string): Promise<Drawn> {
+export async function drawMarkdown(gh: GitHub, repo: string, text: string, blobOid?: string): Promise<Drawn> {
   const found = FRONT.exec(text)
   const body = found ? text.slice(found[0].length) : text
-  return { html: body.trim() ? await gh.markdown(body, repo) : '', front: found ? (found[1] ?? '') : null }
+  const front = found ? (found[1] ?? '') : null
+  if (!body.trim()) return { html: '', front }
+  const warm = warmOf(gh)
+  const key = `drawn:${repo.toLowerCase()}:${isImmutableOid(blobOid) ? blobOid : `${body.length}:${tokenFingerprint(body)}`}`
+  if (warm) {
+    const cached = await warm.get<Drawn>('git', key)
+    if (cached) return cached
+  }
+  const load = async (): Promise<Drawn> => {
+    const gen = warm?.generation()
+    const drawn: Drawn = { html: await gh.markdown(body, repo), front }
+    if (warm && !HAS_SIGNED.test(drawn.html)) void warm.set('git', key, drawn, undefined, gen)
+    return drawn
+  }
+  return warm ? warm.dedupe(key, load) : load()
 }
 
 const RAW = 'https://raw.githubusercontent.com'

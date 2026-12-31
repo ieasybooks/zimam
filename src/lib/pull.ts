@@ -2,10 +2,10 @@
 import type { Checks, Label, Merge, Person, PullState, Review, ReviewStanding } from '@/types'
 
 import { COMMIT, LISTED_COMMIT, toCommit, type Commit } from './commits'
-import type { GitHub } from './github'
+import { ForbiddenError, NotFoundError, type GitHub, type QueryError } from './github'
 import type { Who } from './people'
 import { AUTHOR_FIELDS, DESCRIPTION_FIELDS, POST_FIELDS, toAuthor, toPost, type Author, type Post } from './posts'
-import { ASSIGNEES, LABELS, pullState, toMerge, toReview, toState } from './queries'
+import { ASSIGNEES, LABELS, pullState, toChecks, toMerge, toReview, toState } from './queries'
 import { joinHead, type IssueRef } from './refs'
 import { STACK, toStack, type Stack } from './stack'
 import type { GitHubTick } from './ticks'
@@ -101,9 +101,9 @@ const LISTS: Record<'timelineItems' | 'reviewThreads' | 'files' | 'commits', Lis
   commits: { args: '', nodes: `commit { ${LISTED_COMMIT} }`, more: 2, counted: true },
 }
 type List = keyof typeof LISTS
-const page = (list: List, after: boolean) =>
+const page = (list: List, after: boolean, withCount = !!LISTS[list].counted) =>
   `${list}(first: 100${after ? ', after: $after' : ''}${LISTS[list].args && `, ${LISTS[list].args}`}) {
-    ${LISTS[list].counted ? 'totalCount' : ''} pageInfo { hasNextPage endCursor }
+    ${withCount ? 'totalCount' : ''} pageInfo { hasNextPage endCursor }
     nodes { ${LISTS[list].nodes} }
   }`
 
@@ -121,9 +121,10 @@ const PULL = `
         ${ASSIGNEES}
         reviewRequests(first: 20) { nodes { ${REVIEWER} } }
         latestOpinionatedReviews(first: 20) { nodes { state submittedAt ${AUTHOR} } }
+        headCommit: commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
         ${page('commits', false)}
         ${page('files', false)}
-        ${page('timelineItems', false)}
+        ${page('timelineItems', false, true)}
         ${page('reviewThreads', false)}
         ${STACK}
       }
@@ -136,6 +137,14 @@ const PULL = `
  * list fails once its count changes, as the commits do when the base moves under them, and a page would start
  * elsewhere in them.
  */
+function refusalIn(errors: readonly QueryError[]): Error | null {
+  const forbidden = errors.find((error) => error.type === 'FORBIDDEN')
+  if (forbidden) return new ForbiddenError(forbidden.message || 'Forbidden')
+  const missing = errors.find((error) => error.type === 'NOT_FOUND')
+  if (missing) return new NotFoundError(missing.message || 'Not found')
+  return null
+}
+
 async function restOf(
   gh: GitHub,
   id: string,
@@ -149,9 +158,12 @@ async function restOf(
   const nodes: Raw[] = [...first.nodes]
   let at = first.pageInfo
   for (let more = 0; at.hasNextPage && more < LISTS[list].more; more++) {
-    const { node } = await gh.query<Raw>(query, { id, after: at.endCursor })
+    const { data, errors } = await gh.request<{ node: Raw }>(query, { id, after: at.endCursor })
+    const node = data.node
+    if (!node) throw refusalIn(errors) ?? new Error(errors[0]?.message ?? 'The pull request moved on')
     if (head && node.headRefOid !== head) throw new Error('The pull request moved on')
     const next = node[list]
+    if (!next) throw refusalIn(errors) ?? new Error(errors[0]?.message ?? 'The pull request moved on')
     if (LISTS[list].counted && next.totalCount !== first.totalCount) throw new Error('The pull request moved on')
     nodes.push(...next.nodes)
     at = next.pageInfo
@@ -165,13 +177,53 @@ async function restOf(
  * those before are kept as `known` had them: they're the same commits. Where GitHub can't give them, as a comparison
  * too big to give in time, the newest are listed alone.
  */
-async function readCommits(gh: GitHub, repo: string, raw: Raw, known?: Pull): Promise<Commit[]> {
+async function readCommits(gh: GitHub, repo: string, raw: Raw, known?: Pull, force = false): Promise<Commit[]> {
+  const total: number = raw.commits.totalCount
+  // When both ends and total commit count match a previous read, `headCommit` gave fresh head checks, and no unreturned
+  // older commit was still pending, reuse `known.commits` while merging fresh checks from page 1 and `headCommit`.
+  if (
+    !force &&
+    known &&
+    raw.commits.pageInfo.hasNextPage &&
+    raw.headCommit &&
+    known.baseOid === raw.baseRefOid &&
+    known.headOid === raw.headRefOid &&
+    known.commitCount === total &&
+    (known.commits.length === total || known.commits.length > 250)
+  ) {
+    const headNode = raw.headCommit.nodes?.[0]?.commit
+    const last = known.commits.at(-1)
+    const pageOneChecks = new Map<string, Checks | null>()
+    for (const node of (raw.commits.nodes as Raw[]) ?? []) {
+      if (node?.commit?.oid) pageOneChecks.set(node.commit.oid, toChecks(node.commit.statusCheckRollup?.state))
+    }
+    const hasUncheckedPending = known.commits.some(
+      (commit) => commit.checks === 'pending' && !pageOneChecks.has(commit.oid) && commit.oid !== headNode?.oid,
+    )
+    if (!hasUncheckedPending && headNode && last && headNode.oid === last.oid) {
+      const headChecks = toChecks(headNode.statusCheckRollup?.state)
+      let changed = false
+      const merged = known.commits.map((commit, index) => {
+        const nextChecks =
+          index === known.commits.length - 1
+            ? headChecks
+            : pageOneChecks.has(commit.oid)
+              ? pageOneChecks.get(commit.oid)!
+              : commit.checks
+        if (nextChecks === commit.checks) return commit
+        changed = true
+        return { ...commit, checks: nextChecks }
+      })
+      return changed ? merged : known.commits
+    }
+  }
   const { nodes } = await restOf(gh, raw.id, 'commits', raw.commits, raw.headRefOid)
   const listed = nodes.map((node) => toCommit(node.commit))
-  const total: number = raw.commits.totalCount
   if (total <= listed.length) return listed
-  const kept = known && known.baseOid === raw.baseRefOid && known.headOid === raw.headRefOid ? known.commits : []
-  if (kept.length > listed.length) return [...kept.slice(0, kept.length - listed.length), ...listed]
+  const kept =
+    !force && known && known.baseOid === raw.baseRefOid && known.headOid === raw.headRefOid ? known.commits : []
+  const prefix = kept.length > listed.length ? kept.slice(0, kept.length - listed.length) : []
+  if (prefix.length && !prefix.some((commit) => commit.checks === 'pending')) return [...prefix, ...listed]
   const ends = { repo, base: raw.baseRefOid, head: raw.headRefOid, total }
   return [...(await readEarlier(gh, ends, listed).catch(() => [])), ...listed]
 }
@@ -316,7 +368,9 @@ export async function readFileSummaries(
   headOid: string,
 ): Promise<{ files: ChangedFileSummary[]; whole: boolean }> {
   const query = `query($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid ${page('files', false)} } } }`
-  const { node } = await gh.query<Raw>(query, { id })
+  const { data, errors } = await gh.request<{ node: Raw }>(query, { id })
+  const node = data.node
+  if (!node) throw refusalIn(errors) ?? new Error(errors[0]?.message ?? 'The pull request moved on')
   if (node.headRefOid !== headOid) throw new Error('The pull request moved on')
   const { nodes, all } = await restOf(gh, id, 'files', node.files, headOid)
   return { files: nodes.map(toFileSummary), whole: all }
@@ -358,6 +412,10 @@ export interface Pull {
   threads: ReviewThread[]
   /** Whether its conversation or its review threads go on past what is read of them, the latest left out. */
   cut: boolean
+  /** Total timeline items counted on the first page, so unchanged paginated refreshes can skip `restOf('timelineItems')`. */
+  timelineCount?: number
+  /** Whether the timeline itself was truncated past the read limit (kept apart from `threads` for cached reuse). */
+  timelineCut?: boolean
   /** The stack it's in, if any. */
   stack: Stack | null
 }
@@ -453,30 +511,92 @@ function toEntries(nodes: Raw[], threads: ReviewThread[]): Entry[] {
   return entries
 }
 
+function refreshEntries(
+  entries: Entry[],
+  threads: ReviewThread[],
+  freshChecks: ReadonlyMap<string, Checks | null>,
+): Entry[] {
+  const byReview = new Map<string, ReviewThread[]>()
+  for (const thread of threads) {
+    const review = thread.comments[0]?.reviewId
+    if (review) byReview.set(review, [...(byReview.get(review) ?? []), thread])
+  }
+  return entries.map((entry) => {
+    if (entry.kind === 'review') return { ...entry, threads: byReview.get(entry.id) ?? [] }
+    if (entry.kind === 'commits') {
+      let changed = false
+      const commits = entry.commits.map((commit) => {
+        if (!freshChecks.has(commit.oid)) return commit
+        const nextChecks = freshChecks.get(commit.oid)!
+        if (nextChecks === commit.checks) return commit
+        changed = true
+        return { ...commit, checks: nextChecks }
+      })
+      return changed ? { ...entry, commits } : entry
+    }
+    return entry
+  })
+}
+
 /**
  * Reads a pull request with its conversation, reviews, threads and commits. About 2 points, more for long ones.
  * `onHeads` hears where it starts and ends from the first answer, before a long one's other pages, so what it changed
- * can be read meanwhile. Read again, it keeps what `known`, the read before, had of what can't have changed.
+ * can be read meanwhile. Read again, it keeps what `known`, the read before, had of what can't have changed unless
+ * `force` asks for a full re-read.
  */
 export async function readPull(
   gh: GitHub,
   ref: IssueRef,
   onHeads?: (heads: PullHeads) => void,
   known?: Pull,
+  force = false,
 ): Promise<Pull> {
   const [owner, name] = ref.repo.split('/')
   const { data, errors } = await gh.request<Raw>(PULL, { owner, name, number: ref.number })
   const raw = data.repository?.pullRequest
-  if (!raw) throw new Error(errors[0]?.message ?? 'No pull request in the answer')
+  if (!raw) {
+    throw refusalIn(errors) ?? new Error(errors[0]?.message ?? 'No pull request in the answer')
+  }
   onHeads?.({ ref, baseOid: raw.baseRefOid, headOid: raw.headRefOid, changedFiles: raw.changedFiles })
 
+  const timelineCount = typeof raw.timelineItems.totalCount === 'number' ? raw.timelineItems.totalCount : undefined
+  const pageOneTimelineChecks = new Map<string, Checks | null>()
+  for (const node of (raw.timelineItems.nodes as Raw[]) ?? []) {
+    if (node?.kind === 'PullRequestCommit' && node.commit?.oid)
+      pageOneTimelineChecks.set(node.commit.oid, toChecks(node.commit.statusCheckRollup?.state))
+  }
+  const knownCommitOids = new Set(known?.commits.map((commit) => commit.oid) ?? [])
+  const pendingOutsideFresh = (known?.entries ?? []).some(
+    (entry) =>
+      entry.kind === 'commits' &&
+      entry.commits.some(
+        (commit) =>
+          commit.checks === 'pending' && !pageOneTimelineChecks.has(commit.oid) && !knownCommitOids.has(commit.oid),
+      ),
+  )
+  const reuseTimeline =
+    !force &&
+    !!known &&
+    !pendingOutsideFresh &&
+    raw.updatedAt === known.updatedAt &&
+    !!raw.timelineItems.pageInfo.hasNextPage &&
+    timelineCount !== undefined &&
+    known.timelineCount === timelineCount &&
+    known.timelineCut !== undefined
+
   const [[timeline, threadNodes, files], commits] = await Promise.all([
-    Promise.all(
-      (['timelineItems', 'reviewThreads', 'files'] as const).map((list) => restOf(gh, raw.id, list, raw[list])),
-    ),
-    readCommits(gh, ref.repo, raw, known),
+    Promise.all([
+      reuseTimeline ? Promise.resolve(null) : restOf(gh, raw.id, 'timelineItems', raw.timelineItems),
+      restOf(gh, raw.id, 'reviewThreads', raw.reviewThreads),
+      restOf(gh, raw.id, 'files', raw.files),
+    ]),
+    readCommits(gh, ref.repo, raw, known, force),
   ])
   const threads = threadNodes.nodes.map(toThread)
+  const freshChecks = new Map<string, Checks | null>(pageOneTimelineChecks)
+  for (const commit of commits) freshChecks.set(commit.oid, commit.checks)
+  const entries = timeline ? toEntries(timeline.nodes, threads) : refreshEntries(known!.entries, threads, freshChecks)
+  const timelineCut = timeline ? !timeline.all : known!.timelineCut!
 
   return {
     id: raw.id,
@@ -513,9 +633,11 @@ export async function readPull(
     commits,
     commitCount: raw.commits.totalCount,
     files: files.nodes.map(toFileSummary),
-    entries: toEntries(timeline.nodes, threads),
+    entries,
     threads,
-    cut: !timeline.all || !threadNodes.all,
+    cut: timelineCut || !threadNodes.all,
+    ...(timelineCount !== undefined && { timelineCount }),
+    timelineCut,
     stack: toStack(raw.stack, ref.repo),
   }
 }

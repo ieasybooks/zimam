@@ -1,7 +1,15 @@
 import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
 
 import { deleteCache, seenKey } from '@/lib/cache'
-import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
+import {
+  peekCheckRuns as peekPullCheckRuns,
+  peekCheckRunsSync as peekPullCheckRunsSync,
+  peekCommitRuns,
+  peekCommitRunsSync,
+  readCheckRuns,
+  readCommitRuns,
+  type CheckRuns,
+} from '@/lib/checks'
 import { stackValue, type Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
@@ -9,6 +17,7 @@ import { readPostHtml } from '@/lib/posts'
 import type { CompareAddress, IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
+import { deleteWarm, openWarm, type WarmCache } from '@/lib/warm'
 import { noOne, type Item, type ListItem, type Me, type Repo, type StackPlace, type Workspace } from '@/types'
 
 import { now } from './clock'
@@ -25,6 +34,8 @@ export const me = shallowRef<Me>(noOne())
 export const status = shallowRef<SyncStatus>(reactive(idleStatus()))
 export const highlighted = shallowRef(new Set<string>())
 export const loaded = ref(false)
+/** True from opening a workspace through the end of its initial or running sync (eliminating startup lock gaps). */
+export const syncing = ref(false)
 
 /** Every account the open workspace's repositories belong to, with its avatar. */
 export const owners = computed(() => new Map([...repos.value.values()].map((repo) => [repo.owner, repo.ownerAvatar])))
@@ -139,7 +150,11 @@ export function gathered(size: () => number) {
 }
 
 let syncer: Syncer | null = null
+let warm: WarmCache | null = null
 let opening = 0
+
+/** Bumped each time the reader explicitly refreshes the workspace, so open panels revalidate too. */
+export const manualSyncTick = ref(0)
 
 /** The open workspace's GitHub client, from the moment it's chosen. */
 export const client = shallowRef<GitHub | null>(null)
@@ -198,18 +213,25 @@ async function open(ws: Workspace | null) {
   const ticket = ++opening
   syncer?.stop()
   syncer = null
+  warm?.close()
+  warm = null
   loaded.value = false
+  syncing.value = !!ws
   const store = session()
-  client.value = ws && createGitHub(ws.token)
-  backgroundClient.value = ws && createGitHub(ws.token)
+  if (ws) warm = openWarm(ws.id, ws.token)
+  const options = warm ? { warm } : undefined
+  client.value = ws && createGitHub(ws.token, options)
+  backgroundClient.value = ws && createGitHub(ws.token, options)
   if (!ws || !client.value) return
   // The sync asks through a client of its own, with its own requests at a time, so what the reader opens doesn't wait
   // behind a page of the closed history.
-  const next = await Syncer.open(ws, createGitHub(ws.token), store, status.value)
+  const next = await Syncer.open(ws, createGitHub(ws.token, options), store, status.value)
   if (ticket !== opening) return
   syncer = next
   loaded.value = true
-  void next.start()
+  void next.start().finally(() => {
+    if (syncer === next) syncing.value = false
+  })
 }
 
 watch(
@@ -221,24 +243,48 @@ watch(
 )
 
 export function syncNow(manual = false) {
-  return syncer ? syncer.sync(manual) : Promise.resolve()
+  if (manual) manualSyncTick.value++
+  const current = syncer
+  if (!current) return Promise.resolve()
+  syncing.value = true
+  return current.sync(manual).finally(() => {
+    if (syncer === current) syncing.value = false
+  })
 }
 
 /** A read with the open workspace's client, which fails, rather than throws, without one. */
 const asking = <T>(read: () => Promise<T>): Promise<T> => Promise.resolve().then(read)
 
+/** Synchronously checks L1 caches for an item's check runs so popovers open with zero skeleton flash. */
+export function peekCheckRunsSync(item: ListItem): { runs: CheckRuns; fresh: boolean } | null {
+  const gh = client.value
+  if (!gh) return null
+  if (item.kind !== 'branch') return peekPullCheckRunsSync(gh, item)
+  const repo = repos.value.get(item.repoId)
+  return repo ? peekCommitRunsSync(gh, repo.fullName, item.head, `${item.updatedAt} ${item.checks}`) : null
+}
+
+/** Checks L1 and IndexedDB for an item's check runs so popovers hydrate immediately across reloads. */
+export function peekCheckRuns(item: ListItem): Promise<{ runs: CheckRuns; fresh: boolean } | null> {
+  const gh = client.value
+  if (!gh) return Promise.resolve(null)
+  if (item.kind !== 'branch') return peekPullCheckRuns(gh, item)
+  const repo = repos.value.get(item.repoId)
+  return repo ? peekCommitRuns(gh, repo.fullName, item.head, `${item.updatedAt} ${item.checks}`) : Promise.resolve(null)
+}
+
 /** The checks on an open pull request's last commit, or on the commit a branch is at, read when asked for. */
-export const checkRuns = (item: ListItem): Promise<CheckRuns> =>
+export const checkRuns = (item: ListItem, force = false): Promise<CheckRuns> =>
   asking(() => {
-    if (item.kind !== 'branch') return readCheckRuns(gitHub(), item)
+    if (item.kind !== 'branch') return readCheckRuns(gitHub(), item, force)
     const repo = repos.value.get(item.repoId)
     if (!repo) throw new Error('No repository')
-    return readCommitRuns(gitHub(), repo.fullName, item.head)
+    return readCommitRuns(gitHub(), repo.fullName, item.head, `${item.updatedAt} ${item.checks}`, force)
   })
 
 /** An issue and its first comments, read from GitHub with the open workspace's token when it's opened. */
-export const issueThread = (issue: IssueRef, version?: string): Promise<Thread> =>
-  asking(() => readIssue(gitHub(), issue, version))
+export const issueThread = (issue: IssueRef, version?: string, force = false): Promise<Thread> =>
+  asking(() => readIssue(gitHub(), issue, version, force))
 
 export const moreComments = (thread: Thread): Promise<Thread> => asking(() => readMoreComments(gitHub(), thread))
 
@@ -249,7 +295,9 @@ export async function reloadWorkspace() {
   const ws = activeWorkspace.value
   if (!ws) return
   syncer?.stop()
-  await deleteCache(ws.id)
+  warm?.close()
+  warm = null
+  await Promise.all([deleteCache(ws.id), deleteWarm(ws.id)])
   // The reader may have opened another workspace meanwhile, which stays open.
   if (activeWorkspace.value?.id === ws.id) await open(ws)
 }
@@ -258,7 +306,9 @@ export async function deleteWorkspace() {
   const ws = activeWorkspace.value
   if (!ws) return
   syncer?.stop()
-  await deleteCache(ws.id)
+  warm?.close()
+  warm = null
+  await Promise.all([deleteCache(ws.id), deleteWarm(ws.id)])
   try {
     localStorage.removeItem(seenKey(ws.id))
   } catch {

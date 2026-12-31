@@ -15,6 +15,7 @@ import {
   type RawRepo,
   type RawRepoBasics,
 } from './queries'
+import { clientCache, warmOf } from './warm'
 
 interface Owner {
   login: string
@@ -143,12 +144,20 @@ const LEFT_OUT = new Set(['FORBIDDEN', 'NOT_FOUND'])
 const unread = (errors: QueryError[]) =>
   errors.some((error) => !(LEFT_OUT.has(error.type ?? '') && error.path?.includes('nodes')))
 
+// Resolved contributions per GitHub client, so toggling the picker in Setup doesn't re-run up to 21 GraphQL queries.
+const contributionsFor = new WeakMap<GitHub, Map<string, Discovery>>()
+
 /**
  * The repositories someone contributed to, that the token can read. GitHub lists the recent ones by kind of
  * contribution, 100 of each at most, and what they opened finds the older ones. A list GitHub doesn't give throws a
  * `query` error, to try again, rather than passing for an empty one. `signal` stops it between requests.
  */
 export async function contributionsOf(gh: GitHub, login: string, signal?: AbortSignal): Promise<Discovery> {
+  const cacheKey = login.toLowerCase()
+  const cached = contributionsFor.get(gh)?.get(cacheKey)
+  if (cached) return cached
+  const warm = warmOf(gh)
+  const gen = warm?.generation()
   const ask = async <T>(text: string, variables: Record<string, unknown>) => {
     signal?.throwIfAborted()
     const answer = await gh.request<T>(text, variables)
@@ -199,5 +208,11 @@ export async function contributionsOf(gh: GitHub, login: string, signal?: AbortS
   }
   for (const entry of found.values())
     entry.kinds.sort((a, b) => CONTRIBUTION_KINDS.indexOf(a) - CONTRIBUTION_KINDS.indexOf(b))
-  return { contributions: [...found.values()], reposCut: reposCut || countsCut.length > 0, countsCut }
+  const discovery: Discovery = {
+    contributions: [...found.values()],
+    reposCut: reposCut || countsCut.length > 0,
+    countsCut,
+  }
+  if (!warm || warm.generation() === gen) clientCache(contributionsFor, gh).set(cacheKey, discovery)
+  return discovery
 }

@@ -74,11 +74,12 @@ function pullWith(pages: number) {
   }
   const raw = rawPull({ timelineItems: timelinePage() })
   const gh = {
-    request: async () => ({ data: { repository: { pullRequest: raw } }, errors: [] }),
-    query: async (query: string) => {
-      if (!query.includes('timelineItems')) throw new Error(`unexpected: ${query}`)
-      timelineAsked++
-      return { node: { timelineItems: timelinePage() } }
+    request: async (query: string) => {
+      if (query.includes('node(id: $id)') && query.includes('timelineItems')) {
+        timelineAsked++
+        return { data: { node: { timelineItems: timelinePage() } }, errors: [] }
+      }
+      return { data: { repository: { pullRequest: raw } }, errors: [] }
     },
   } as unknown as GitHub
   return gh
@@ -134,22 +135,26 @@ function gitHubCommitting(
   const asked: { rest: string[]; ids: string[][]; pages: number } = { rest: [], ids: [], pages: 0 }
   const raw = rawPull({ commits: windowPage(listedFrom) })
   const gh = {
-    request: async () => ({ data: { repository: { pullRequest: raw } }, errors: [] }),
+    request: async (query: string, variables: Record<string, unknown> = {}) => {
+      if (query.includes('commits(first: 100, after: $after)')) {
+        asked.pages++
+        const from = Number((variables.after as string).slice(1))
+        // Its count, as the page asks for it.
+        const commits = {
+          ...windowPage(from, recounted),
+          totalCount: query.includes('totalCount') ? recounted : undefined,
+        }
+        return { data: { node: { headRefOid: pushed ? 'pushed' : 'head', commits } }, errors: [] }
+      }
+      return { data: { repository: { pullRequest: raw } }, errors: [] }
+    },
     query: async (query: string, variables: Record<string, unknown>) => {
       if (query.includes('nodes(ids:')) {
         const ids = variables.ids as string[]
         asked.ids.push(ids)
         return { nodes: ids.map((id) => (id === `N_${lost}` ? null : pullCommit(Number(id.slice(3))))) }
       }
-      if (!query.includes('commits(first: 100, after: $after)')) throw new Error(`unexpected: ${query}`)
-      asked.pages++
-      const from = Number((variables.after as string).slice(1))
-      // Its count, as the page asks for it.
-      const commits = {
-        ...windowPage(from, recounted),
-        totalCount: query.includes('totalCount') ? recounted : undefined,
-      }
-      return { node: { headRefOid: pushed ? 'pushed' : 'head', commits } }
+      throw new Error(`unexpected: ${query}`)
     },
     rest: async (path: string) => {
       asked.rest.push(path)
@@ -314,9 +319,9 @@ function filesIn(pages: number, pushedAfter = pages) {
     const head = asked < pushedAfter ? 'h1' : 'h2'
     asked++
     const nodes = Array.from({ length: 100 }, (_, n) => ({ path: `f${asked}-${n}`, viewerViewedState: 'VIEWED' }))
-    return { node: { headRefOid: head, files: pageOf(nodes, asked < pages) } }
+    return { data: { node: { headRefOid: head, files: pageOf(nodes, asked < pages) } }, errors: [] }
   }
-  return { query: async () => page() } as unknown as GitHub
+  return { request: async () => page() } as unknown as GitHub
 }
 
 describe("reading a pull request's files alone", () => {
@@ -339,8 +344,8 @@ describe("reading a pull request's files alone", () => {
     const types = ['RENAMED', 'COPIED', 'MODIFIED', 'ADDED', 'DELETED', 'CHANGED']
     const nodes = types.map((changeType) => ({ path: changeType, viewerViewedState: 'UNVIEWED', changeType }))
     const asked: string[] = []
-    const answer = { node: { headRefOid: 'h1', files: pageOf(nodes, false) } }
-    const gh = { query: async (query: string) => (asked.push(query), answer) } as unknown as GitHub
+    const answer = { data: { node: { headRefOid: 'h1', files: pageOf(nodes, false) } }, errors: [] }
+    const gh = { request: async (query: string) => (asked.push(query), answer) } as unknown as GitHub
     const { files } = await readFileSummaries(gh, 'P1', 'h1')
     expect(files.filter((file) => file.renamed).map((file) => file.path)).toEqual(['RENAMED', 'COPIED'])
     expect(asked[0]).toContain('nodes { path viewerViewedState changeType }')

@@ -1,6 +1,15 @@
 // What a changed file that isn't text shows in place of its diff: an image, or a video once asked for, read from
 // GitHub by its blob. And the images a Markdown file shows from its repository.
 import type { GitHub } from './github'
+import { isImmutableOid, warmOf } from './warm'
+
+// Images up to this size are kept in the warm cache across reloads; larger ones and videos stream directly.
+const MAX_CACHED_IMAGE = 2 * 1024 * 1024
+
+interface StoredMedia {
+  bytes: Uint8Array
+  type: string
+}
 
 // The image types every browser Zimam runs in draws, by extension. An SVG is text, and shows as text till asked.
 const IMAGES: Record<string, string> = {
@@ -55,11 +64,27 @@ export function mediaOf(path: string): { kind: Picture['kind']; type: string } |
 
 /**
  * A blob's bytes, as a file of `type`: GitHub gives them untyped, and a browser draws an SVG only when it's told it is
- * one.
+ * one. Immutable images up to 2 MB are kept warm across reloads; videos never are.
  */
 export async function readBlob(gh: GitHub, repo: string, oid: string, type: string): Promise<Blob> {
-  const bytes = await gh.raw(`/repos/${repo}/git/blobs/${oid}`)
-  return new Blob([bytes], { type })
+  const warm = warmOf(gh)
+  const cacheable = !!warm && type.startsWith('image/') && isImmutableOid(oid)
+  const key = `media:${repo.toLowerCase()}:blob:${oid}:${type}`
+  if (cacheable) {
+    const cached = await warm.get<StoredMedia>('git', key)
+    if (cached) return new Blob([cached.bytes as BlobPart], { type: cached.type })
+  }
+  const load = async () => {
+    const gen = warm?.generation()
+    const bytes = await gh.raw(`/repos/${repo}/git/blobs/${oid}`)
+    const blob = new Blob([bytes], { type })
+    if (cacheable && blob.size <= MAX_CACHED_IMAGE) {
+      const data = new Uint8Array(await blob.arrayBuffer())
+      void warm.set('git', key, { bytes: data, type } satisfies StoredMedia, data.byteLength + 64, gen)
+    }
+    return blob
+  }
+  return cacheable ? warm.dedupe(key, load) : load()
 }
 
 /**
@@ -70,8 +95,24 @@ export async function readFileAt(gh: GitHub, repo: string, commit: string, path:
   const parts = path.split('/')
   if (!/^[0-9a-f]{40,64}$/.test(commit) || parts.some((part) => !part || part === '.' || part === '..'))
     throw new Error('No such file in the repository')
-  const bytes = await gh.raw(`/repos/${repo}/contents/${parts.map(encodeURIComponent).join('/')}?ref=${commit}`)
-  return new Blob([bytes], { type })
+  const warm = warmOf(gh)
+  const cacheable = !!warm && type.startsWith('image/')
+  const key = `media:${repo.toLowerCase()}:at:${commit}:${path}:${type}`
+  if (cacheable) {
+    const cached = await warm.get<StoredMedia>('git', key)
+    if (cached) return new Blob([cached.bytes as BlobPart], { type: cached.type })
+  }
+  const load = async () => {
+    const gen = warm?.generation()
+    const bytes = await gh.raw(`/repos/${repo}/contents/${parts.map(encodeURIComponent).join('/')}?ref=${commit}`)
+    const blob = new Blob([bytes], { type })
+    if (cacheable && blob.size <= MAX_CACHED_IMAGE) {
+      const data = new Uint8Array(await blob.arrayBuffer())
+      void warm.set('git', key, { bytes: data, type } satisfies StoredMedia, data.byteLength + 64, gen)
+    }
+    return blob
+  }
+  return cacheable ? warm.dedupe(key, load) : load()
 }
 
 /** Where the page shows a file's bytes from, and how to let them go once it doesn't. */

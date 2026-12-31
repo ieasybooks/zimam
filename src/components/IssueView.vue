@@ -12,12 +12,24 @@ import { ISSUE_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import PostBlock from '@/components/PostBlock.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
-import { IssueMissing, nextPage, type Thread } from '@/lib/issue'
+import { isDefinitiveRefusal, NotFoundError } from '@/lib/github'
+import { IssueMissing, nextPage, peekIssue, peekIssueSync, type Thread } from '@/lib/issue'
 import type { Post } from '@/lib/posts'
 import { stateOf } from '@/lib/queries'
 import { issueUrl, refKey, sameRef, type IssueRef } from '@/lib/refs'
+import { warmOf } from '@/lib/warm'
 import { formatNumber } from '@/locale'
-import { displayRepo, issueRef, issueThread, items, loaded, moreComments, status } from '@/stores/data'
+import {
+  client,
+  displayRepo,
+  issueRef,
+  issueThread,
+  items,
+  loaded,
+  manualSyncTick,
+  moreComments,
+  status,
+} from '@/stores/data'
 import { postShown } from '@/stores/settings'
 import { closeIssue, neighborsIn, openIssue, showIssue } from '@/stores/view'
 
@@ -70,84 +82,142 @@ let loadingMoreNow: Promise<void> | null = null
 // What had the focus when the issue was opened from outside the panel. The title takes the focus over once the issue
 // loads, unless the focus has moved on since.
 let focusFrom: Element | null = null
-// Whether a refresh couldn't read the version the list has: what's shown is older, until a later sync reads it again.
-let behind = false
+// Whether a refresh couldn't read the latest version from GitHub: what's shown is older, until a retry or sync succeeds.
+const behind = ref(false)
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function load(refresh: boolean, settle = 0) {
+async function focusTitle() {
+  const from = focusFrom
+  focusFrom = null
+  if (from && (document.activeElement === from || document.activeElement === document.body)) {
+    await nextTick()
+    heading.value?.focus({ preventScroll: true })
+  }
+}
+
+async function load(refresh: boolean, settle = 0, force = false) {
   const issue = props.issue
   const mine = ++ticket
-  behind = false
+  behind.value = false
+  let hasWarm = refresh && thread.value !== null
   if (!refresh) {
     clearTimeout(staleTimer)
-    stale.value = thread.value !== null
-    if (stale.value) staleTimer = window.setTimeout(() => fresh(null), STALE_MS)
     problem.value = null
     moreTicket++
     loadingMore.value = false
     loadingMoreNow = null
     moreFailed.value = false
+    const gh = client.value
+    const syncHit = gh ? peekIssueSync(gh, issue) : null
+    if (syncHit) {
+      fresh(syncHit.thread)
+      hasWarm = true
+      void focusTitle()
+      if (!force && syncHit.fresh && version.value !== '' && syncHit.version === version.value) return
+    } else if (gh && warmOf(gh)) {
+      stale.value = thread.value !== null
+      if (stale.value) staleTimer = window.setTimeout(() => fresh(null), STALE_MS)
+      const stored = await peekIssue(gh, issue)
+      if (mine !== ticket) return
+      if (stored) {
+        fresh(stored.thread)
+        hasWarm = true
+        void focusTitle()
+        if (!force && stored.fresh && version.value !== '' && stored.version === version.value) return
+      }
+    } else {
+      stale.value = thread.value !== null
+      if (stale.value) staleTimer = window.setTimeout(() => fresh(null), STALE_MS)
+    }
   }
   if (!loaded.value) return
-  // Going through issues with ↑ and ↓ reads only the one stopped at.
+  // Going through issues with ↑ and ↓ shows cached ones synchronously above, while still settling before hitting
+  // GitHub so rapid stepping sends a single revalidation request for the issue stopped on.
   if (settle) {
     await wait(settle)
     if (mine !== ticket) return
   }
   try {
-    let answer = await issueThread(issue, version.value)
+    let answer = await issueThread(issue, version.value, force)
     // A newer version is read with as many comments as are shown when it's ready, and what's shown stays until then.
     // Show more, should it be loading, finishes first, so the comments it brings are counted too.
     for (;;) {
-      if (refresh && loadingMoreNow) await loadingMoreNow
+      if (hasWarm && loadingMoreNow) await loadingMoreNow
       if (mine !== ticket) return
-      const shown = refresh && thread.value ? thread.value.comments.length : 0
+      const shown = hasWarm && thread.value ? thread.value.comments.length : 0
       if (!answer.after || answer.comments.length >= shown) break
       answer = await moreComments(answer)
     }
     fresh(answer)
     problem.value = null
-    const from = focusFrom
-    focusFrom = null
-    if (from && (document.activeElement === from || document.activeElement === document.body)) {
-      await nextTick()
-      heading.value?.focus({ preventScroll: true })
-    }
+    await focusTitle()
   } catch (error) {
     if (mine !== ticket) return
     focusFrom = null
-    if (refresh && thread.value) {
-      behind = true
+    const definitive = error instanceof IssueMissing || isDefinitiveRefusal(error)
+    if (hasWarm && thread.value && !definitive) {
+      behind.value = true
       return
     }
     fresh(null)
-    problem.value = error instanceof IssueMissing ? 'missing' : 'failed'
+    problem.value = error instanceof IssueMissing || error instanceof NotFoundError ? 'missing' : 'failed'
   }
 }
 
 const key = computed(() => refKey(props.issue))
 
+let stopRemoveWatch: (() => void) | null = null
 watch(
-  [key, version, loaded],
-  ([issue], previousValues) => {
+  client,
+  (gh) => {
+    stopRemoveWatch?.()
+    stopRemoveWatch =
+      (gh &&
+        warmOf(gh)?.onRemove((kind, name, fromPeer) => {
+          if (!fromPeer || kind !== 'view' || name !== `issue:${key.value}`) return
+          ticket++
+          moreTicket++
+          fresh(null)
+          behind.value = false
+          problem.value = 'failed'
+        })) ??
+      null
+  },
+  { immediate: true },
+)
+
+watch(
+  [key, version, loaded, client],
+  ([issue, , , clientNow], previousValues) => {
     const before = previousValues?.[0]
-    const another = issue !== before
+    const clientBefore = previousValues?.[3]
+    const clientChanged = clientBefore !== undefined && clientNow !== clientBefore
+    const another = issue !== before || clientChanged
+    if (clientChanged) {
+      fresh(null)
+      problem.value = null
+      behind.value = false
+    }
     if (another) {
       const from = props.opener ?? null
       focusFrom = props.docked && !root.value?.contains(from) ? from : null
       scroller.value?.scrollTo({ top: 0 })
     }
-    void load(!another && thread.value !== null, another && before ? 150 : 0)
+    void load(!another && thread.value !== null, !clientChanged && issue !== before && before ? 150 : 0)
   },
   { immediate: true },
 )
 watch(
   () => status.value.syncedAt,
   () => {
-    if (behind) void load(true)
+    if (behind.value) void load(true)
   },
 )
+// Explicit manual refresh revalidates the open issue too, even when its list timestamp didn't change.
+watch(manualSyncTick, () => {
+  if (thread.value) void load(true, 0, true)
+})
 
 function showMore() {
   const current = thread.value
@@ -160,8 +230,17 @@ function showMore() {
       (answer) => {
         if (mine === moreTicket && thread.value === current) thread.value = answer
       },
-      () => {
-        if (mine === moreTicket) moreFailed.value = true
+      (error) => {
+        if (mine !== moreTicket) return
+        const definitive = error instanceof IssueMissing || isDefinitiveRefusal(error)
+        if (definitive && thread.value === current) {
+          // Cancel any overlapping refresh so an earlier successful response cannot restore a refused issue.
+          ticket++
+          fresh(null)
+          problem.value = error instanceof IssueMissing || error instanceof NotFoundError ? 'missing' : 'failed'
+        } else {
+          moreFailed.value = true
+        }
       },
     )
     .finally(() => {
@@ -182,6 +261,8 @@ function onKey(event: KeyboardEvent) {
 document.addEventListener('keydown', onKey)
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey)
+  stopRemoveWatch?.()
+  stopRemoveWatch = null
   // What's still to load is for a panel no longer there.
   ticket++
   clearTimeout(staleTimer)
@@ -268,6 +349,15 @@ const url = computed(() => thread.value?.url ?? issueUrl(props.issue))
         />
       </UTooltip>
     </header>
+
+    <div
+      v-if="behind && thread && !problem"
+      role="status"
+      class="flex shrink-0 items-center justify-between gap-3 border-b border-warning/30 bg-warning/10 px-4 py-1.5 text-xs text-toned"
+    >
+      <span>{{ t('pull.refreshFailed') }}</span>
+      <UButton color="neutral" variant="outline" size="xs" :label="t('sync.retry')" @click="load(true, 0, true)" />
+    </div>
 
     <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto">
       <div v-if="problem" class="flex flex-col items-center gap-4 px-6 py-24 text-center">

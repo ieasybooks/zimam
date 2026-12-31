@@ -11,8 +11,9 @@ import CompareView from '@/components/pull/CompareView.vue'
 import PullHeader from '@/components/pull/PullHeader.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
 import { formatNumber } from '@/locale'
+import { loadBranches } from '@/stores/compare'
 import { syncNow } from '@/stores/data'
-import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
+import { problem, pull, refreshFailed, refreshPull, reloadPull } from '@/stores/pull'
 import { openLayer, readLayersAgain } from '@/stores/stack'
 import { openSettings } from '@/stores/ui'
 import {
@@ -36,7 +37,8 @@ useKeys({
   // Checking GitHub for changes here checks the pull request too, and its stack's other layers.
   refresh: () => {
     void syncNow(true)
-    readLayersAgain(refreshPull())
+    if (openCompare.value) void loadBranches()
+    readLayersAgain(refreshPull(true))
   },
 })
 // When the pull request can't be read, what says so is the page's main part, as the diff is otherwise.
@@ -129,6 +131,15 @@ const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
         />
       </UTooltip>
     </header>
+
+    <div
+      v-if="refreshFailed && !problem"
+      role="status"
+      class="flex shrink-0 items-center justify-between gap-3 border-b border-warning/30 bg-warning/10 px-4 py-1.5 text-xs text-toned"
+    >
+      <span>{{ t('pull.refreshFailed') }}</span>
+      <UButton color="neutral" variant="outline" size="xs" :label="t('sync.retry')" @click="refreshPull(true)" />
+    </div>
 
     <CompareView v-if="openCompare" />
     <div

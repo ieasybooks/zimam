@@ -34,10 +34,11 @@ const answers = vi.hoisted(
 )
 // The sync's status, whose time of the last sync changes with each one.
 const sync = vi.hoisted(() => ({ status: null as unknown as import('vue').ShallowRef<{ syncedAt: number | null }> }))
-vi.mock('@/stores/data', async () => {
+vi.mock('@/stores/data', async (original) => {
   const vue = await import('vue')
   sync.status = vue.shallowRef(vue.reactive({ syncedAt: null as number | null }))
   return {
+    ...(await original<typeof import('@/stores/data')>()),
     status: sync.status,
     checkRuns: (item: { checks: string | null }) =>
       new Promise((resolve, reject) =>

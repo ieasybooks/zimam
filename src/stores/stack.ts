@@ -7,6 +7,7 @@ import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
 import { sameRef, subjectKey, type IssueRef, type Place } from '@/lib/refs'
 import { baseLayer, isOpen, type Layer } from '@/lib/stack'
 import { BASE, readTicked, ticksUnder, type Reading } from '@/lib/ticks'
+import { isImmutableOid, warmOf } from '@/lib/warm'
 
 import { client } from './data'
 import {
@@ -150,9 +151,37 @@ const versionsAsked = new Set<string>()
 const lastShown = new Map<string, Progress | null>()
 // The files only their texts mark as generated, by the head of the layer they're in, once it opened.
 const generatedAt = shallowReactive(new Map<string, ReadonlySet<string>>())
+interface StoredLayerFiles {
+  files: ChangedFileSummary[]
+  whole: boolean
+  attributes: string | null
+  oldPaths: [string, string][]
+}
+
+function saveLayerFiles(gh: GitHub, key: string, read: LayerFiles, expectedGen?: number) {
+  void warmOf(gh)?.set(
+    'view',
+    `stackLayer:${key}`,
+    {
+      files: read.files,
+      whole: read.whole,
+      attributes: read.attributes,
+      oldPaths: [...read.oldPaths],
+    } satisfies StoredLayerFiles,
+    undefined,
+    expectedGen,
+  )
+}
+
 // A layer opened again starts with none of its texts read: at one head, what they mark only grows.
 watch(generatedByText, (found) => {
-  if (found) generatedAt.set(found.head, new Set([...(generatedAt.get(found.head) ?? []), ...found.paths]))
+  if (!found) return
+  const merged = new Set([...(generatedAt.get(found.head) ?? []), ...found.paths])
+  generatedAt.set(found.head, merged)
+  const repo = pull.value?.ref.repo
+  const gh = client.value
+  if (repo && gh && isImmutableOid(found.head) && merged.size)
+    void warmOf(gh)?.set('git', `gen:${repo.toLowerCase()}:${found.head}`, [...merged])
 })
 
 // A layer's own page brings its GitHub ticks as they are now, newer than any read of them still on its way, whose
@@ -162,18 +191,35 @@ watch(pull, (shown) => {
   const key = filesKey(shown)
   const read = layerFiles.get(key)
   filesReads.delete(key)
-  if (read && read !== 'failed') layerFiles.set(key, { ...read, files: shown.files })
-  else filesAsked.delete(key)
+  if (read && read !== 'failed') {
+    const updated = { ...read, files: shown.files }
+    layerFiles.set(key, updated)
+    if (client.value) saveLayerFiles(client.value, key, updated)
+  } else filesAsked.delete(key)
 })
 
-// What one token sees, GitHub's ticks above all, isn't another's.
-watch(client, () => {
+// What one token sees, GitHub's ticks above all, isn't another's. Clear derived layer caches on client switch or
+// cross-tab workspace reset too.
+let stopClearWatch: (() => void) | null = null
+function resetStackState() {
   lastShown.clear()
   layerFiles.clear()
   filesAsked.clear()
+  filesReads.clear()
   versions.clear()
   versionsAsked.clear()
-})
+  generatedAt.clear()
+}
+watch(
+  client,
+  (gh) => {
+    stopClearWatch?.()
+    stopClearWatch = null
+    resetStackState()
+    if (gh) stopClearWatch = warmOf(gh)?.onClear(resetStackState) ?? null
+  },
+  { immediate: true },
+)
 
 /** Whether the stack is on screen, as its part says: only then are its other layers read. */
 export const stackOnScreen = ref(false)
@@ -193,7 +239,42 @@ function readLayers() {
   )
   if (!gh || !layers.length) return
   for (const layer of layers) filesAsked.add(filesKey(layer))
+  const warm = warmOf(gh)
+  if (warm) void hydrateLayers(gh, layers)
   void readFilesOf(gh, layers)
+}
+
+/** Shows persisted stack progress at once on reload while `readFilesOf` revalidates GitHub's viewed ticks. */
+async function hydrateLayers(gh: GitHub, layers: Layer[]) {
+  const warm = warmOf(gh)
+  if (!warm || !layers.length) return
+  const warmGen = warm.generation()
+  const repo = layers[0].ref.repo.toLowerCase()
+  const [storedLayers, storedGen] = await Promise.all([
+    warm.getMany<StoredLayerFiles>(
+      'view',
+      layers.map((layer) => `stackLayer:${filesKey(layer)}`),
+    ),
+    warm.getMany<string[]>(
+      'git',
+      layers.filter((layer) => isImmutableOid(layer.headOid)).map((layer) => `gen:${repo}:${layer.headOid}`),
+    ),
+  ])
+  if (client.value !== gh || warm.generation() !== warmGen) return
+  for (const layer of layers) {
+    const gen = storedGen.get(`gen:${repo}:${layer.headOid}`)
+    if (gen?.length) generatedAt.set(layer.headOid, new Set([...(generatedAt.get(layer.headOid) ?? []), ...gen]))
+    const key = filesKey(layer)
+    if (layerFiles.has(key)) continue
+    const stored = storedLayers.get(`stackLayer:${key}`)
+    if (stored)
+      layerFiles.set(key, {
+        files: stored.files,
+        whole: stored.whole,
+        attributes: stored.attributes,
+        oldPaths: new Map(stored.oldPaths),
+      })
+  }
 }
 
 /**
@@ -219,6 +300,8 @@ function readFailedAgain() {
 }
 
 async function readFilesOf(gh: GitHub, layers: Layer[]) {
+  const warm = warmOf(gh)
+  const gen = warm?.generation()
   const repo = layers[0].ref.repo
   // A .gitattributes GitHub couldn't give fails its layer's read: without it, generated files would count.
   const attributes = readTexts(
@@ -233,8 +316,8 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       const key = filesKey(layer)
       const asked = {}
       filesReads.set(key, asked)
-      // A read asked for since, or another workspace's token, makes this one's answer old.
-      const current = () => client.value === gh && filesReads.get(key) === asked
+      // A read asked for since, another workspace's token, or a cross-tab reset makes this answer old.
+      const current = () => client.value === gh && filesReads.get(key) === asked && (!warm || warm.generation() === gen)
       let read: LayerFiles | 'failed'
       try {
         const { files, whole } = await readFileSummaries(gh, layer.id, layer.headOid)
@@ -248,7 +331,10 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       } catch {
         read = 'failed'
       }
-      if (current()) layerFiles.set(key, read)
+      if (current()) {
+        layerFiles.set(key, read)
+        if (read !== 'failed') saveLayerFiles(gh, key, read, gen)
+      }
     }),
   )
 }

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CheckRow from '@/components/CheckRow.vue'
 import { runsSummary } from '@/components/checks'
 import { opensHere } from '@/components/keys'
 import type { CheckRuns } from '@/lib/checks'
+import { isDefinitiveRefusal } from '@/lib/github'
+import { warmOf } from '@/lib/warm'
 import { formatNumber } from '@/locale'
-import { checkRuns, status } from '@/stores/data'
+import { checkRuns, client, manualSyncTick, peekCheckRuns, peekCheckRunsSync, repos, status } from '@/stores/data'
 import { itemPlace, placeLink, showPlace } from '@/stores/view'
 import type { ListItem } from '@/types'
 
@@ -26,29 +28,85 @@ const behind = ref(false)
 const FRESH = 30_000
 let reads = 0
 let readAt = 0
+let stopRemoveWatch: (() => void) | null = null
 watch(
-  [() => props.item.id, () => props.item.updatedAt, () => props.item.checks, () => status.value.syncedAt],
-  ([id, updatedAt, checks], before) => {
-    const [idBefore, updatedBefore, checksBefore] = before ?? []
-    const synced = id === idBefore && updatedAt === updatedBefore && checks === checksBefore
+  client,
+  (gh) => {
+    stopRemoveWatch?.()
+    stopRemoveWatch =
+      (gh &&
+        warmOf(gh)?.onRemove((kind, name, fromPeer) => {
+          if (!fromPeer || kind !== 'view') return
+          const expected =
+            props.item.kind === 'branch'
+              ? (() => {
+                  const fullName = repos.value.get(props.item.repoId)?.fullName
+                  return fullName ? `commitChecks:${fullName.toLowerCase()}@${props.item.head}` : null
+                })()
+              : `checks:${props.item.id}`
+          if (!expected || name !== expected) return
+          reads++
+          answer.value = null
+          behind.value = false
+          failed.value = true
+          readAt = 0
+        })) ??
+      null
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  stopRemoveWatch?.()
+  stopRemoveWatch = null
+})
+watch(
+  [
+    () => props.item.id,
+    () => (props.item.kind === 'branch' ? props.item.head : ''),
+    () => props.item.updatedAt,
+    () => props.item.checks,
+    () => status.value.syncedAt,
+    manualSyncTick,
+  ],
+  ([id, head, updatedAt, checks, , manual], before) => {
+    const [idBefore, headBefore, updatedBefore, checksBefore, , manualBefore] = before ?? []
+    const headChanged = headBefore !== undefined && head !== headBefore
+    const forced = manualBefore !== undefined && manual !== manualBefore
+    const synced = !forced && !headChanged && id === idBefore && updatedAt === updatedBefore && checks === checksBefore
     if (synced && Date.now() - readAt < FRESH) return
     readAt = Date.now()
     const read = ++reads
-    if (before && id !== idBefore) {
-      answer.value = null
+    let answered = false
+    if (idBefore === undefined || id !== idBefore || headChanged) {
       behind.value = false
+      const syncHit = peekCheckRunsSync(props.item)
+      answer.value = syncHit ? syncHit.runs : null
+      if (!syncHit) {
+        void peekCheckRuns(props.item).then((stored) => {
+          if (read === reads && !answered && stored) answer.value = stored.runs
+        })
+      }
     }
     failed.value = false
-    checkRuns(props.item).then(
+    checkRuns(props.item, forced).then(
       (runs) => {
         if (read !== reads) return
+        answered = true
         answer.value = runs
         behind.value = false
       },
-      () => {
+      (error) => {
         if (read !== reads) return
-        if (answer.value) behind.value = true
-        else failed.value = true
+        answered = true
+        if (isDefinitiveRefusal(error)) {
+          answer.value = null
+          behind.value = false
+          failed.value = true
+        } else if (answer.value) {
+          behind.value = true
+        } else {
+          failed.value = true
+        }
         // So the sync's end asks again.
         readAt = 0
       },
