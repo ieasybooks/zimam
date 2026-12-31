@@ -71,7 +71,7 @@ import {
   type FileTicks,
   type Reading,
 } from '@/lib/ticks'
-import { clientCache, monotonicNow, warmOf } from '@/lib/warm'
+import { clientCache, isImmutableOid, monotonicNow, warmOf } from '@/lib/warm'
 import { AREAS, type Area, type Checks, type FileMode, type FileOrder, type Item } from '@/types'
 
 import { branchOpened } from './branches'
@@ -518,6 +518,7 @@ async function hydrateFromWarm(s: Session, snap: PullSnapshot, expectedGen: numb
       s.attributes = cached.attributes
       s.changes.set(ALL, cached.changes)
       s.reads.set(ALL, Promise.resolve(cached.changes))
+      recordRangeVersions(s, cached.changes, read.headOid)
       const byPath = generatedIn(s.ref.repo, cached.attributes)
       const blobs = new Map<string, string>()
       const textExprs: string[] = []
@@ -800,6 +801,7 @@ function recordVisit(s: Session, subject: Subject) {
  * a rewritten pull request carries (see carriedTicks), and what the last visit saw, if a push rewrote it since.
  */
 function changesRead(s: Session, found: Changes, head: string) {
+  recordRangeVersions(s, found, head)
   readVisitPatches(s, found, head)
   const seen = seenAll[s.key]
   if (!seen) return
@@ -1162,9 +1164,32 @@ function markGenerated(s: Session, at: string) {
 }
 
 /**
- * What each commit on screen changed and its files' first versions, for the commits list's ticks: once a head, a commit
- * at a time, then the versions without their texts. Commits GitHub listed only some files of never read viewed whole.
- * Stops once another pull request opens, another head comes, or other commits come on screen.
+ * Records known Git blob OIDs from a fetched diff range (`head:path` and, for added/removed files, `mergeBase:path`)
+ * into `s.versions`, so later commits touching the same files skip redundant GraphQL `readVersions` lookups.
+ */
+function recordRangeVersions(s: Session, found: Changes, head: string) {
+  if (!isImmutableOid(head)) return
+  const baseImmutable = isImmutableOid(found.mergeBase)
+  for (const file of found.files) {
+    if (!isImmutableOid(file.blob)) continue
+    if (file.status === 'removed') {
+      if (baseImmutable) s.versions.set(blobAt(found.mergeBase, file.oldPath ?? file.path), file.blob)
+      s.versions.set(blobAt(head, file.path), NO_FILE)
+    } else {
+      s.versions.set(blobAt(head, file.path), file.blob)
+      if (file.status === 'added' && baseImmutable) s.versions.set(blobAt(found.mergeBase, file.path), NO_FILE)
+    }
+  }
+}
+
+// Match GitHub client's 4-slot lane so visible commits load concurrently after a rebase without queuing past scroll-away
+// or starving user-initiated `.first()` reads.
+const COMMIT_CONCURRENCY = 4
+
+/**
+ * What each commit on screen changed and its files' first versions, for the commits list's ticks: bounded concurrent
+ * commit reads, then one batched version lookup without their texts. Commits GitHub listed only some files of never
+ * read viewed whole. Stops once another pull request opens, another head comes, or other commits come on screen.
  */
 async function readCommits(s: Session, subject: Subject) {
   const sight = commitsInSight.value
@@ -1172,19 +1197,38 @@ async function readCommits(s: Session, subject: Subject) {
   const asked = sight ? `${subject.headOid} ${runs.map((run) => run.head).join(' ')}` : subject.headOid
   if (s.commitsReadAt === asked) return
   s.commitsReadAt = asked
-  const current = () => session.value === s && s.commitsReadAt === asked
+  const warm = warmOf(s.gh)
+  const gen = warm?.generation()
+  const current = () =>
+    session.value === s && !s.purged && s.commitsReadAt === asked && (!warm || warm.generation() === gen)
   let failed = false
-  const firsts: string[] = []
-  const coming = (at: string) => s.asked.has(at) && !s.texts.has(at)
-  for (const run of runs) {
-    if (!current()) return
-    const found = await runChanges(s, run)
-    failed ||= !found
-    if (found) firsts.push(...firstsOf(s, found, run.head).filter((at) => !coming(at)))
+  const succeeded: { run: Scope; found: Changes }[] = []
+  let next = 0
+  async function worker() {
+    while (current() && next < runs.length) {
+      const run = runs[next++]
+      const found = await runChanges(s, run)
+      if (s.purged || (warm && warm.generation() !== gen)) return
+      if (!found) {
+        failed = true
+        continue
+      }
+      recordRangeVersions(s, found, run.head)
+      succeeded.push({ run, found })
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(COMMIT_CONCURRENCY, runs.length) }, worker))
   if (!current()) return
-  const versions = await readFirsts(s, firsts)
-  if (current() && (failed || firsts.some((at) => !versions.has(at)))) s.commitsReadAt = null
+  const coming = (at: string) => s.asked.has(at) && !s.texts.has(at)
+  const firsts = new Set<string>()
+  for (const { run, found } of succeeded) {
+    for (const at of firstsOf(s, found, run.head)) {
+      if (!coming(at)) firsts.add(at)
+    }
+  }
+  const wanted = [...firsts]
+  const versions = await readFirsts(s, wanted)
+  if (current() && (failed || wanted.some((at) => !versions.has(at)))) s.commitsReadAt = null
 }
 
 /** The first versions of a run's files that aren't known: none for a run GitHub listed only some files of. */
@@ -2030,6 +2074,7 @@ export async function commitTick(oid: string, apply = (change: () => void): unkn
     const found = await runChanges(s, run, gh)
     if (session.value !== s) return true
     if (!found || found.capped) return false
+    recordRangeVersions(s, found, run.head)
     const wanted = firstsOf(s, found, run.head)
     const versions = await readFirsts(s, wanted, gh)
     if (session.value !== s) return true

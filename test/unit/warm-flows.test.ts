@@ -21,6 +21,9 @@ import { backgroundClient, client, items, loaded, manualSyncTick, me, repos, sta
 import {
   areasState,
   bytesAt,
+  commitsInSight,
+  commitsOnScreen,
+  commitTick,
   comparison,
   contentOf,
   drawnOf,
@@ -33,6 +36,8 @@ import {
   refreshPull,
   runs,
   runsState,
+  setViewed,
+  viewedWhole,
 } from '@/stores/pull'
 import { progress, stackOnScreen } from '@/stores/stack'
 import { openCompare, openIssue, openPull, pullScope } from '@/stores/view'
@@ -69,6 +74,70 @@ const OID_H1 = 'b'.repeat(40)
 const OID_H2 = 'c'.repeat(40)
 const BLOB_1 = '1'.repeat(40)
 const BLOB_2 = '2'.repeat(40)
+
+const hex40 = (tag: string, n: number) => `${tag}${n.toString(16).padStart(4, '0')}`.padEnd(40, '0').slice(0, 40)
+
+const makeCommitList = (oids: string[], baseOid: string) =>
+  oids.map((oid, idx) => ({
+    commit: {
+      oid,
+      abbreviatedOid: oid.slice(0, 7),
+      messageHeadline: `commit ${idx + 1}`,
+      messageBody: '',
+      committedDate: `2026-12-01T10:${String(idx).padStart(2, '0')}:00Z`,
+      author: { name: 'Ali', avatarUrl: '', user: { login: 'ali' } },
+      statusCheckRollup: { state: 'SUCCESS' },
+      parents: { nodes: [{ oid: idx === 0 ? baseOid : oids[idx - 1] }] },
+    },
+  }))
+
+const makeRebasedPr = (num: number, oids: string[], baseOid: string) => ({
+  id: `PR_REB_${num}`,
+  number: num,
+  title: `Rebased PR #${num}`,
+  url: `https://github.com/acme/web/pull/${num}`,
+  state: 'OPEN',
+  isDraft: false,
+  bodyHTML: '',
+  author: { login: 'ali', avatarUrl: '' },
+  authorAssociation: 'MEMBER',
+  createdAt: '2026-12-01T09:00:00Z',
+  updatedAt: '2026-12-01T10:30:00Z',
+  baseRefName: 'main',
+  headRefName: `reb-${num}`,
+  baseRefOid: baseOid,
+  headRefOid: oids.at(-1)!,
+  headRepositoryOwner: { login: 'acme' },
+  isCrossRepository: false,
+  additions: 20,
+  deletions: 5,
+  changedFiles: 4,
+  reviewDecision: null,
+  mergeable: 'MERGEABLE',
+  mergeStateStatus: 'CLEAN',
+  labels: { nodes: [] },
+  assignees: { nodes: [] },
+  reviewRequests: { nodes: [] },
+  latestOpinionatedReviews: { nodes: [] },
+  headCommit: { nodes: [{ commit: { oid: oids.at(-1)!, statusCheckRollup: { state: 'SUCCESS' } } }] },
+  commits: {
+    totalCount: oids.length,
+    pageInfo: { hasNextPage: false, endCursor: null },
+    nodes: makeCommitList(oids, baseOid),
+  },
+  files: {
+    pageInfo: { hasNextPage: false, endCursor: null },
+    nodes: [
+      ...Array.from({ length: oids.length }, (_, i) => ({ path: `file-${i}.ts`, viewerViewedState: 'VIEWED' })),
+      { path: 'shared.ts', viewerViewedState: 'VIEWED' },
+      { path: 'gone.ts', viewerViewedState: 'VIEWED' },
+      { path: 'late.ts', viewerViewedState: 'VIEWED' },
+    ],
+  },
+  timelineItems: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+  reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+  stack: null,
+})
 
 let seq = 0
 const wsId = (label: string) => `flow-${label}-${++seq}`
@@ -5099,4 +5168,489 @@ describe('Round-3 review hardening regressions', () => {
     w3.close()
     await deleteWarm(id)
   })
+
+  it('loads rebased commits with bounded 4-way concurrency, propagates intermediate blob OIDs, cancels on scroll/purge/reset, recovers partial 502s, prioritizes commitTick, and reloads in 0 calls', async () => {
+    const id = 'concurrent-rebased-commits'
+    await deleteWarm(id)
+    const BASE = hex40('a000', 0)
+    const C = Array.from({ length: 10 }, (_, i) => hex40('c100', i + 1))
+    const SHARED_BLOB = (i: number) => hex40('b100', i + 1)
+    const ADDED_BLOB_3 = hex40('b200', 3)
+    const ADDED_BLOB_4 = hex40('b200', 4)
+    const GONE_BLOB_BASE = hex40('b300', 0)
+    const LATE_BLOB_BASE = hex40('b400', 0)
+    const LATE_BLOB_6 = hex40('b400', 6)
+
+    // Per-commit diff map for a 10-commit rebased PR:
+    // - Each commit C[i] modifies its own file `file-${i}.ts` (viewed on GitHub)
+    // - C[2] adds `shared.ts` (ADDED_BLOB_3); C[3] modifies `shared.ts` (ADDED_BLOB_4, head) -> C[2]'s shared.ts is
+    //   superseded, and C[3]'s oldAt `C[2]:shared.ts` MUST be resolved via recordRangeVersions (0 readVersions query!)
+    // - C[4] removes `gone.ts` (GONE_BLOB_BASE)
+    // - C[5] modifies `late.ts` (never touched in C[0..4], so C[4]:late.ts MUST be queried via readVersions!)
+    const filesForRange = (base: string, head: string) => {
+      if (base === BASE && head === prCommits.at(-1)) {
+        return [
+          ...Array.from({ length: prCommits.length }, (_, i) => ({
+            filename: `file-${i}.ts`,
+            status: 'added',
+            additions: 2,
+            deletions: 0,
+            sha: SHARED_BLOB(i),
+            patch: `@@ -0,0 +1 @@\n+f${i}`,
+          })),
+          {
+            filename: 'shared.ts',
+            status: 'added',
+            additions: 3,
+            deletions: 0,
+            sha: ADDED_BLOB_4,
+            patch: '@@ -0,0 +1 @@\n+a4',
+          },
+          {
+            filename: 'gone.ts',
+            status: 'removed',
+            additions: 0,
+            deletions: 2,
+            sha: GONE_BLOB_BASE,
+            patch: '@@ -1 +0,0 @@\n-g',
+          },
+          {
+            filename: 'late.ts',
+            status: 'modified',
+            additions: 1,
+            deletions: 1,
+            sha: LATE_BLOB_6,
+            patch: '@@ -1 +1 @@\n+l6',
+          },
+        ]
+      }
+      const idx = prCommits.indexOf(head)
+      const list = [
+        {
+          filename: `file-${Math.max(0, idx)}.ts`,
+          status: 'added',
+          additions: 2,
+          deletions: 0,
+          sha: SHARED_BLOB(Math.max(0, idx)),
+          patch: `@@ -0,0 +1 @@\n+f${idx}`,
+        },
+      ]
+      if (idx === 2)
+        list.push({
+          filename: 'shared.ts',
+          status: 'added',
+          additions: 2,
+          deletions: 0,
+          sha: ADDED_BLOB_3,
+          patch: '@@ -0,0 +1 @@\n+a3',
+        })
+      if (idx === 3)
+        list.push({
+          filename: 'shared.ts',
+          status: 'modified',
+          additions: 1,
+          deletions: 0,
+          sha: ADDED_BLOB_4,
+          patch: '@@ -1 +1 @@\n+a4',
+        })
+      if (idx === 4)
+        list.push({
+          filename: 'gone.ts',
+          status: 'removed',
+          additions: 0,
+          deletions: 2,
+          sha: GONE_BLOB_BASE,
+          patch: '@@ -1 +0,0 @@\n-g',
+        })
+      if (idx === 5)
+        list.push({
+          filename: 'late.ts',
+          status: 'modified',
+          additions: 1,
+          deletions: 1,
+          sha: LATE_BLOB_6,
+          patch: '@@ -1 +1 @@\n+l6',
+        })
+      return list
+    }
+
+    let inFlightRanges = 0
+    let maxInFlightRanges = 0
+    const startedRanges: string[] = []
+    const versionQueries: string[] = []
+    let failRange: string | null = null
+    const rangeDelays = new Map<string, number>()
+    const rangeGates = new Map<string, ReturnType<typeof held>>()
+    let prCommits = C
+
+    const origFetch = globalThis.fetch
+    const installFetch = () => {
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        const path = url.replace('https://api.github.com', '')
+        if (path.includes('/compare/')) {
+          const [base, head] = path.split('/compare/')[1].split('?')[0].split('...')
+          const rangeKey = `${base}..${head}`
+          const isPerCommit = !(base === BASE && head === prCommits.at(-1))
+          if (isPerCommit) {
+            startedRanges.push(rangeKey)
+            inFlightRanges++
+            if (inFlightRanges > maxInFlightRanges) maxInFlightRanges = inFlightRanges
+          }
+          try {
+            const gate = rangeGates.get(rangeKey)
+            if (gate) await gate.promise
+            const delay = rangeDelays.get(rangeKey) ?? (isPerCommit ? 20 : 1)
+            await new Promise((r) => setTimeout(r, delay))
+            if (failRange === rangeKey) return new Response('Bad Gateway', { status: 502 })
+            return new Response(
+              JSON.stringify({ merge_base_commit: { sha: base }, files: filesForRange(base, head) }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            )
+          } finally {
+            if (isPerCommit) inFlightRanges--
+          }
+        }
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+          query: string
+          variables?: Record<string, unknown>
+        }
+        const q = body.query ?? ''
+        const vars = body.variables ?? {}
+        if (q.includes('pullRequest(number:')) {
+          const num = Number(vars.number ?? 91)
+          return new Response(
+            JSON.stringify({ data: { repository: { pullRequest: makeRebasedPr(num, prCommits, BASE) } } }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        if (q.includes('statusCheckRollup { contexts')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                node: {
+                  commits: {
+                    nodes: [
+                      {
+                        commit: {
+                          id: 'CR1',
+                          oid: prCommits.at(-1),
+                          statusCheckRollup: { contexts: { totalCount: 0, nodes: [] } },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        if (q.includes('f0: object(expression:')) {
+          const isVersionOnly = !q.includes('text') && !q.includes('... on Tree')
+          const repoOut: Record<string, unknown> = {}
+          let i = 0
+          while (`e${i}` in vars) {
+            const expr = String(vars[`e${i}`])
+            if (isVersionOnly) versionQueries.push(expr)
+            const [commit, filePath] = expr.split(':')
+            if (q.includes('... on Tree')) {
+              repoOut[`f${i}`] = { entries: [] }
+            } else if (filePath === '.gitattributes') {
+              repoOut[`f${i}`] = null
+            } else if (filePath.startsWith('file-')) {
+              const fIdx = Number(filePath.slice(5, -3))
+              const oid = commit === BASE ? null : SHARED_BLOB(fIdx)
+              repoOut[`f${i}`] = oid
+                ? { oid, text: `f${fIdx}\n`, isBinary: false, byteSize: 3, isTruncated: false }
+                : null
+            } else if (filePath === 'shared.ts') {
+              const oid = commit === prCommits[2] ? ADDED_BLOB_3 : commit === prCommits[3] ? ADDED_BLOB_4 : null
+              repoOut[`f${i}`] = oid ? { oid, text: 'a\n', isBinary: false, byteSize: 2, isTruncated: false } : null
+            } else if (filePath === 'gone.ts') {
+              repoOut[`f${i}`] =
+                commit === BASE || (prCommits.includes(commit) && prCommits.indexOf(commit) < 4)
+                  ? { oid: GONE_BLOB_BASE, text: 'g\n', isBinary: false, byteSize: 2, isTruncated: false }
+                  : null
+            } else if (filePath === 'late.ts') {
+              const oid = prCommits.indexOf(commit) >= 5 ? LATE_BLOB_6 : LATE_BLOB_BASE
+              repoOut[`f${i}`] = { oid, text: 'l\n', isBinary: false, byteSize: 2, isTruncated: false }
+            } else {
+              repoOut[`f${i}`] = null
+            }
+            i++
+          }
+          return new Response(JSON.stringify({ data: { repository: repoOut } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify({ data: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      })
+    }
+
+    const wA = openWarm(id, 'tok')
+    const wB = openWarm(id, 'tok')
+    try {
+      installFetch()
+      const ghA = createGitHub('tok', { warm: wA })
+      client.value = ghA
+
+      // 1. 10-commit rebased PR: out-of-order completion (C[3] faster than C[2]), bounded 4-way concurrency,
+      //    and intermediate blob-OID propagation skipping GraphQL readVersions for shared.ts!
+      rangeDelays.set(`${C[1]}..${C[2]}`, 45)
+      rangeDelays.set(`${C[2]}..${C[3]}`, 5)
+      commitsInSight.value = null
+      commitsOnScreen.value = true
+      openPull.value = { repo: 'acme/web', number: 91 }
+      // 8 of 10 commits start from BASE/base and end at head VIEWED (`C[2]` and `C[3]` split `shared.ts` into two
+      // intermediate steps: BASE->ADDED_BLOB_3 and ADDED_BLOB_3->ADDED_BLOB_4; `C[5]` needs readVersions for late.ts).
+      await vi.waitFor(
+        () => {
+          expect(viewedWhole.value.commits.size).toBe(8)
+          expect(viewedWhole.value.commits.has(C[5])).toBe(true)
+        },
+        { timeout: 10_000 },
+      )
+      expect(viewedWhole.value.commits.has(C[2])).toBe(false)
+      expect(viewedWhole.value.commits.has(C[3])).toBe(false)
+      expect(viewedWhole.value.commits.has(C[4])).toBe(true)
+
+      // Must run concurrently up to COMMIT_CONCURRENCY (4), never serial (1) and never unbounded (>4)!
+      expect(maxInFlightRanges).toBe(4)
+      expect(startedRanges.length).toBe(10)
+      // Intermediate blob `C[2]:shared.ts` (even though C[3] resolved BEFORE C[2]!) MUST NOT be queried via GraphQL!
+      expect(versionQueries).not.toContain(`${C[2]}:shared.ts`)
+      // Untouched-earlier file `C[4]:late.ts` (never touched in C[0..4]) MUST still be queried accurately!
+      expect(versionQueries).toContain(`${C[4]}:late.ts`)
+      // Ticking C[3] directly succeeds with ZERO extra readVersions calls because C[2]:shared.ts is already known!
+      const vCountBefore = versionQueries.length
+      expect(await commitTick(C[3])).toBe(true)
+      expect(viewedWhole.value.commits.has(C[3])).toBe(true)
+      expect(versionQueries.length).toBe(vCountBefore)
+
+      // 2. Post-rebase reload on a fresh client + WarmCache handle -> 0 GitHub requests for all 10 commits!
+      openPull.value = null
+      commitsOnScreen.value = false
+      await flushPromises()
+      startedRanges.length = 0
+      versionQueries.length = 0
+      const wReload = openWarm(id, 'tok')
+      try {
+        client.value = createGitHub('tok', { warm: wReload })
+        openPull.value = { repo: 'acme/web', number: 91 }
+        await vi.waitFor(() => expect(pull.value?.ref.number).toBe(91))
+        commitsOnScreen.value = true
+        await vi.waitFor(() => expect(viewedWhole.value.commits.size).toBe(9), { timeout: 10_000 })
+        expect(startedRanges).toEqual([])
+        expect(versionQueries).toEqual([])
+      } finally {
+        openPull.value = null
+        commitsOnScreen.value = false
+        await flushPromises()
+        wReload.close()
+      }
+
+      // 3. Partial 502 failure: C2[1] fails while other commits succeed; healthy 7 still show viewed,
+      //    and next refresh retries ONLY C2[1] (1 REST call, not all 10)!
+      const C2 = Array.from({ length: 10 }, (_, i) => hex40('c200', i + 1))
+      prCommits = C2
+      const failKey = `${C2[0]}..${C2[1]}`
+      failRange = failKey
+      startedRanges.length = 0
+      rangeDelays.clear()
+      client.value = createGitHub('tok', { warm: wA })
+      openPull.value = { repo: 'acme/web', number: 92 }
+      await vi.waitFor(() => expect(pull.value?.ref.number).toBe(92))
+      commitsOnScreen.value = true
+      await vi.waitFor(() => expect(viewedWhole.value.commits.size).toBe(7), { timeout: 10_000 })
+      expect(viewedWhole.value.commits.has(C2[1])).toBe(false)
+      // Recover on next refresh: ONLY the failed commit is requested again!
+      failRange = null
+      startedRanges.length = 0
+      await refreshPull()
+      await vi.waitFor(() => expect(viewedWhole.value.commits.size).toBe(8), { timeout: 10_000 })
+      expect(startedRanges).toEqual([failKey])
+      openPull.value = null
+      commitsOnScreen.value = false
+      await flushPromises()
+
+      // 4. Scroll cancellation + peer purge cancellation + commitTick priority jump!
+      const C3 = Array.from({ length: 10 }, (_, i) => hex40('c300', i + 1))
+      prCommits = C3
+      startedRanges.length = 0
+      const g0 = held()
+      const g1 = held()
+      const g2 = held()
+      const g3 = held()
+      rangeGates.set(`${BASE}..${C3[0]}`, g0)
+      rangeGates.set(`${C3[0]}..${C3[1]}`, g1)
+      rangeGates.set(`${C3[1]}..${C3[2]}`, g2)
+      rangeGates.set(`${C3[2]}..${C3[3]}`, g3)
+
+      client.value = createGitHub('tok', { warm: wA })
+      commitsInSight.value = new Set(C3.slice(0, 8))
+      openPull.value = { repo: 'acme/web', number: 93 }
+      await vi.waitFor(() => expect(pull.value?.ref.number).toBe(93))
+      // Clear GitHub VIEWED so we can also test commitTick priority jump, then mark 1 file viewed so readCommits runs.
+      setViewed(listedFiles.value, true)
+      commitsOnScreen.value = true
+      // Wait until the first 4 workers are in flight.
+      await vi.waitFor(() => expect(startedRanges.length).toBe(4))
+      // Click commitTick on C3[9] (not in sight!) while slots 0..3 are full -> enters gh.first() priority queue!
+      const tickPromise = commitTick(C3[9])
+      // Scroll sight to C3[8..9] (dropping C3[4..7] before they ever start!).
+      commitsInSight.value = new Set([C3[8], C3[9]])
+      g0.open()
+      g1.open()
+      g2.open()
+      g3.open()
+      await tickPromise
+      await vi.waitFor(() => expect(startedRanges).toContain(`${C3[8]}..${C3[9]}`))
+      await vi.waitFor(() => expect(startedRanges).toContain(`${C3[7]}..${C3[8]}`))
+      // C3[4..7] MUST NEVER have been requested because scroll cancelled them before workers picked them up!
+      expect(startedRanges).not.toContain(`${C3[3]}..${C3[4]}`)
+      expect(startedRanges).not.toContain(`${C3[4]}..${C3[5]}`)
+      expect(startedRanges).not.toContain(`${C3[5]}..${C3[6]}`)
+      expect(startedRanges).not.toContain(`${C3[6]}..${C3[7]}`)
+      // And C3[9] (clicked via gh.first()) jumped ahead of C3[8]!
+      expect(startedRanges.indexOf(`${C3[8]}..${C3[9]}`)).toBeLessThan(startedRanges.indexOf(`${C3[7]}..${C3[8]}`))
+      openPull.value = null
+      commitsOnScreen.value = false
+      await flushPromises()
+
+      // 5. Peer purge mid-flight stops remaining workers immediately!
+      const C4 = Array.from({ length: 10 }, (_, i) => hex40('c400', i + 1))
+      prCommits = C4
+      startedRanges.length = 0
+      rangeGates.clear()
+      const p0 = held()
+      const p1 = held()
+      const p2 = held()
+      const p3 = held()
+      rangeGates.set(`${BASE}..${C4[0]}`, p0)
+      rangeGates.set(`${C4[0]}..${C4[1]}`, p1)
+      rangeGates.set(`${C4[1]}..${C4[2]}`, p2)
+      rangeGates.set(`${C4[2]}..${C4[3]}`, p3)
+      commitsInSight.value = null
+      openPull.value = { repo: 'acme/web', number: 94 }
+      await vi.waitFor(() => expect(pull.value?.ref.number).toBe(94))
+      commitsOnScreen.value = true
+      await vi.waitFor(() => expect(startedRanges.length).toBe(4))
+      await wB.remove('view', 'pull:acme/web#94')
+      p0.open()
+      p1.open()
+      p2.open()
+      p3.open()
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 30))
+      // Remaining 6 commits C4[4..9] MUST NEVER have been requested after peer purge!
+      expect(startedRanges.length).toBe(4)
+      openPull.value = null
+      commitsOnScreen.value = false
+      await flushPromises()
+
+      // 6. Overlapping scroll deduplication (`C5[0..5]` -> `C5[2..7]` while `C5[0..3]` are in flight):
+      //    C5[2] and C5[3] MUST be deduplicated (requested once, never twice!).
+      const C5 = Array.from({ length: 10 }, (_, i) => hex40('c500', i + 1))
+      prCommits = C5
+      startedRanges.length = 0
+      rangeGates.clear()
+      const s0 = held()
+      const s1 = held()
+      const s2 = held()
+      const s3 = held()
+      rangeGates.set(`${BASE}..${C5[0]}`, s0)
+      rangeGates.set(`${C5[0]}..${C5[1]}`, s1)
+      rangeGates.set(`${C5[1]}..${C5[2]}`, s2)
+      rangeGates.set(`${C5[2]}..${C5[3]}`, s3)
+      commitsInSight.value = new Set(C5.slice(0, 6))
+      openPull.value = { repo: 'acme/web', number: 95 }
+      await vi.waitFor(() => expect(pull.value?.ref.number).toBe(95))
+      commitsOnScreen.value = true
+      await vi.waitFor(() => expect(startedRanges.length).toBe(4))
+      // Scroll overlapping window while C5[2..3] are still in flight.
+      commitsInSight.value = new Set(C5.slice(2, 8))
+      s0.open()
+      s1.open()
+      s2.open()
+      s3.open()
+      await vi.waitFor(() => expect(startedRanges).toContain(`${C5[6]}..${C5[7]}`), { timeout: 10_000 })
+      await flushPromises()
+      expect(startedRanges.filter((k) => k === `${C5[1]}..${C5[2]}`).length).toBe(1)
+      expect(startedRanges.filter((k) => k === `${C5[2]}..${C5[3]}`).length).toBe(1)
+      openPull.value = null
+      commitsOnScreen.value = false
+      await flushPromises()
+
+      // 7. Navigating away to another PR mid-flight stops remaining workers and skips readVersions for the old PR!
+      const C6 = Array.from({ length: 10 }, (_, i) => hex40('c600', i + 1))
+      prCommits = C6
+      startedRanges.length = 0
+      versionQueries.length = 0
+      rangeGates.clear()
+      const n0 = held()
+      const n1 = held()
+      const n2 = held()
+      const n3 = held()
+      rangeGates.set(`${BASE}..${C6[0]}`, n0)
+      rangeGates.set(`${C6[0]}..${C6[1]}`, n1)
+      rangeGates.set(`${C6[1]}..${C6[2]}`, n2)
+      rangeGates.set(`${C6[2]}..${C6[3]}`, n3)
+      commitsInSight.value = null
+      openPull.value = { repo: 'acme/web', number: 96 }
+      await vi.waitFor(() => expect(pull.value?.ref.number).toBe(96))
+      commitsOnScreen.value = true
+      await vi.waitFor(() => expect(startedRanges.length).toBe(4))
+      openPull.value = null
+      commitsOnScreen.value = false
+      n0.open()
+      n1.open()
+      n2.open()
+      n3.open()
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 30))
+      expect(startedRanges.length).toBe(4)
+      expect(versionQueries).toEqual([])
+
+      // 8. Workspace reset (`wA.clear()`) mid-flight halts remaining workers immediately!
+      const C7 = Array.from({ length: 10 }, (_, i) => hex40('c700', i + 1))
+      prCommits = C7
+      startedRanges.length = 0
+      rangeGates.clear()
+      const r0 = held()
+      const r1 = held()
+      const r2 = held()
+      const r3 = held()
+      rangeGates.set(`${BASE}..${C7[0]}`, r0)
+      rangeGates.set(`${C7[0]}..${C7[1]}`, r1)
+      rangeGates.set(`${C7[1]}..${C7[2]}`, r2)
+      rangeGates.set(`${C7[2]}..${C7[3]}`, r3)
+      openPull.value = { repo: 'acme/web', number: 97 }
+      await vi.waitFor(() => expect(pull.value?.ref.number).toBe(97))
+      commitsOnScreen.value = true
+      await vi.waitFor(() => expect(startedRanges.length).toBe(4))
+      await deleteWarm(id)
+      r0.open()
+      r1.open()
+      r2.open()
+      r3.open()
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 30))
+      expect(startedRanges.length).toBe(4)
+    } finally {
+      globalThis.fetch = origFetch
+      commitsOnScreen.value = false
+      commitsInSight.value = null
+      openPull.value = null
+      client.value = null
+      await flushPromises()
+      wA.close()
+      wB.close()
+      await deleteWarm(id)
+    }
+  }, 15_000)
 })

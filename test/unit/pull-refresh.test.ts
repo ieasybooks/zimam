@@ -1221,11 +1221,11 @@ describe('ticking commits in the commits list', () => {
     const run = held()
     github.holds.set('base..c1', run.promise)
     const ref = await twoCommits()
-    // All the changes ticked, the first commit is viewed with them, but the list can't tell until it reads the commit.
+    // All the changes ticked: c2 reads concurrently while c1 is held, so c1 still hasn't read viewed when clicked.
     setViewed(listedFiles.value, true)
     commitsOnScreen.value = true
     await flushPromises()
-    expect([...viewedWhole.value.commits]).toEqual([])
+    expect([...viewedWhole.value.commits]).toEqual(['c2'])
     const clicked = tick('c1')
     run.open()
     await clicked
