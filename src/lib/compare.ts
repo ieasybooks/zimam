@@ -4,7 +4,7 @@ import type { Checks } from '@/types'
 
 import { readPushes } from './activity'
 import { LISTED_COMMIT, toCommit, type Commit } from './commits'
-import type { GitHub } from './github'
+import { ForbiddenError, NotFoundError, type GitHub } from './github'
 import { splitHead, type CompareRef, type IssueRef } from './refs'
 
 /** How the head stands to the base: ahead of it, behind it, both, or at the same commit. */
@@ -87,16 +87,25 @@ async function readCommits(
   ends: { baseOid: string; headOid: string },
   newest: Raw,
   known?: Comparison,
+  force = false,
 ): Promise<Commit[]> {
   const latest = (newest.nodes as Raw[]).filter(Boolean).map(toCommit)
-  if (known?.baseOid === ends.baseOid && known.headOid === ends.headOid)
-    return [...known.commits.slice(0, Math.max(0, known.commits.length - latest.length)), ...latest]
+  if (!force && known?.baseOid === ends.baseOid && known.headOid === ends.headOid) {
+    const prefix = known.commits.slice(0, Math.max(0, known.commits.length - latest.length))
+    if (!prefix.some((commit) => commit.checks === 'pending')) return [...prefix, ...latest]
+  }
   const nodes: Raw[] = [...newest.nodes]
   let at = newest.pageInfo
   for (let more = 0; at.hasPreviousPage && more < MORE_PAGES; more++) {
-    const { data } = await gh.request<Raw>(EARLIER, { ...branches, before: at.startCursor })
+    const { data, errors } = await gh.request<Raw>(EARLIER, { ...branches, before: at.startCursor })
     const ref = data.repository?.ref
     const compared = ref?.compare
+    if (!compared) {
+      const forbidden = errors.find((error) => error.type === 'FORBIDDEN')
+      if (forbidden) throw new ForbiddenError(forbidden.message || 'Forbidden')
+      const missing = errors.find((error) => error.type === 'NOT_FOUND')
+      if (missing) throw new NotFoundError(missing.message || 'Not found')
+    }
     if (ref?.target.oid !== ends.baseOid || compared?.headTarget.oid !== ends.headOid)
       throw new Error('The branches moved on')
     nodes.unshift(...compared.commits.nodes)
@@ -109,23 +118,38 @@ async function readCommits(
  * Compares two branches. About a point, and one more for each 100 commits past the first that `known`, the read
  * before, didn't have at the same two ends. Throws MissingBranch when either isn't there, as GitHub says.
  */
-export async function readComparison(gh: GitHub, ref: CompareRef, known?: Comparison): Promise<Comparison> {
+export async function readComparison(
+  gh: GitHub,
+  ref: CompareRef,
+  known?: Comparison,
+  force = false,
+): Promise<Comparison> {
   const [owner, name] = ref.repo.split('/')
   const head = splitHead(ref.repo, ref.head)
   const branches = { owner, name, base: `refs/heads/${ref.base}`, head: ref.head }
   const { data, errors } = await gh.request<Raw>(COMPARISON, { ...branches, baseName: ref.base, headName: head.branch })
   const repository = data.repository
-  if (!repository) throw new Error(errors[0]?.message ?? 'No repository in the answer')
+  if (!repository) {
+    const forbidden = errors.find((error) => error.type === 'FORBIDDEN')
+    if (forbidden) throw new ForbiddenError(forbidden.message || 'Forbidden')
+    const missing = errors.find((error) => error.type === 'NOT_FOUND')
+    if (missing) throw new NotFoundError(missing.message || 'Not found')
+    throw new Error(errors[0]?.message ?? 'No repository in the answer')
+  }
   if (!repository.ref) throw new MissingBranch(ref.base)
   const compared = repository.ref.compare
   // GitHub can't compare some branches it has, as ones with no history in common.
-  if (!compared && errors.some((error) => error.type === 'NOT_FOUND')) throw new MissingBranch(ref.head)
-  if (!compared) throw new Error(errors[0]?.message ?? 'No comparison in the answer')
+  if (!compared) {
+    const forbidden = errors.find((error) => error.type === 'FORBIDDEN')
+    if (forbidden) throw new ForbiddenError(forbidden.message || 'Forbidden')
+    if (errors.some((error) => error.type === 'NOT_FOUND')) throw new MissingBranch(ref.head)
+    throw new Error(errors[0]?.message ?? 'No comparison in the answer')
+  }
   const pull = (repository.pullRequests.nodes as Raw[]).find(
     (node) => node?.headRepositoryOwner?.login.toLowerCase() === head.owner.toLowerCase(),
   )
   const ends = { baseOid: repository.ref.target.oid, headOid: compared.headTarget.oid }
-  const commits = await readCommits(gh, branches, ends, compared.commits, known)
+  const commits = await readCommits(gh, branches, ends, compared.commits, known, force)
   // The head's last commit, as the list reads it: a fork's head read on its own has no checks.
   const last = commits.at(-1)
   return {
@@ -165,7 +189,13 @@ async function readNamed(gh: GitHub, repo: string, query: string | null) {
   const [owner, name] = repo.split('/')
   const { data, errors } = await gh.request<Raw>(BRANCHES, { owner, name, query })
   const repository = data.repository
-  if (!repository) throw new Error(errors[0]?.message ?? 'No repository in the answer')
+  if (!repository) {
+    const forbidden = errors.find((error) => error.type === 'FORBIDDEN')
+    if (forbidden) throw new ForbiddenError(forbidden.message || 'Forbidden')
+    const missing = errors.find((error) => error.type === 'NOT_FOUND')
+    if (missing) throw new NotFoundError(missing.message || 'Not found')
+    throw new Error(errors[0]?.message ?? 'No repository in the answer')
+  }
   const branches: Branch[] = (repository.refs.nodes as Raw[]).filter(Boolean).map((node) => ({
     name: node.name,
     at: node.target?.committedDate ?? '',

@@ -754,6 +754,7 @@
     "previous": "Previous pull request",
     "next": "Next pull request",
     "failed": "Couldn't load this pull request.",
+    "refreshFailed": "Couldn't refresh from GitHub: what's shown may be out of date.",
     "loading": "Loading the pull request",
     "merged": "{who} merged {n} commits into {base} from {head}",
     "wanted": "{who} wanted to merge {n} commits into {base} from {head}",

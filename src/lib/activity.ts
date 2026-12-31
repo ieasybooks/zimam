@@ -2,7 +2,7 @@
 // and by whom.
 import type { Person } from '@/types'
 
-import type { GitHub } from './github'
+import { keptEtag, wasKeptUnchanged, type GitHub } from './github'
 
 /** A change to one of a repository's refs, as the record has it. */
 interface Activity {
@@ -30,14 +30,20 @@ const MERGES = new Set<Activity['activity_type']>(['pr_merge', 'merge_queue_merg
 const QUEUE = 'gh-readonly-queue/'
 
 /**
- * The branches pushed to in a repository in the last month, the latest first, or only `actor`'s pushes, but merges: a
- * branch deleted since, and the merge queue's, left out. Everyone's are read from the record's latest 100 changes, as
- * a busy repository's month can run to many pages; `actor`'s from the whole month, a request for every 100 changes,
- * until `stop` is aborted. Free when nothing changed since this client last asked.
+ * Like `readPushes`, and also reports whether GitHub answered 304 Not Modified so callers can skip redundant follow-up
+ * queries on quiet minutes.
  */
-export async function readPushes(gh: GitHub, repo: string, actor?: string, stop?: AbortSignal): Promise<Pushed[]> {
+export async function readPushesStatus(
+  gh: GitHub,
+  repo: string,
+  actor?: string,
+  stop?: AbortSignal,
+): Promise<{ pushes: Pushed[]; unchanged: boolean; etag?: string }> {
   const params = new URLSearchParams({ time_period: 'month', per_page: '100', ...(actor && { actor }) })
-  const activity = await gh.restKept<Activity>(`/repos/${repo}/activity?${params}`, actor ? Infinity : 1, stop)
+  const path = `/repos/${repo}/activity?${params}`
+  const activity = await gh.restKept<Activity>(path, actor ? Infinity : 1, stop)
+  const unchanged = wasKeptUnchanged(gh, path)
+  const etag = keptEtag(gh, path)
   // Each branch as its latest changes have it, until a deletion: before that, it was another branch of the same name.
   const found = new Map<string, { pushed: Pushed | null; ended: boolean }>()
   for (const change of activity) {
@@ -55,5 +61,34 @@ export async function readPushes(gh: GitHub, repo: string, actor?: string, stop?
       else if (known.pushed) known.pushed.first = change.timestamp
     }
   }
-  return [...found.values()].flatMap(({ pushed }) => pushed ?? [])
+  return { pushes: [...found.values()].flatMap(({ pushed }) => pushed ?? []), unchanged, etag }
+}
+
+/**
+ * The branches pushed to in a repository in the last month, the latest first, or only `actor`'s pushes, but merges: a
+ * branch deleted since, and the merge queue's, left out. Everyone's are read from the record's latest 100 changes, as
+ * a busy repository's month can run to many pages; `actor`'s from the whole month, a request for every 100 changes,
+ * until `stop` is aborted. Free when nothing changed since this client last asked.
+ */
+export async function readPushes(gh: GitHub, repo: string, actor?: string, stop?: AbortSignal): Promise<Pushed[]> {
+  return (await readPushesStatus(gh, repo, actor, stop)).pushes
+}
+
+/**
+ * Checks whether any branch activity occurred in `repo` (including collaborators' pushes on shared branches), returning
+ * both 304 status and the current ETag validator so standing memos stay bound to the validator that produced them.
+ */
+export async function readRepoActivityStatus(
+  gh: GitHub,
+  repo: string,
+  stop?: AbortSignal,
+): Promise<{ unchanged: boolean; etag?: string }> {
+  const path = `/repos/${repo}/activity?time_period=month&per_page=1`
+  await gh.restKept<Activity>(path, 1, stop)
+  return { unchanged: wasKeptUnchanged(gh, path), etag: keptEtag(gh, path) }
+}
+
+/** Whether any branch activity occurred in `repo` since the last check (304 Not Modified). */
+export async function readRepoActivityUnchanged(gh: GitHub, repo: string, stop?: AbortSignal): Promise<boolean> {
+  return (await readRepoActivityStatus(gh, repo, stop)).unchanged
 }

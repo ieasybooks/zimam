@@ -11,7 +11,16 @@ import {
   writeCache,
   type Cache,
 } from './cache'
-import { GitHubError, type ErrorKind, type GitHub, type RateLimit } from './github'
+import {
+  commitProbes,
+  discardProbes,
+  ForbiddenError,
+  GitHubError,
+  NotFoundError,
+  type ErrorKind,
+  type GitHub,
+  type RateLimit,
+} from './github'
 import {
   hasClosed,
   KINDS,
@@ -31,6 +40,7 @@ import {
 } from './queries'
 import { inSight } from './sight'
 import { brings, qualifier, reposOf, sourcesKey } from './sources'
+import { tokenFingerprint } from './warm'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -154,6 +164,8 @@ export class Syncer {
   private searchedAt = 0
   private busy = false
   private settleUntil = 0
+  // Whether `loadChanges` completed cleanly and its staged probe ETags should be committed alongside the next save.
+  private probesPendingCommit = false
   // Organizations whose issue list this token can't read, so their repositories are checked one by one, and
   // repositories it can't read either, which only the search can watch.
   private noOrgProbe = new Set<string>()
@@ -163,8 +175,9 @@ export class Syncer {
   // Which run this is, and the last one that read the repositories.
   private runs = 0
   private reposRun = 0
-  // The review requests are asked for once per syncer, since a new one may come with a new token, and so a new person.
+  // The review requests are asked for once per token, since a new token may belong to another person.
   private askedRequested = false
+  private readonly tokenHash: string
   // How many times in a row GitHub hasn't known whether a pull request conflicts.
   private unknownMerge = new Map<string, number>()
   // Closed histories GitHub wouldn't show, by repository and kind: when to ask again, and how long the wait was.
@@ -179,8 +192,12 @@ export class Syncer {
 
   static async open(ws: Workspace, gh: GitHub, store: SyncStore, status: SyncStatus): Promise<Syncer> {
     // The open items first, which most lists show: start() reads the closed ones.
-    const stored = await readCache(ws.id, false)
-    const syncer = new Syncer(ws, gh, store, status, stored ?? emptyCache(ws.id, sourcesKey(ws.sources)))
+    const raw = await readCache(ws.id, false)
+    // A cache owned by a different or unknown token may hold private repositories/items this token cannot access.
+    const hash = tokenFingerprint(ws.token)
+    const stored = raw && raw.tokenHash === hash ? raw : null
+    const fresh = stored ?? { ...emptyCache(ws.id, sourcesKey(ws.sources)), tokenHash: hash }
+    const syncer = new Syncer(ws, gh, store, status, fresh)
     syncer.toldRevision = stored?.revision ?? null
     // Without a cache to read, buckets an older one left behind go with the first save.
     if (!stored) syncer.changedBuckets = null
@@ -195,7 +212,16 @@ export class Syncer {
     private readonly store: SyncStore,
     private readonly status: SyncStatus,
     private cache: Cache,
-  ) {}
+  ) {
+    this.tokenHash = tokenFingerprint(ws.token)
+    this.searchedAt = cache.searchedAt ?? 0
+    this.busy = cache.busy ?? false
+    this.settleUntil = cache.settleUntil ?? 0
+    if (cache.tokenHash === this.tokenHash) {
+      if (cache.requestedAt !== null && cache.login !== null) this.askedRequested = true
+      for (const org of cache.noOrgProbe ?? []) this.noOrgProbe.add(org)
+    }
+  }
 
   /** Fits the cache to the workspace's sources, should they have changed since it was saved. */
   private fit() {
@@ -204,6 +230,14 @@ export class Syncer {
     if (cache.sources === sources) return
     cache.sources = sources
     cache.reposAt = null
+    cache.requestedAt = null
+    this.askedRequested = false
+    cache.searchedAt = null
+    this.searchedAt = 0
+    cache.busy = false
+    this.busy = false
+    cache.settleUntil = null
+    this.settleUntil = 0
     // What the sources no longer bring goes now, rather than once the repositories have loaded again.
     cache.repos = cache.repos.filter((repo) => this.ws.sources.some((source) => brings(source, repo)))
     const kept = new Set(cache.repos.map((repo) => repo.id))
@@ -238,7 +272,7 @@ export class Syncer {
     this.status.reading = false
     if (this.stopped) return
     // Without them, the closed items are read from GitHub again: a save would leave out those it didn't have.
-    if (!all) {
+    if (!all || all.tokenHash !== this.tokenHash) {
       this.cache.history = {}
       return
     }
@@ -286,7 +320,10 @@ export class Syncer {
     // A refused token stays refused until it's replaced, which opens the workspace anew.
     if (this.stopped || this.status.error === 'auth' || (this.status.pausedUntil ?? 0) > started) return
     this.status.pausedUntil = null
-    if (manual) this.historyWaits.clear()
+    if (manual) {
+      this.historyWaits.clear()
+      this.noOrgProbe.clear()
+    }
     const peerJustSynced = (await this.adoptStored()) && started - syncedMarker(this.ws.id) < 0.75 * TICK
     if (peerJustSynced && !manual) return
 
@@ -296,7 +333,11 @@ export class Syncer {
       this.cache.watermark = started
       this.cache.reconciledAt = started
     } else if (started - (this.cache.reconciledAt ?? 0) > (manual ? RECONCILE_MANUAL : RECONCILE_EVERY)) {
-      this.cache.openDone = []
+      // Archived repositories are read-only on GitHub: ones already loaded cleanly needn't be re-listed every reconcile.
+      this.cache.openDone = this.cache.openDone.filter((id) => {
+        const repo = this.store.repos.get(id)
+        return !!repo?.isArchived && !this.cache.openHidden[id]
+      })
       this.cache.reconciledAt = started
     }
 
@@ -349,7 +390,11 @@ export class Syncer {
     if (stored) this.toldRevision = told
     if (this.stopped || this.unsaved || saves !== this.saves) return false
     if (!stored?.revision || stored.revision === this.cache.revision) return false
+    if (stored.tokenHash !== this.tokenHash) return false
     this.cache = stored
+    this.searchedAt = Math.max(this.searchedAt, stored.searchedAt ?? 0)
+    this.busy = stored.busy ?? false
+    this.settleUntil = Math.max(this.settleUntil, stored.settleUntil ?? 0)
     this.changedBuckets = new Set()
     this.show(stored)
     return true
@@ -412,10 +457,13 @@ export class Syncer {
       if (!repos.has(repo.id) && failed.some((source) => brings(source, repo))) repos.set(repo.id, repo)
     }
     for (const item of this.store.items.values()) if (!repos.has(item.repoId)) this.drop(item)
+    // A repository unarchived since the last read can change again, so reconcile its open items.
+    const unarchived = new Set<string>()
+    for (const [id, next] of repos) if (!next.isArchived && this.store.repos.get(id)?.isArchived) unarchived.add(id)
     this.store.repos.clear()
     for (const [id, repo] of repos) this.store.repos.set(id, repo)
     // A repository that comes back, such as one picked again, loads its items again.
-    this.cache.openDone = this.cache.openDone.filter((id) => repos.has(id))
+    this.cache.openDone = this.cache.openDone.filter((id) => repos.has(id) && !unarchived.has(id))
     for (const id of Object.keys(this.cache.history)) if (!repos.has(id)) delete this.cache.history[id]
     for (const id of Object.keys(this.cache.openHidden)) if (!repos.has(id)) delete this.cache.openHidden[id]
     this.cache.reposAt = Date.now()
@@ -463,38 +511,46 @@ export class Syncer {
     if (!this.hasBudget(RESERVE)) return
     this.status.phase = 'changes'
     if (!manual && (await this.unchanged(started))) return
-    const since = Math.floor(((this.cache.watermark ?? started) - OVERLAP) / 1000)
-    const crowded = this.cache.crowded
-    for (const [q, { second }] of Object.entries(crowded)) if (second < since) delete crowded[q]
-    const found: Found = { items: [], changed: false, tooMany: [], crowded: {} }
-    const to = Math.floor(started / 1000)
-    // With a fine-grained token, a search finds nothing unless it says `is:issue` or `is:pr`, so each kind has its own.
-    const searches = chunk(this.ws.sources, 8).flatMap((sources) =>
-      LIST_KINDS.map((kind): ChangesSearch => ({ sources, from: since, to, kind, open: null })),
-    )
-    for (const search of searches) {
-      const searched = await this.findChanges(search, found)
-      // What was found counts, but the next run looks over the same time again.
-      if (searched === 'stopped') {
-        if (!this.stopped) this.put(found.items.filter((item) => this.store.repos.has(item.repoId)))
-        return
+    try {
+      const since = Math.floor(((this.cache.watermark ?? started) - OVERLAP) / 1000)
+      const crowded = this.cache.crowded
+      for (const [q, { second }] of Object.entries(crowded)) if (second < since) delete crowded[q]
+      const found: Found = { items: [], changed: false, tooMany: [], crowded: {} }
+      const to = Math.floor(started / 1000)
+      // With a fine-grained token, a search finds nothing unless it says `is:issue` or `is:pr`, so each kind has its own.
+      const searches = chunk(this.ws.sources, 8).flatMap((sources) =>
+        LIST_KINDS.map((kind): ChangesSearch => ({ sources, from: since, to, kind, open: null })),
+      )
+      for (const search of searches) {
+        const searched = await this.findChanges(search, found)
+        // What was found counts, but the next run looks over the same time again.
+        if (searched === 'stopped') {
+          discardProbes(this.gh)
+          if (!this.stopped) this.put(found.items.filter((item) => this.store.repos.has(item.repoId)))
+          return
+        }
       }
+      // Repositories this run read are as they were when the changes the search found were made, or since.
+      const reposRead = () => this.reposRun === this.runs
+      if (found.tooMany.length) await this.readAgain(found.tooMany, reposRead())
+      Object.assign(crowded, found.crowded)
+      // A change in a repository the workspace doesn't hold may be in a new one, or in one it leaves out.
+      const unknown = found.items.filter((item) => !this.store.repos.has(item.repoId) && !this.outside.has(item.repoId))
+      if (unknown.length && !reposRead()) await this.loadRepos()
+      for (const item of unknown) if (!this.store.repos.has(item.repoId)) this.outside.add(item.repoId)
+      this.busy =
+        this.put(found.items.filter((item) => this.store.repos.has(item.repoId))) ||
+        found.changed ||
+        !!found.tooMany.length
+      if (unknown.length) await this.loadOpen()
+      this.searchedAt = started
+      this.cache.searchedAt = started
+      this.cache.watermark = started
+      this.probesPendingCommit = true
+    } catch (error) {
+      discardProbes(this.gh)
+      throw error
     }
-    // Repositories this run read are as they were when the changes the search found were made, or since.
-    const reposRead = () => this.reposRun === this.runs
-    if (found.tooMany.length) await this.readAgain(found.tooMany, reposRead())
-    Object.assign(crowded, found.crowded)
-    // A change in a repository the workspace doesn't hold may be in a new one, or in one it leaves out.
-    const unknown = found.items.filter((item) => !this.store.repos.has(item.repoId) && !this.outside.has(item.repoId))
-    if (unknown.length && !reposRead()) await this.loadRepos()
-    for (const item of unknown) if (!this.store.repos.has(item.repoId)) this.outside.add(item.repoId)
-    this.busy =
-      this.put(found.items.filter((item) => this.store.repos.has(item.repoId))) ||
-      found.changed ||
-      !!found.tooMany.length
-    if (unknown.length) await this.loadOpen()
-    this.searchedAt = started
-    this.cache.watermark = started
   }
 
   /**
@@ -713,6 +769,7 @@ export class Syncer {
       login !== me.login || requested.length !== me.requested.size || requested.some((id) => !me.requested.has(id))
     this.askedRequested = true
     this.cache.requestedAt = Date.now()
+    this.cache.tokenHash = this.tokenHash
     me.login = login
     me.requested = new Set(requested)
     if (changed) this.changed([])
@@ -836,6 +893,10 @@ export class Syncer {
         })
         page = data.repository?.[kind]
       } catch (error) {
+        if (error instanceof ForbiddenError || error instanceof NotFoundError) {
+          yield null
+          return
+        }
         if (error instanceof GitHubError && error.kind === 'server' && first > 25) {
           first = Math.floor(first / 2)
           continue
@@ -934,6 +995,11 @@ export class Syncer {
     this.cache.items = [...this.store.items.values()]
     this.cache.login = this.store.me.login
     this.cache.requested = [...this.store.me.requested]
+    this.cache.tokenHash = this.tokenHash
+    this.cache.noOrgProbe = [...this.noOrgProbe]
+    this.cache.searchedAt = this.searchedAt || null
+    this.cache.busy = this.busy
+    this.cache.settleUntil = this.settleUntil || null
     const revision = this.cache.revision
     this.cache.revision = newRevision()
     if (!(await writeCache(this.cache, changed))) {
@@ -944,6 +1010,11 @@ export class Syncer {
       return
     }
     this.saves++
+    // Persist probe ETags only after the watermark they accompany has been written to IndexedDB.
+    if (!quiet && this.probesPendingCommit) {
+      this.probesPendingCommit = false
+      await commitProbes(this.gh)
+    }
     if (!announce) return
     this.toldRevision = this.cache.revision
     setMarker(this.ws.id, this.cache.syncedAt, this.cache.revision)

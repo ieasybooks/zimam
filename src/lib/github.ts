@@ -1,3 +1,5 @@
+import { attachWarm, type WarmCache } from './warm'
+
 const API = 'https://api.github.com'
 const MAX_IN_FLIGHT = 4
 const NETWORK_RETRIES = 2
@@ -26,6 +28,29 @@ export class GitHubError extends Error {
     super(message)
   }
 }
+
+/** A definitive 404 or GraphQL NOT_FOUND refusal (distinct from transient `{ data: null }` query errors). */
+export class NotFoundError extends GitHubError {
+  constructor(message = 'Not found') {
+    super(message, 'query')
+  }
+}
+
+/**
+ * A resource- or org-scoped GraphQL FORBIDDEN refusal: keeps `kind: 'query'` so multi-source sync only flags the
+ * denied source instead of disabling the entire token, while page caches still recognize it as a definitive refusal.
+ */
+export class ForbiddenError extends GitHubError {
+  constructor(message = 'Forbidden') {
+    super(message, 'query')
+  }
+}
+
+/** Whether `error` is a definitive access/existence refusal (401/403, GraphQL FORBIDDEN, 404, or GraphQL NOT_FOUND). */
+export const isDefinitiveRefusal = (error: unknown): boolean =>
+  error instanceof NotFoundError ||
+  error instanceof ForbiddenError ||
+  (error instanceof GitHubError && error.kind === 'auth')
 
 /** A problem GitHub reports beside the data it could give, such as one node it couldn't find. */
 export interface QueryError {
@@ -73,16 +98,98 @@ export interface GitHub {
   first(): GitHub
 }
 
-export function createGitHub(token: string): GitHub {
+export interface GitHubOptions {
+  /** Workspace-scoped warm cache for persisting conditional ETags and immutable Git reads. */
+  warm?: WarmCache
+}
+
+interface ProbeControl {
+  commit(): Promise<void>
+  discard(): void
+}
+
+const probeControls = new WeakMap<GitHub, ProbeControl>()
+const unchangedPathsFor = new WeakMap<GitHub, Set<string>>()
+const keptFor = new WeakMap<GitHub, Map<string, { etag: string }>>()
+
+/**
+ * Persists ETags gathered by `probe()` to the warm cache once the caller has finished consuming and saving the changes
+ * those probes signaled. Prevents a crash or failed search from persisting an advanced ETag ahead of the watermark.
+ */
+export function commitProbes(gh: GitHub): Promise<void> {
+  return probeControls.get(gh)?.commit() ?? Promise.resolve()
+}
+
+/** Reverts uncommitted in-memory probe ETags after a failed or aborted sync so the next tick sees the change again. */
+export function discardProbes(gh: GitHub): void {
+  probeControls.get(gh)?.discard()
+}
+
+/** Whether the client's most recent `restKept` read of `path` answered 304 Not Modified. */
+export function wasKeptUnchanged(gh: GitHub, path: string): boolean {
+  return unchangedPathsFor.get(gh)?.has(path) ?? false
+}
+
+/** The ETag validator held by `gh` for its most recent `restKept` read of `path`, if any. */
+export function keptEtag(gh: GitHub, path: string): string | undefined {
+  return keptFor.get(gh)?.get(path)?.etag
+}
+
+export function createGitHub(token: string, options: GitHubOptions = {}): GitHub {
+  const { warm } = options
   let scopes: string[] | null = null
   let rate: RateLimit | null = null
   // Pauses GitHub asked for in a row without saying how long.
   let strikes = 0
   const etags = new Map<string, string>()
-  const kept = new Map<string, { etag: string; body: unknown }>()
+  // Last ETags persisted alongside a completed sync, and newly observed ETags awaiting commit.
+  const committedEtags = new Map<string, string>()
+  const pendingProbes = new Map<string, string | null>()
+  const kept = new Map<string, { etag: string; body: unknown; pages: number }>()
+  const unchangedPaths = new Set<string>()
+  warm?.onClear(() => {
+    etags.clear()
+    committedEtags.clear()
+    pendingProbes.clear()
+    kept.clear()
+    unchangedPaths.clear()
+  })
   const slot = lane(MAX_IN_FLIGHT)
   // Files' bytes go in a lane of their own: a video can take minutes, and syncs and texts won't wait for it.
   const fileSlot = lane(MAX_IN_FLIGHT)
+
+  const probeControl: ProbeControl = {
+    async commit() {
+      if (!pendingProbes.size) return
+      const entries = [...pendingProbes]
+      pendingProbes.clear()
+      const writes: { name: string; value: string }[] = []
+      const removals: string[] = []
+      for (const [path, etag] of entries) {
+        if (etag === null) {
+          committedEtags.delete(path)
+          removals.push(path)
+        } else {
+          committedEtags.set(path, etag)
+          writes.push({ name: `etag:${path}`, value: etag })
+        }
+      }
+      if (!warm) return
+      const gen = warm.generation()
+      await Promise.all([
+        writes.length ? warm.setMany('http', writes, gen) : Promise.resolve(),
+        ...removals.map((path) => warm.remove('http', `etag:${path}`)),
+      ])
+    },
+    discard() {
+      for (const path of pendingProbes.keys()) {
+        const committed = committedEtags.get(path)
+        if (committed !== undefined) etags.set(path, committed)
+        else etags.delete(path)
+      }
+      pendingProbes.clear()
+    },
+  }
 
   function request<T>(text: string, variables: Record<string, unknown>, first: boolean): Promise<Answer<T>> {
     return slot(() => send<T>(text, variables), first)
@@ -139,7 +246,7 @@ export function createGitHub(token: string): GitHub {
       // Any other 403 is the token being refused, such as by an organization's SAML single sign-on.
       return limited ? rateLimited('Rate limited', response) : new GitHubError('Forbidden', 'auth')
     }
-    if (response.status === 404) return new GitHubError('Not found', 'query')
+    if (response.status === 404) return new NotFoundError('Not found')
     return new GitHubError(`GitHub answered ${response.status}`, 'server')
   }
 
@@ -152,14 +259,29 @@ export function createGitHub(token: string): GitHub {
     const { data, errors = [] } = (body ?? {}) as { data?: T | null; errors?: QueryError[] }
     const limit = errors.find((error) => error.type === 'RATE_LIMITED')
     if (limit) throw rateLimited(limit.message, response)
-    if (!data) throw new GitHubError(errors[0]?.message ?? 'Empty answer', 'query')
+    if (!data) {
+      const forbidden = errors.find((error) => error.type === 'FORBIDDEN')
+      if (forbidden) throw new ForbiddenError(forbidden.message)
+      const missing = errors.find((error) => error.type === 'NOT_FOUND')
+      if (missing) throw new NotFoundError(missing.message)
+      throw new GitHubError(errors[0]?.message ?? 'Empty answer', 'query')
+    }
     strikes = 0
     return { data, errors }
   }
 
   async function probe(path: string, first: boolean): Promise<Probe> {
     return slot(async () => {
-      const etag = etags.get(path)
+      const gen = warm?.generation()
+      let etag = etags.get(path)
+      if (etag === undefined && warm) {
+        const stored = await warm.get<string>('http', `etag:${path}`)
+        if (stored && warm.generation() === gen) {
+          etag = stored
+          etags.set(path, stored)
+          committedEtags.set(path, stored)
+        }
+      }
       let response: Response
       try {
         response = await fetch(`${API}${path}`, {
@@ -179,8 +301,15 @@ export function createGitHub(token: string): GitHub {
       if (response.status === 304) return 'same'
       if (response.ok) {
         const next = response.headers.get('etag')
-        if (next) etags.set(path, next)
-        else etags.delete(path)
+        if (!warm || warm.generation() === gen) {
+          if (next) {
+            etags.set(path, next)
+            pendingProbes.set(path, next)
+          } else {
+            etags.delete(path)
+            pendingProbes.set(path, null)
+          }
+        }
         return etag && next ? 'changed' : 'new'
       }
       // These say the address won't work for this token, such as an organization it isn't a member of.
@@ -221,13 +350,27 @@ export function createGitHub(token: string): GitHub {
 
   function restKept<T>(path: string, pages: number, stop: AbortSignal | undefined, first: boolean): Promise<T[]> {
     return slot(async () => {
-      const last = kept.get(path)
+      const gen = warm?.generation()
+      let last = kept.get(path)
+      if (!last && warm) {
+        const stored = await warm.get<{ etag: string; body: unknown; pages?: number }>('http', `kept:${path}`)
+        if (stored && warm.generation() === gen) {
+          last = { etag: stored.etag, body: stored.body, pages: stored.pages ?? 1 }
+          kept.set(path, last)
+        }
+      }
+      // Only reuse a kept answer when it read at least as many pages as asked for now.
+      const usable = last && (last.pages >= pages || last.pages === Infinity) ? last : undefined
       const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
-      if (last) headers['If-None-Match'] = last.etag
+      if (usable) headers['If-None-Match'] = usable.etag
       // The browser's own cache would answer for GitHub instead of passing its "not modified" on.
       const answer = await ask(path, { headers, cache: 'no-store' })
       strikes = 0
-      if (answer.response.status === 304 && last) return last.body as T[]
+      if (answer.response.status === 304 && usable) {
+        if (!warm || warm.generation() === gen) unchangedPaths.add(path)
+        return usable.body as T[]
+      }
+      unchangedPaths.delete(path)
       const list = [...(answer.body as T[])]
       let next = nextPage(answer.response)
       for (let read = 1; next && read < pages; read++) {
@@ -236,9 +379,18 @@ export function createGitHub(token: string): GitHub {
         list.push(...(page.body as T[]))
         next = nextPage(page.response)
       }
-      const etag = answer.response.headers.get('etag')
-      if (etag) kept.set(path, { etag, body: list })
-      else kept.delete(path)
+      if (!warm || warm.generation() === gen) {
+        const etag = answer.response.headers.get('etag')
+        if (etag) {
+          // Store a finite sentinel for Infinity since JSON/IDB preserves Infinity, or keep exact number.
+          const saved = { etag, body: list, pages: next ? pages : Infinity }
+          kept.set(path, saved)
+          void warm?.set('http', `kept:${path}`, saved, undefined, gen)
+        } else {
+          kept.delete(path)
+          void warm?.remove('http', `kept:${path}`)
+        }
+      }
       return list
     }, first)
   }
@@ -278,7 +430,18 @@ export function createGitHub(token: string): GitHub {
     first: () => ahead,
   })
   const ahead = client(true)
-  return client(false)
+  const normal = client(false)
+  probeControls.set(normal, probeControl)
+  probeControls.set(ahead, probeControl)
+  unchangedPathsFor.set(normal, unchangedPaths)
+  unchangedPathsFor.set(ahead, unchangedPaths)
+  keptFor.set(normal, kept)
+  keptFor.set(ahead, kept)
+  if (warm) {
+    attachWarm(normal, warm)
+    attachWarm(ahead, warm)
+  }
+  return normal
 }
 
 /**

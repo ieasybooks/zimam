@@ -933,25 +933,36 @@ describe('a pull request in a stack', () => {
   const stack = { number: 9, size: 2, base: 'main', layers: [] }
 
   it("has the stack part only in a stack, and while its page is read, when the list's copy or the address says", async () => {
-    const again = async (read: Pull) => {
+    const again = async (read: Pull, ref = REF) => {
       openPull.value = null
       await flushPromises()
-      await opened(read)
+      github.pulls = [read]
+      github.pullReads = 0
+      github.known = []
+      github.changeReads = []
+      openPull.value = { ...ref }
+      await flushPromises()
     }
     await opened(pullAt('h1'))
     expect(pageParts.value).not.toContain('stack')
     await again(pullAt('h1', { stack }))
     expect(pageParts.value).toContain('stack')
 
+    // Opening an unread pull request while its page is still in flight relies on the address or list copy.
+    const unread = { ...REF, number: 2 }
     const slow = held()
     github.pullHold = slow.promise
-    await again(pullAt('h1', { stack }))
+    await again(pullAt('h1', { id: 'P2', ref: unread, stack }), unread)
     expect(pull.value).toBeNull()
     expect(pageParts.value).not.toContain('stack')
     pullPart.value = 'stack'
     expect(pageParts.value).toContain('stack')
     pullPart.value = 'files'
-    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 2 } })
+    items.value.set(
+      'P2',
+      listItem('2026-11-25T10:00:00Z', { id: 'P2', number: 2, stack: { number: 9, position: 1, size: 2 } }),
+    )
+    triggerRef(items)
     expect(pageParts.value).toContain('stack')
     slow.open()
     await flushPromises()
@@ -1210,11 +1221,11 @@ describe('ticking commits in the commits list', () => {
     const run = held()
     github.holds.set('base..c1', run.promise)
     const ref = await twoCommits()
-    // All the changes ticked, the first commit is viewed with them, but the list can't tell until it reads the commit.
+    // All the changes ticked: c2 reads concurrently while c1 is held, so c1 still hasn't read viewed when clicked.
     setViewed(listedFiles.value, true)
     commitsOnScreen.value = true
     await flushPromises()
-    expect([...viewedWhole.value.commits]).toEqual([])
+    expect([...viewedWhole.value.commits]).toEqual(['c2'])
     const clicked = tick('c1')
     run.open()
     await clicked

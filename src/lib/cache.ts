@@ -45,6 +45,16 @@ export interface Cache {
   login: string | null
   requested: string[]
   requestedAt: number | null
+  /** When the last search for changes completed, so reloads can rely on free conditional probes before searching. */
+  searchedAt?: number | null
+  /** Whether the last search found changes, persisted so reloads keep searching while a workspace is active. */
+  busy?: boolean
+  /** Keep searching until GitHub's search index settles after a probed change, even across reloads. */
+  settleUntil?: number | null
+  /** Fingerprint of the token that last read `login` and `requested`, so reloads with the same token needn't re-ask. */
+  tokenHash?: string | null
+  /** Organizations whose issue list this token couldn't probe, so reloads skip straight to repo probes. */
+  noOrgProbe?: string[]
 }
 
 export function emptyCache(ws: string, sources: string): Cache {
@@ -67,6 +77,11 @@ export function emptyCache(ws: string, sources: string): Cache {
     login: null,
     requested: [],
     requestedAt: null,
+    searchedAt: null,
+    busy: false,
+    settleUntil: null,
+    tokenHash: null,
+    noOrgProbe: [],
   }
 }
 
@@ -182,6 +197,11 @@ function kept(cache: Cache): Cache {
   cache.revision ??= null
   cache.openHidden ??= {}
   cache.crowded ??= {}
+  cache.searchedAt ??= null
+  cache.busy ??= false
+  cache.settleUntil ??= null
+  cache.tokenHash ??= null
+  cache.noOrgProbe ??= []
   return cache
 }
 
